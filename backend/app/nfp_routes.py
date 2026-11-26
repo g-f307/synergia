@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -17,6 +17,7 @@ from app.imports import OrganizationOptionResponse
 from app.nfp_client import NfpConfig
 from app.nfp_contract import NfpError
 from app.nfp_repository import NfpRepository
+from app.nfp_sync import ScheduleInput, SyncRepository
 
 router = APIRouter(prefix="/integrations/nfp", tags=["N-FP"])
 ERRORS = {code: {"model": ErrorResponse} for code in (401, 403, 404, 409, 422, 503)}
@@ -123,6 +124,42 @@ class BucketPage(BaseModel):
     page_size: int
 
 
+class SyncRunStatus(BaseModel):
+    id: UUID
+    state: Literal["running", "completed", "partial", "abandoned"]
+    from_date: date
+    to_date: date
+    completed_days: int
+    failed_days: int
+    pending_days: int
+
+
+class SyncDayStatus(BaseModel):
+    day: date
+    refreshed_at: datetime | None
+    state: Literal["complete", "stale", "missing"]
+    collection_id: UUID | None
+
+
+class SyncStatus(BaseModel):
+    organization_id: UUID
+    enabled: bool
+    timezone: str
+    daily_time: str
+    next_run_at: datetime | None
+    error_code: str | None
+    can_manage: bool
+    from_date: date
+    to_date: date
+    expected_days: int
+    covered_days: int
+    fresh_days: int
+    coverage: Literal["complete", "stale", "partial"]
+    last_success_at: datetime | None
+    current_run: SyncRunStatus | None
+    days: list[SyncDayStatus]
+
+
 def get_nfp_repository():
     url = os.getenv("DATABASE_URL", "")
     if not url:
@@ -187,6 +224,70 @@ def get_configuration(actor: Creator, authorization_repository: AuthorizationRep
             actor.scopes_for("import.create")
         ),
     )
+
+
+@router.get(
+    "/synchronizations/organizations",
+    response_model=list[OrganizationOptionResponse],
+    responses=ERRORS,
+    summary="Listar destinos internos autorizados para acompanhamento N-FP",
+)
+def sync_organizations(actor: Reader, authorization_repository: AuthorizationRepo):
+    return authorization_repository.list_active_organizations(
+        actor.scopes_for("import.read")
+    )
+
+
+@router.get(
+    "/synchronizations/{organization_id}",
+    response_model=SyncStatus,
+    responses=ERRORS,
+    summary="Consultar cobertura e atualização da janela móvel de um mês",
+)
+def sync_status(organization_id: UUID, actor: Reader, repo: Repository):
+    try:
+        return SyncRepository(repo.database_url).status(actor, organization_id)
+    except NfpError as exc:
+        raise translate_error(exc) from None
+
+
+@router.put(
+    "/synchronizations/{organization_id}",
+    response_model=SyncStatus,
+    responses=ERRORS,
+    summary="Configurar delegação durável e revogável para sincronização diária",
+)
+def configure_sync(
+    organization_id: UUID,
+    payload: ScheduleInput,
+    actor: Annotated[ActorContext, Depends(require_permission("nfp.manage"))],
+    repo: Repository,
+):
+    try:
+        return SyncRepository(repo.database_url).configure(
+            actor, organization_id, payload, datetime.now(UTC)
+        )
+    except NfpError as exc:
+        raise translate_error(exc) from None
+
+
+@router.post(
+    "/synchronizations/{organization_id}/run",
+    response_model=SyncStatus,
+    responses=ERRORS,
+    summary="Antecipar sincronização sem duplicar a rodada em andamento",
+)
+def request_sync(
+    organization_id: UUID,
+    actor: Annotated[ActorContext, Depends(require_permission("nfp.manage"))],
+    repo: Repository,
+):
+    try:
+        return SyncRepository(repo.database_url).request_now(
+            actor, organization_id, datetime.now(UTC)
+        )
+    except NfpError as exc:
+        raise translate_error(exc) from None
 
 
 @router.post(

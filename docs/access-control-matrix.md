@@ -45,6 +45,7 @@ Não há herança implícita nem papel `superuser`.
 | `pending.read` | fila e detalhe de pendências | — | ✓ | ✓ | ✓ | ✓ |
 | `import.create` | arquivo de entrada | — | ✓ | — | ✓ | — |
 | `import.read` | estado, inspeção e resumo do pipeline | — | ✓ | ✓ | ✓ | — |
+| `nfp.manage` | delegação e configuração da sincronização N-FP | — | ✓ | — | — | — |
 | `artifact.read` | validação, normalizado, divergência e evidência | — | ✓ | ✓ | ✓ | — |
 | `execution.reprocess` | execução | — | ✓ | — | — | — |
 | `audit.read` | histórico auditável | ✓ | ✓ | ✓ | — | — |
@@ -85,6 +86,10 @@ entrar no inventário antes do merge.
 | Operação | Permissão | Recurso | Escopo | Papéis autorizados |
 | --- | --- | --- | --- | --- |
 | `GET /integrations/nfp/configuration` | `import.create` | disponibilidade e destinos | `org` | gestor, operador |
+| `GET /integrations/nfp/synchronizations/organizations` | `import.read` | destinos para sincronização | `org` | gestor, operador, analista |
+| `GET /integrations/nfp/synchronizations/{organization_id}` | `import.read` | cobertura mensal | `org` | gestor, operador, analista |
+| `PUT /integrations/nfp/synchronizations/{organization_id}` | `nfp.manage + import.create + import.read` | configuração de sincronização | `org` | gestor |
+| `POST /integrations/nfp/synchronizations/{organization_id}/run` | `nfp.manage + import.create + import.read` | sincronização imediata | `org` | gestor |
 | `POST /integrations/nfp/collections` | `import.create` | coleta | `org` | gestor, operador |
 | `GET /integrations/nfp/collections` | `import.read` | coletas | `org` | gestor, analista, operador |
 | `GET /integrations/nfp/collections/{collection_id}` | `import.read` | coleta | `org` | gestor, analista, operador |

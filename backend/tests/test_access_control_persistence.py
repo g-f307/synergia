@@ -158,7 +158,7 @@ def test_access_control_contracts_and_effective_permissions(monkeypatch) -> None
             catalog = client.get("/admin/access/permissions", headers=headers)
             assert catalog.status_code == 200
             catalog_items = catalog.json()
-            assert len(catalog_items) == 26
+            assert len(catalog_items) == 27
             assert {item["catalog_version"] for item in catalog_items} == {
                 "1.0.0",
                 "1.1.0",
@@ -167,6 +167,7 @@ def test_access_control_contracts_and_effective_permissions(monkeypatch) -> None
                 "1.4.0",
                 "1.5.0",
                 "1.6.0",
+                "1.7.0",
             }
             assert {
                 "report.generate",

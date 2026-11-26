@@ -43,9 +43,84 @@ Demanda sem Workorder permanece normalizada, sem Workorder inventada.
 
 ## Arquitetura implementada
 
-Interface → comando autorizado → fila PostgreSQL → worker separado → descoberta
+Sincronização N-FP → delegação configurada pelo gestor → agendador PostgreSQL
+→ fila por dia → worker separado → descoberta
 → respostas minimizadas privadas → reconciliação → pipeline existente → buckets,
 execução e consultas existentes. Não há requisição HTTP interna simulando upload.
+
+## Sincronização automática de um mês
+
+A área **Sincronização N-FP** (`/integrations/nfp`) é independente de **Nova
+importação**, reservada a arquivos manuais. Os endereços antigos N-FP redirecionam
+para a nova área; links de detalhes existentes continuam válidos.
+
+O gestor escolhe explicitamente um destino IAM, ativa/desativa, informa horário
+diário `HH:MM` e fuso IANA. `nfp.manage`, `import.create` e `import.read` são
+exigidos nesse destino. A migration 43 concede `nfp.manage` ao papel gestor;
+administrar identidades não concede esse privilégio de negócio. O token e a URL
+corporativa permanecem exclusivos da implantação, fora do formulário e do banco
+de configuração. As alterações de configuração são auditadas com ator, revisão
+e valores seguros, sem credenciais.
+
+Ao ativar/salvar, a primeira rodada é imediata. A janela é de **um mês-calendário,
+inclusive**: em 26/11, vai de 26/10 a 26/11 (32 dias). Em 31/03, começa em 28/02,
+ou 29/02 no ano bissexto. O dia atual deriva do fuso configurado, nunca do relógio
+do navegador. Os dois limites são recalculados a cada rodada; nada é apagado
+quando um dia sai da janela.
+
+O worker existente também executa o agendador, sem nova porta ou cron externo.
+Há uma rodada ativa por destino e no máximo um dia pendente por destino. Cada
+dia consulta todas as organizações descobertas e só publica após a conclusão de
+todas elas. Lacunas são priorizadas, seguidas pela revisão dos outros dias. A
+revisão diária de toda a janela detecta mudanças de planejamento; registros não
+são somados entre versões. Uma rodada mensal não é uma transação única nem uma
+promessa de versão global atômica da API: a publicação e sua versão são por dia.
+
+O banco persiste configuração, próxima execução, revisão, rodada e vínculo com
+as coletas. Locks e unicidades impedem rodadas duplicadas após reinício ou com
+workers concorrentes. Se o serviço perder o horário, inicia uma rodada de
+recuperação da janela atual, sem enfileirar cada disparo perdido. Uma rodada
+anterior em andamento termina antes da próxima; atraso aparece na cobertura.
+**Sincronizar agora** participa da rodada em andamento, sem agendar uma cópia.
+
+Falhas de uma unidade usam o orçamento HTTP já existente. O agendador pode
+retomar um dia incompleto em até **três rodadas no total**, com espera de pelo
+menos 15 minutos entre elas, preservando respostas concluídas e o total de
+tentativas. Depois do limite, o dia fica falho; uma rodada diária futura faz
+nova tentativa. Não há loop ilimitado. Problemas determinísticos de contrato
+continuam visíveis e precisam ser corrigidos, não flexibilizados automaticamente.
+
+A delegação é explícita e durável: o logout/expiração da sessão que configurou o
+agendamento não o interrompe. O worker revalida usuário ativo e permissões atuais
+do gestor em cada unidade e antes de publicar; revogação bloqueia a coleta.
+Desativar ou salvar outra revisão invalida a rodada anterior. Uma chamada HTTP
+já em trânsito pode terminar, mas não autoriza publicação após a desativação.
+O histórico e as evidências continuam disponíveis.
+
+O painel mostra janela, dias cobertos, dias atualizados no ciclo diário, próxima
+rodada, falhas e detalhes por dia. Resposta vazia válida conta como cobertura;
+erro não conta. **Completa** exige cobertura atualizada de todos os dias e todas
+as organizações descobertas; **parcial** indica lacunas e **desatualizada** indica
+cobertura existente sem atualização vigente. Uma nova descoberta de organizações
+não pode ser satisfeita por conjuntos antigos menores. A disponibilidade da LG,
+do token e do worker é pré-condição: cobertura é verificada, não garantida por
+uma API externa indisponível. A última atualização de um dia não significa que
+a rodada mensal inteira terminou.
+
+### Contratos de gestão
+
+- `GET /integrations/nfp/synchronizations/organizations`: destinos autorizados
+  por `import.read`.
+- `GET /integrations/nfp/synchronizations/{organization_id}`: configuração e
+  cobertura, com leitura segregada por IAM.
+- `PUT /integrations/nfp/synchronizations/{organization_id}`: corpo estrito
+  `{enabled, timezone, daily_time}`. Não aceita datas, token, URL ou lista externa.
+- `POST /integrations/nfp/synchronizations/{organization_id}/run`: antecipação
+  idempotente em relação à rodada ativa.
+
+A API limitada de coleta por datas permanece para compatibilidade técnica,
+diagnóstico e reprodução, sem formulário de coleta na importação de arquivos.
+As decisões de persistência estão na [ADR 0003](adr/0003-nfp-rolling-synchronization.md).
 
 O worker mantém um advisory lock de sessão PostgreSQL para serializar a coleta,
 sem manter transação aberta durante chamadas externas. Estado e tentativas são
@@ -115,8 +190,9 @@ Após aplicar migrations, execute sob supervisão, no diretório `backend`:
 python -m app.nfp_worker
 ```
 
-Esse processo é contínuo: consulta a fila a cada dois segundos e atende pedidos
-manuais. Não agenda novas coletas. `--once` processa no máximo uma coleta e termina;
+Esse processo é contínuo: consulta configurações/agendamento e fila a cada dois
+segundos. O agendador só cria coletas em destinos habilitados pelo gestor.
+`--once` processa no máximo uma coleta já reservada e termina, sem agendar;
 não deve ser confundido com serviço permanente. Reinicie com política de restart
 do supervisor e forneça o mesmo `DATABASE_URL` e `IMPORT_STORAGE_DIR` da API.
 Não exponha nova porta. Para desativar, suspenda o worker e defina

@@ -8,6 +8,7 @@ const id = '23400000-0000-4000-8000-000000000002';
 
 async function contracts(page: Page, state = 'completed', locale = 'pt-BR') {
   let creates = 0;
+  let enabled = false;
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route(`${api}/**`, async route => {
     const request = route.request(), url = new URL(request.url());
@@ -18,6 +19,17 @@ async function contracts(page: Page, state = 'completed', locale = 'pt-BR') {
     if (url.pathname === '/me') return json({ id, status: 'active', display_name: 'Gestor sintético', emails: [], locale, timezone: 'America/Manaus', notifications: { email: false, in_app: false }, appearance: { density: 'comfortable', font_scale: 'normal' }, avatar: null, version: 1,
       permissions: ['import.create', 'import.read', 'business.read', 'execution.reprocess'].map(key => ({ key, organizations: [org] })) });
     if (url.pathname === '/notifications/unread-count') return json({ count: 0 });
+    if (url.pathname === '/integrations/nfp/synchronizations/organizations') return json([{id:org,organization_code:'SYN-IAM',display_name:'Destino sintético'}]);
+    if (url.pathname === `/integrations/nfp/synchronizations/${org}`) {
+      if (request.method() === 'PUT') {
+        expect(Object.keys(request.postDataJSON()).sort()).toEqual(['daily_time','enabled','timezone']);
+        enabled = request.postDataJSON().enabled; creates++;
+      }
+      return json({organization_id:org,enabled,timezone:'America/Manaus',daily_time:'02:00',
+        can_manage:true,from_date:'2026-10-26',to_date:'2026-11-26',expected_days:32,covered_days:1,fresh_days:1,
+        coverage:'partial',next_run_at:'2026-11-27T06:00:00Z',error_code:null,last_success_at:'2026-11-26T12:00:00Z',
+        current_run:null,days:[{day:'2026-11-26',state:'complete',refreshed_at:'2026-11-26T12:00:00Z',collection_id:id}]});
+    }
     if (url.pathname === '/integrations/nfp/configuration') return json({ available: true, max_days: 7, organizations: [{ id: org, organization_code: 'SYN-IAM', display_name: 'Destino sintético' }] });
     if (url.pathname.endsWith('/buckets')) return json({ total: 1, page: 1, page_size: 20, items: [{ plant: 'SYN-PLANT', target_id: '000012', demand_id: '000034', workorder_number: '000056', production_line: 'SYN-LINE', day: '2026-06-15', quantity: '4.125000000000', origins: [] }] });
     if (url.pathname === '/integrations/nfp/collections') {
@@ -53,18 +65,20 @@ async function evidence(page: Page, info: TestInfo, name: string) {
 }
 
 for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
-  test(`N-FP request and persisted result ${width}px ${theme}`, async ({ page }, info) => {
+  test(`N-FP monthly synchronization and persisted result ${width}px ${theme}`, async ({ page }, info) => {
     const creates = await contracts(page); await page.setViewportSize({ width, height: 1000 });
-    await page.goto('/imports/nfp/new');
-    await expect(page.getByRole('heading', { name: 'Consultar N-FP via API' })).toBeVisible();
+    await page.goto('/integrations/nfp');
+    await expect(page.getByRole('heading', { name: 'Sincronização N-FP' })).toBeVisible();
     if (theme === 'dark') await page.locator('.theme-button').click();
     await page.getByRole('combobox', { name: 'Organização', exact: true }).selectOption(org);
-    await page.getByLabel('Data inicial').fill('2026-06-15');
-    await page.getByLabel('Data final').fill('2026-06-15');
+    await expect(page.getByText('2026-10-26 — 2026-11-26')).toBeVisible();
+    await expect(page.locator('input[type=date]')).toHaveCount(0);
+    await expect(page.locator('input[type=password]')).toHaveCount(0);
     await evidence(page, info, `nfp-request-${width}-${theme}`);
-    await page.getByRole('button', { name: 'Iniciar coleta', exact: true }).click();
-    const dialog = page.getByRole('dialog'); await expect(dialog).toContainText('F / SET / Current');
-    await dialog.getByRole('button', { name: 'Iniciar coleta', exact: true }).click();
+    await page.getByLabel('Ativar sincronização automática').check();
+    await page.getByRole('button', { name: 'Salvar configuração', exact: true }).click();
+    await expect(page.getByLabel('Ativar sincronização automática')).toBeChecked();
+    await page.getByRole('link', {name:'Detalhes da coleta',exact:true}).click();
     await expect(page.getByRole('heading', { name: 'Buckets diários de planejamento' })).toBeVisible();
     expect(creates()).toBe(1);
     await page.getByRole('heading', { name: 'Coleta concluída', exact: true }).scrollIntoViewIfNeeded();
@@ -84,11 +98,11 @@ test('incomplete source access remains explicit without an execution link', asyn
   await evidence(page, info, 'nfp-incomplete');
 });
 
-test('scope confirmation cancels without a request and English stays localized', async ({ page }) => {
+test('legacy entry redirects to synchronization and English stays localized', async ({ page }) => {
   const creates = await contracts(page, 'completed', 'en-US'); await page.goto('/imports/nfp/new');
   await page.getByRole('combobox', { name: 'Organization', exact: true }).selectOption(org);
-  await page.getByLabel('Start date').fill('2026-06-15'); await page.getByLabel('End date').fill('2026-06-15');
-  await page.getByRole('button', { name: 'Start collection', exact: true }).click();
-  await expect(page.getByRole('dialog')).toBeVisible(); await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0); expect(creates()).toBe(0);
+  await expect(page).toHaveURL(/\/integrations\/nfp$/);
+  await expect(page.getByRole('heading',{name:'Monthly window coverage'})).toBeVisible();
+  await expect(page.getByLabel('Daily time')).toBeVisible();
+  expect(creates()).toBe(0);
 });

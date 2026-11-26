@@ -28,6 +28,7 @@ pytestmark = [
 CASES = load_cases()
 KEY = "runtime-security-matrix-signing-key-at-least-32-bytes"
 PATH_VALUES = {
+    "organization_id": "00000000-0000-4000-8000-00000000000d",
     "collection_id": "00000000-0000-4000-8000-00000000000c",
     # Exercise authorization without generating model output in the IAM matrix.
     "scenario_id": "matrix-synthetic-not-found",
@@ -212,6 +213,10 @@ def test_role_route_method_matrix_executes_real_authorization(
     case, role, runtime_actors, monkeypatch
 ) -> None:
     path = concrete_path(case.path)
+    if "/synchronizations/" in case.path and "{organization_id}" in case.path:
+        path = path.replace(
+            PATH_VALUES["organization_id"], str(runtime_actors.organization_id)
+        )
     if "/ai-assistance" in case.path:
         monkeypatch.setenv("SYNERGIA_AI_ASSISTANCE_ENABLED", "true")
         monkeypatch.setenv("SYNERGIA_AI_ASSISTANCE_ENDPOINT", "http://127.0.0.1:11434")
@@ -230,7 +235,8 @@ def test_role_route_method_matrix_executes_real_authorization(
             headers=headers,
             params=(
                 {"organization_id": str(runtime_actors.organization_id)}
-                if case.path.startswith("/audit/events") else None
+                if case.path.startswith("/audit/events")
+                else None
             ),
             json={} if case.method in {"POST", "PUT", "PATCH", "DELETE"} else None,
         )

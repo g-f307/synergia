@@ -42,7 +42,6 @@ const REJECTION_KEYS: Record<string, TranslationKey> = {
       <div class="import-workspace">
         <header class="workspace-heading">
           <div><h2>{{ i18n.t('imports.workspaceTitle') }}</h2><p>{{ i18n.t('imports.introduction') }}</p></div>
-          <a class="nfp-entry" routerLink="/imports/nfp/new">{{ i18n.t('nfp.title') }}</a>
         </header>
 
         <aside class="trust-panel" aria-labelledby="import-rules-title">

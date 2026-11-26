@@ -260,6 +260,14 @@ class NfpRepository:
             }
         )
         with self.connect() as c:
+            if collection.get('sync_run_id'):
+                # Serialize publication with disabling/reconfiguring this destination.
+                setting = c.execute('''SELECT s.organization_id FROM synergia.nfp_sync_settings s
+                    JOIN synergia.nfp_sync_runs r ON r.organization_id=s.organization_id AND r.revision=s.revision
+                    WHERE r.id=%s AND r.state='running' AND s.enabled FOR SHARE OF s,r''',
+                    (collection['sync_run_id'],)).fetchone()
+                if setting is None:
+                    raise NfpError('nfp_delegation_revoked')
             previous = c.execute(
                 "SELECT execution_id FROM synergia.nfp_publications WHERE organization_id=%s AND fingerprint=%s",
                 (collection["organization_id"], fingerprint),

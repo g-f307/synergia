@@ -15,6 +15,7 @@ import os
 import random
 import signal
 import time
+from datetime import UTC, datetime
 
 from psycopg.types.json import Jsonb
 
@@ -33,6 +34,7 @@ from app.nfp_contract import (
 )
 from app.nfp_repository import NfpRepository
 from app.nfp_storage import read_artifact, write_artifact
+from app.nfp_sync import SyncRepository
 from app.observability.telemetry import (
     bind_correlation_id,
     configure_logging,
@@ -139,6 +141,10 @@ async def _collect(repo, collection, config, root, transport):
         for unit in units:
             if unit["state"] == "done":
                 continue
+            if not SyncRepository(repo.database_url).allowed(
+                collection, datetime.now(UTC)
+            ):
+                raise NfpError("nfp_delegation_revoked")
             start = time.monotonic()
             try:
                 response = await _request(
@@ -248,6 +254,10 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
                     or collection["rule_catalog_version"] != RULE_CATALOG["version"]
                 ):
                     raise NfpError("nfp_contract_version")
+                if not SyncRepository(repo.database_url).allowed(
+                    collection, datetime.now(UTC)
+                ):
+                    raise NfpError("nfp_delegation_revoked")
                 await _collect(repo, collection, config, root, transport)
                 with repo.connect() as c:
                     units = c.execute(
@@ -273,6 +283,10 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
                         (unit["external_organization"], unit["artifact_key"], document)
                     )
                 result = reconcile(documents)
+                if not SyncRepository(repo.database_url).allowed(
+                    collection, datetime.now(UTC)
+                ):
+                    raise NfpError("nfp_delegation_revoked")
                 with repo.connect() as c:
                     c.execute(
                         "UPDATE synergia.nfp_collections SET state='processing',updated_at=clock_timestamp() WHERE id=%s",
@@ -317,6 +331,8 @@ def main():
 
     async def serve():
         while not stopping:
+            if not args.once:
+                SyncRepository(repo.database_url).tick()
             await run_once(repo, config, storage_root())
             if args.once:
                 return

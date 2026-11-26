@@ -59,7 +59,7 @@ backend e acesso aos volumes, conforme [atualização](update-and-rollback.md).
 | `backend` | FastAPI/Uvicorn, UID/GID 10001; depende de banco e migrations |
 | `web` | Angular/Nginx, usuário nginx, porta interna 8080 |
 | `email-worker` | Perfil opt-in `email`, tarefa finita, sem agendamento automático |
-| `nfp-worker` | Perfil opt-in `nfp`, serviço contínuo de coleta durável, sem porta nem agendamento de novas solicitações; ver [integração N-FP](../nfp-api-integration.md) |
+| `nfp-worker` | Perfil opt-in `nfp`, serviço contínuo sem porta; agenda a janela móvel mensal somente nos destinos habilitados pelo gestor e executa a coleta durável. Ver [integração N-FP](../nfp-api-integration.md) |
 
 Volumes lógicos `synergia-postgres` em `/var/lib/postgresql/data` e
 `synergia-application-data` em `/var/lib/synergia` (`imports`, `avatars`,

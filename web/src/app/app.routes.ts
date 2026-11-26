@@ -116,11 +116,19 @@ export const routes: Routes = [
   },
   {
     path: 'imports/nfp/new',
-    canActivate: [authenticatedGuard, permissionGuard('import.create')],
-    loadComponent: () => import('./domains/imports/nfp-collection.component').then((value) => value.NfpCollectionComponent)
+    redirectTo: 'integrations/nfp', pathMatch: 'full'
   },
   {
     path: 'imports/nfp/:collectionId',
+    redirectTo: 'integrations/nfp/collections/:collectionId', pathMatch: 'full'
+  },
+  {
+    path: 'integrations/nfp',
+    canActivate: [authenticatedGuard, permissionGuard('import.read')],
+    loadComponent: () => import('./domains/imports/nfp-sync.component').then((value) => value.NfpSyncComponent)
+  },
+  {
+    path: 'integrations/nfp/collections/:collectionId',
     canActivate: [authenticatedGuard, permissionGuard('import.read')],
     loadComponent: () => import('./domains/imports/nfp-collection.component').then((value) => value.NfpCollectionComponent)
   },

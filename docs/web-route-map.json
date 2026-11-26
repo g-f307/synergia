@@ -12,6 +12,9 @@
     "unavailable"
   ],
   "supporting_operations": [
+    {"method":"GET","path":"/integrations/nfp/configuration","permission":"import.create","scope":"org","exposure":"technical","consumer":"platform","decision":"Contrato de coleta técnica preservado; gestor utiliza sincronização mensal em área própria."},
+    {"method":"POST","path":"/integrations/nfp/collections","permission":"import.create","scope":"org","exposure":"technical","consumer":"platform","decision":"Reserva limitada preservada para compatibilidade e diagnóstico; não é apresentada na nova importação de arquivos."},
+    {"method":"GET","path":"/integrations/nfp/collections","permission":"import.read","scope":"org","exposure":"technical","consumer":"platform","decision":"Histórico técnico paginado preservado; cobertura diária usa a área de sincronização."},
     {"method": "GET", "path": "/imports/{execution_id}/pipeline-summary", "permission": "import.read", "scope": "org", "exposure": "technical", "consumer": "platform", "decision": "Contrato legado de artefato preservado para compatibilidade; detalhe Angular usa result-summary desde a #194."},
     {"method": "POST", "path": "/executions/{execution_id}/ai-assistance", "permission": "execution.read + ai.assistance.generate", "scope": "org", "exposure": "deferred", "consumer": "none", "decision": "A API e o cliente tipado estao disponiveis; o card de assistencia ainda nao esta integrado ao detalhe da execucao.", "target": "issue-190"},
     {"method": "GET", "path": "/executions/{execution_id}/ai-assistance/latest", "permission": "execution.read + ai.assistance.read", "scope": "org", "exposure": "deferred", "consumer": "none", "decision": "A API e o cliente tipado estao disponiveis; o card de assistencia ainda nao esta integrado ao detalhe da execucao.", "target": "issue-190"},
@@ -127,19 +130,20 @@
       "owner": "domains/imports"
     },
     {
-      "id": "nfp-new",
-      "route": "/imports/nfp/new",
+      "id": "nfp-sync",
+      "route": "/integrations/nfp",
       "status": "implemented",
       "issue": 234,
       "prototype_pages": [],
-      "menu": null,
-      "permission": "import.create",
+      "menu": "nfpSync.title",
+      "permission": "import.read",
       "scope": "org",
       "evidence": ["web/src/app/domains/imports/nfp.service.ts"],
       "endpoints": [
-        {"method": "GET", "path": "/integrations/nfp/configuration", "permission": "import.create"},
-        {"method": "POST", "path": "/integrations/nfp/collections", "permission": "import.create"},
-        {"method": "GET", "path": "/integrations/nfp/collections", "permission": "import.read"}
+        {"method": "GET", "path": "/integrations/nfp/synchronizations/organizations", "permission": "import.read"},
+        {"method": "GET", "path": "/integrations/nfp/synchronizations/{organization_id}", "permission": "import.read"},
+        {"method": "PUT", "path": "/integrations/nfp/synchronizations/{organization_id}", "permission": "nfp.manage + import.create + import.read"},
+        {"method": "POST", "path": "/integrations/nfp/synchronizations/{organization_id}/run", "permission": "nfp.manage + import.create + import.read"}
       ],
       "url_state": [],
       "states": ["loading", "empty", "error", "forbidden", "unavailable"],
@@ -147,7 +151,7 @@
     },
     {
       "id": "nfp-detail",
-      "route": "/imports/nfp/:collectionId",
+      "route": "/integrations/nfp/collections/:collectionId",
       "status": "implemented",
       "issue": 234,
       "prototype_pages": [],

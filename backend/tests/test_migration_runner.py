@@ -34,6 +34,21 @@ def migration_database():
             admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
+def test_sync_baseline_requires_scheduler_tables(migration_database):
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    with psycopg.connect("", dbname=migration_database) as c:
+        c.execute("DROP TABLE synergia.nfp_sync_runs CASCADE")
+    result = run_migrations(migration_database, MIGRATIONS[-1].name, check=False)
+    assert result.returncode != 0
+    assert "0043_create_nfp_synchronization.sql" in result.stderr
+
+
+def test_sync_baseline_accepts_complete_scheduler_schema(migration_database):
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    result = run_migrations(migration_database, MIGRATIONS[-1].name, check=False)
+    assert result.returncode == 0, result.stderr
+
+
 def runner_environment(database: str, baseline: str | None = None) -> dict[str, str]:
     environment = os.environ.copy()
     environment.pop("DATABASE_URL", None)

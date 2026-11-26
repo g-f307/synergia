@@ -11,6 +11,7 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
+    "0043": ("nfp_sync_contract", "synergia", ""),
     "0042": ("nfp_contract", "synergia", ""),
     "0041": ("ai_assistance_triage_findings", "synergia", ""),
     "0040": ("ai_assistance_observability", "synergia", ""),
@@ -81,6 +82,22 @@ BASELINE_PROBES = {
 def object_exists(
     connection: psycopg.Connection, kind: str, parent: str, name: str
 ) -> bool:
+    if kind == "nfp_sync_contract":
+        return (
+            connection.execute("""SELECT 1 WHERE
+            to_regclass('synergia.nfp_sync_settings') IS NOT NULL
+            AND to_regclass('synergia.nfp_sync_runs') IS NOT NULL
+            AND to_regclass('synergia.nfp_sync_one_active_run') IS NOT NULL
+            AND to_regclass('synergia.nfp_sync_day') IS NOT NULL
+            AND EXISTS(SELECT 1 FROM information_schema.columns
+                WHERE table_schema='synergia' AND table_name='nfp_collections'
+                AND column_name='sync_run_id')
+            AND EXISTS(SELECT 1 FROM synergia.permissions
+                WHERE normalized_key='nfp.manage' AND is_active AND is_reserved
+                AND catalog_version='1.7.0')
+        """).fetchone()
+            is not None
+        )
     if kind == "nfp_contract":
         return (
             connection.execute(
@@ -218,7 +235,9 @@ def object_exists(
             )
             SELECT 1 WHERE EXISTS (
                 SELECT 1 FROM synergia.permission_catalog_versions
-                WHERE version = '1.6.0' AND is_active
+                WHERE version = '1.6.0' AND (is_active OR EXISTS (
+                    SELECT 1 FROM synergia.permission_catalog_versions
+                    WHERE version='1.7.0' AND is_active))
             ) AND (SELECT count(*) FROM synergia.permissions
             WHERE normalized_key IN ('ai.assistance.read', 'ai.assistance.generate')
               AND catalog_version = '1.6.0' AND is_reserved AND is_active

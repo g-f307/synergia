@@ -16,13 +16,13 @@
       "permission": "import.create",
       "global": false
     },
-    "imports/nfp/new": {
-      "route": "/imports/nfp/new",
-      "permission": "import.create",
+    "integrations/nfp": {
+      "route": "/integrations/nfp",
+      "permission": "import.read",
       "global": false
     },
-    "imports/nfp/:collectionId": {
-      "route": "/imports/nfp/:collectionId",
+    "integrations/nfp/collections/:collectionId": {
+      "route": "/integrations/nfp/collections/:collectionId",
       "permission": "import.read",
       "global": false
     },
