@@ -28,11 +28,16 @@ def test_catalog_grants_only_explicit_business_roles():
         assert connection.execute(
             """SELECT version FROM synergia.permission_catalog_versions
             WHERE is_active"""
-        ).fetchall() == [("1.6.0",)]
+        ).fetchall() == [("1.7.0",)]
 
 
 def test_rollback_preserves_history_and_disables_permissions():
     with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        connection.execute(
+            (Path(__file__).resolve().parents[2] / "database/rollbacks" /
+             "0043_create_nfp_synchronization.down.sql").read_text(),
+            prepare=False,
+        )
         connection.execute(
             (Path(__file__).resolve().parents[2] / "database/rollbacks" /
              "0039_create_ai_assistance_rate_attempts.down.sql").read_text(),

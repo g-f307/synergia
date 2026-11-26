@@ -32,6 +32,18 @@ O catálogo reservado de permissões evoluiu para 1.7.0. A matriz documenta 125
 operações privadas e 625 combinações de papéis, sem conceder gestão N-FP ao
 administrador de identidades por implicação.
 
+### Regressão backend e revalidação
+
+A campanha completa executou 3.603 casos e 16 subtestes: inicialmente 3.590
+aprovados e 13 falhas. Dez eram contratos de testes que precisavam reconhecer as
+duas tabelas novas, a permissão reservada do gestor e o catálogo 1.7.0, além de
+reverter a etapa 43 antes de testar rollbacks anteriores. As expectativas foram
+atualizadas sem remover asserções de segurança, unicidade ou preservação de
+histórico. Os dez casos passaram na revalidação; as três falhas remanescentes são
+as reproduções binárias de XLSX já descritas na campanha inicial. Não foi
+afirmado que a suíte inteira estava verde. A auditoria de negação de escopo
+adicionada ao final foi validada separadamente com JWT/PostgreSQL reais.
+
 Na atualização local, backup foi concluído, migration aplicada e API/web/worker
 verificados. Login normal do gestor confirmou a janela 26/10–26/11, 32 dias,
 com gestão habilitada apenas por permissão; operador ficou em leitura. O

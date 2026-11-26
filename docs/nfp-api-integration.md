@@ -122,6 +122,13 @@ A API limitada de coleta por datas permanece para compatibilidade técnica,
 diagnóstico e reprodução, sem formulário de coleta na importação de arquivos.
 As decisões de persistência estão na [ADR 0003](adr/0003-nfp-rolling-synchronization.md).
 
+Para um downgrade funcional, pare os escritores e execute o rollback 43 antes
+de etapas anteriores do catálogo (por exemplo 39/38/37). Ele desabilita as
+delegações e a permissão nova sem excluir coletas, tabelas ou evidências. Não
+salte diretamente para um rollback antigo com o catálogo 1.7.0 ativo. Restaurar
+o catálogo/permissões após um rollback exige procedimento aprovado; não é feito
+silenciosamente pelo coletor.
+
 O worker mantém um advisory lock de sessão PostgreSQL para serializar a coleta,
 sem manter transação aberta durante chamadas externas. Estado e tentativas são
 persistidos antes das consultas; respostas válidas são confirmadas por unidade.
