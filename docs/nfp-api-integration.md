@@ -83,6 +83,9 @@ O adaptador não implementa paginação suposta: envelope com continuação ou
 
 Integração desabilitada por padrão. Configuração ausente/inválida não impede a
 API principal de iniciar; a capability informa indisponibilidade apenas do N-FP.
+O cliente HTTP `httpx` pertence aos requisitos de produção, não somente aos
+requisitos de testes. A imagem backend precisa importar `app.main` e
+`app.nfp_client` mesmo antes de habilitar uma coleta.
 As mesmas variáveis precisam estar disponíveis no backend e no worker:
 
 | Variável | Default / limite |
