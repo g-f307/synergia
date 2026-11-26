@@ -33,6 +33,7 @@ class SourceSchema:
     aliases: dict[str, str]
     quantities: tuple[str, ...] = ()
     dates: tuple[str, ...] = ()
+    allow_empty: bool = False
 
 
 COMMON_ALIASES = {
@@ -579,7 +580,11 @@ def validate_tables(
                     )
                 )
 
-    if row_count == 0 and not any(item["code"] == "empty_file" for item in issues):
+    if (
+        row_count == 0
+        and not schema.allow_empty
+        and not any(item["code"] == "empty_file" for item in issues)
+    ):
         issues.append(_issue("empty_file", "Arquivo não contém linhas de dados"))
     return _report(source, row_count, issues)
 

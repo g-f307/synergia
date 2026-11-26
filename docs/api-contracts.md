@@ -1,5 +1,15 @@
 # Contratos da API
 
+A API `0.20.0` acrescenta a coleta N-FP assíncrona sob `/integrations/nfp`
+(#234), sem alterar uploads manuais ou quantidades de indicadores. Solicitação
+estrita recebe IAM, período inclusivo e UUID idempotente e retorna 202 durável.
+Leitura de progresso usa `import.read`; buckets diários usam `business.read`;
+retomada usa `import.create`; reprodução exige também `execution.reprocess`.
+Decimais são strings JSON exatas. Artefatos e credencial externa não são expostos.
+O [contrato N-FP](nfp-api-integration.md) especifica filtros, organização/planta,
+deduplicação, estados, limites e operação do worker. Validação na rede LG permanece
+pendente; não é inferida dos testes sintéticos.
+
 Os contratos administrativos de usuarios, incluindo autorizacao temporaria por
 contexto confiavel, filtros, concorrencia otimista e ciclo de vida, estao em
 [user-administration.md](user-administration.md). O OpenAPI publica essas rotas

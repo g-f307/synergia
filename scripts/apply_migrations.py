@@ -11,6 +11,7 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
+    "0042": ("nfp_contract", "synergia", ""),
     "0041": ("ai_assistance_triage_findings", "synergia", ""),
     "0040": ("ai_assistance_observability", "synergia", ""),
     "0039": ("ai_assistance_rate_attempts", "synergia", ""),
@@ -80,6 +81,26 @@ BASELINE_PROBES = {
 def object_exists(
     connection: psycopg.Connection, kind: str, parent: str, name: str
 ) -> bool:
+    if kind == "nfp_contract":
+        return (
+            connection.execute(
+                """SELECT 1 WHERE
+            to_regclass('synergia.nfp_collections') IS NOT NULL
+            AND to_regclass('synergia.nfp_collection_units') IS NOT NULL
+            AND to_regclass('synergia.nfp_publications') IS NOT NULL
+            AND to_regclass('synergia.nfp_plan_buckets') IS NOT NULL
+            AND to_regprocedure('synergia.nfp_audit_metadata(jsonb)') IS NOT NULL
+            AND EXISTS (SELECT 1 FROM pg_trigger
+                WHERE tgrelid=to_regclass('synergia.identity_access_events')
+                AND tgname='zz_nfp_graylog_metadata' AND NOT tgisinternal
+                AND tgenabled IN ('O','A'))
+            AND EXISTS (SELECT 1 FROM pg_trigger
+                WHERE tgrelid=to_regclass('synergia.nfp_plan_buckets')
+                AND tgname='nfp_buckets_immutable' AND NOT tgisinternal
+                AND tgenabled IN ('O','A'))"""
+            ).fetchone()
+            is not None
+        )
     if kind == "ai_assistance_triage_findings":
         return (
             connection.execute(

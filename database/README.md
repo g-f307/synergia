@@ -17,6 +17,12 @@ python scripts/validate_project_assets.py
 
 ## Entidades e decisões
 
+A migration `0042` acrescenta `nfp_collections`, `nfp_collection_units`,
+`nfp_publications` e `nfp_plan_buckets`. A solicitação preserva IAM e versões;
+unidades guardam progresso/tentativas e referências privadas; publicação e
+pipeline são atômicos; buckets decimais e proveniências são imutáveis e não
+alimentam automaticamente indicadores de produção.
+
 - `executions` registra tentativa, estado e vínculo de reprocessamento;
 - `source_files` mantém metadados e SHA-256, com proteção contra duplicidade;
 - `file_inspections` registra tipo declarado/detectado, hash, tamanho, decisão,

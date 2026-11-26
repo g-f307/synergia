@@ -3,13 +3,20 @@
 Relatório determinístico da suíte da issue #43. `permitido` e `negado`
 representam os casos positivos e negativos exigidos para cada papel.
 
-- operações privadas cobertas: 114
+- operações privadas cobertas: 121
 - papéis iniciais: 5
-- combinações papel x operação: 570
+- combinações papel x operação: 605
 - rotas públicas explicitamente verificadas: 5
 
 | Operação | Permissão | Escopo | Permitido | Negado |
 | --- | --- | --- | --- | --- |
+| `GET /integrations/nfp/configuration` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/nfp/collections` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `GET /integrations/nfp/collections` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/nfp/collections/{collection_id}` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `POST /integrations/nfp/collections/{collection_id}/resume` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/nfp/collections/{collection_id}/replay` | `execution.reprocess + import.create` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /integrations/nfp/collections/{collection_id}/buckets` | `business.read` | `org` | gestor, analista, operador, consulta | admin |
 | `POST /auth/logout` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
 | `POST /auth/logout-all` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
 | `GET /auth/sessions` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
@@ -127,7 +134,7 @@ representam os casos positivos e negativos exigidos para cada papel.
 
 ## Evidências automatizadas
 
-- `test_security_matrix_persistence.py`: 570 requisições HTTP reais
+- `test_security_matrix_persistence.py`: 605 requisições HTTP reais
   com JWT, papéis e permissões carregados do PostgreSQL;
 - `test_security_regression.py`: completude OpenAPI, mass assignment,
   respostas uniformes e ausência de segredos;

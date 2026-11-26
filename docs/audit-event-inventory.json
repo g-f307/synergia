@@ -82,7 +82,8 @@
         "profile.*",
         "authorization.denied",
         "approval.*",
-        "feedback.*"
+        "feedback.*",
+        "nfp.*"
       ],
       "emitters": [
         "backend/app/auth/repository.py",
@@ -91,7 +92,9 @@
         "backend/app/profile.py",
         "backend/app/authorization.py",
         "backend/app/approvals.py",
-        "database/migrations/0035_create_product_feedback.sql"
+        "database/migrations/0035_create_product_feedback.sql",
+        "backend/app/nfp_repository.py",
+        "database/migrations/0042_create_nfp_collections.sql"
       ]
     },
     {

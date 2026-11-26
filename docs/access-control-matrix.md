@@ -82,6 +82,23 @@ entrar no inventário antes do merge.
 
 ## Inventário das rotas privadas atuais
 
+| Operação | Permissão | Recurso | Escopo | Papéis autorizados |
+| --- | --- | --- | --- | --- |
+| `GET /integrations/nfp/configuration` | `import.create` | disponibilidade e destinos | `org` | gestor, operador |
+| `POST /integrations/nfp/collections` | `import.create` | coleta | `org` | gestor, operador |
+| `GET /integrations/nfp/collections` | `import.read` | coletas | `org` | gestor, analista, operador |
+| `GET /integrations/nfp/collections/{collection_id}` | `import.read` | coleta | `org` | gestor, analista, operador |
+| `POST /integrations/nfp/collections/{collection_id}/resume` | `import.create` | coleta | `org` | gestor, operador |
+| `POST /integrations/nfp/collections/{collection_id}/replay` | `execution.reprocess + import.create` | reprodução | `org` | gestor |
+| `GET /integrations/nfp/collections/{collection_id}/buckets` | `business.read` | buckets diários | `org` | gestor, analista, operador, consulta |
+
+N-FP exige destino IAM explícito e ativo antes da reserva durável (202), sem
+retornar token ou URL externa. A listagem é paginada e restrita ao escopo;
+recursos fora do escopo retornam 404. Retomada mantém o destino e consulta
+somente unidades faltantes. Reprodução exige ambas as permissões no mesmo
+IAM e usa artefatos persistidos, sem nova chamada externa. Buckets expõem
+decimais exatos, nunca chaves internas de armazenamento.
+
 Todas as operações OpenAPI atuais, exceto as três sondas públicas, login,
 refresh, `GET /metrics` e `GET /operations/ai-assistance/health`, são privadas por
 RBAC. Métricas e a sonda operacional de IA usam credencial

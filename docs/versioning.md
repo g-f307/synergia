@@ -45,6 +45,12 @@ checkout, e conferência dos hashes dos insumos. A referência
 
 ## API e OpenAPI
 
+A API `0.20.0` acrescenta coleta N-FP e leitura autorizada de buckets diários
+(#234). A migration `0042` é aditiva: fila durável, publicações idempotentes,
+buckets imutáveis e projeção numérica de auditoria. O adaptador `nfp-api@1.0.0`
+é independente dos contratos Excel. `Qty` nunca altera automaticamente as
+quantidades planejadas/produzidas. Ver [contrato](nfp-api-integration.md).
+
 A API `0.19.0` acrescenta `workorders_current` e `quantities_coverage` aos
 indicadores (#196). A cobertura usa a seleção atual por IAM/número da #195;
 `workorders` e `quantities` continuam históricos e preservam suas semânticas

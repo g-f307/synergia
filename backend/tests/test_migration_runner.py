@@ -106,6 +106,26 @@ def test_adopts_completely_legacy_database(migration_database: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "trigger", ["zz_nfp_graylog_metadata", "nfp_buckets_immutable"]
+)
+def test_nfp_baseline_refuses_disabled_operational_guard(migration_database, trigger):
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    table = (
+        "identity_access_events" if trigger.startswith("zz_") else "nfp_plan_buckets"
+    )
+    with psycopg.connect("", dbname=migration_database) as connection:
+        connection.execute(
+            sql.SQL("ALTER TABLE synergia.{} DISABLE TRIGGER {}").format(
+                sql.Identifier(table), sql.Identifier(trigger)
+            )
+        )
+    result = run_migrations(migration_database, MIGRATIONS[-1].name, check=False)
+    assert result.returncode != 0
+    assert "0042_create_nfp_collections.sql" in result.stderr
+    assert migration_count(migration_database) == 0
+
+
+@pytest.mark.parametrize(
     "damage,role,permission",
     [
         ("catalog_inactive", None, None),

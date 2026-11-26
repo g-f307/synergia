@@ -100,6 +100,7 @@ export class AppComponent {
     if (path === '/dashboard/related/workorders') return { label: 'dashboard.workorders', icon: 'production.svg', hideBreadcrumbs: true };
     if (path.startsWith('/workorders/')) return { label: 'dashboard.workorders', icon: 'production.svg', detail: decodeURIComponent(path.slice('/workorders/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/pending-items/')) return { label: 'navigation.pending', icon: 'queue.svg', detail: decodeURIComponent(path.slice('/pending-items/'.length)), hideBreadcrumbs: true };
+    if (path.startsWith('/imports/nfp/')) return { label: 'nfp.title', icon: 'spreadsheet.svg', detail: path.endsWith('/new') ? undefined : decodeURIComponent(path.slice('/imports/nfp/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/imports/') && path !== '/imports/new') return { label: 'navigation.imports', icon: 'spreadsheet.svg', detail: decodeURIComponent(path.slice('/imports/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/lots/')) return { label: 'navigation.lots', icon: 'production.svg', detail: decodeURIComponent(path.slice('/lots/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/serials/')) return { label: 'navigation.serials', icon: 'production.svg', detail: decodeURIComponent(path.slice('/serials/'.length)), hideBreadcrumbs: true };

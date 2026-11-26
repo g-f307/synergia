@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "sources": {
     "dashboard": {
       "route": "/dashboard",
@@ -14,6 +14,16 @@
     "imports/new": {
       "route": "/imports/new",
       "permission": "import.create",
+      "global": false
+    },
+    "imports/nfp/new": {
+      "route": "/imports/nfp/new",
+      "permission": "import.create",
+      "global": false
+    },
+    "imports/nfp/:collectionId": {
+      "route": "/imports/nfp/:collectionId",
+      "permission": "import.read",
       "global": false
     },
     "imports/:executionId": {

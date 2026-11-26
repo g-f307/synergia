@@ -1,5 +1,5 @@
 {
-  "version": "1.9.0",
+  "version": "1.10.0",
   "issue": 185,
   "prototype_ref": "prototype-v1.0",
   "required_states": [
@@ -124,6 +124,45 @@
       ],
       "url_state": [],
       "states": ["loading", "error", "forbidden", "unavailable"],
+      "owner": "domains/imports"
+    },
+    {
+      "id": "nfp-new",
+      "route": "/imports/nfp/new",
+      "status": "implemented",
+      "issue": 234,
+      "prototype_pages": [],
+      "menu": null,
+      "permission": "import.create",
+      "scope": "org",
+      "evidence": ["web/src/app/domains/imports/nfp.service.ts"],
+      "endpoints": [
+        {"method": "GET", "path": "/integrations/nfp/configuration", "permission": "import.create"},
+        {"method": "POST", "path": "/integrations/nfp/collections", "permission": "import.create"},
+        {"method": "GET", "path": "/integrations/nfp/collections", "permission": "import.read"}
+      ],
+      "url_state": [],
+      "states": ["loading", "empty", "error", "forbidden", "unavailable"],
+      "owner": "domains/imports"
+    },
+    {
+      "id": "nfp-detail",
+      "route": "/imports/nfp/:collectionId",
+      "status": "implemented",
+      "issue": 234,
+      "prototype_pages": [],
+      "menu": null,
+      "permission": "import.read",
+      "scope": "org",
+      "evidence": ["web/src/app/domains/imports/nfp.service.ts"],
+      "endpoints": [
+        {"method": "GET", "path": "/integrations/nfp/collections/{collection_id}", "permission": "import.read"},
+        {"method": "POST", "path": "/integrations/nfp/collections/{collection_id}/resume", "permission": "import.create"},
+        {"method": "POST", "path": "/integrations/nfp/collections/{collection_id}/replay", "permission": "execution.reprocess + import.create"},
+        {"method": "GET", "path": "/integrations/nfp/collections/{collection_id}/buckets", "permission": "business.read"}
+      ],
+      "url_state": ["collectionId"],
+      "states": ["loading", "empty", "partial", "error", "forbidden", "unavailable"],
       "owner": "domains/imports"
     },
     {

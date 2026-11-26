@@ -28,6 +28,7 @@ pytestmark = [
 CASES = load_cases()
 KEY = "runtime-security-matrix-signing-key-at-least-32-bytes"
 PATH_VALUES = {
+    "collection_id": "00000000-0000-4000-8000-00000000000c",
     # Exercise authorization without generating model output in the IAM matrix.
     "scenario_id": "matrix-synthetic-not-found",
     "feedback_id": "00000000-0000-4000-8000-00000000000b",
