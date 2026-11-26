@@ -10,10 +10,10 @@ está incluída nesta pasta.
 
 Verificações específicas da evolução:
 
-- 23 casos backend: calendário (incluindo fim de mês, ano bissexto e transições
+- 24 casos backend: calendário (incluindo fim de mês, ano bissexto e transições
   de horário de verão), autorização real por IAM, concorrência, retomada,
   simulação dos 32 dias, avanço da janela, pausa, delegação revogada, auditoria
-  da configuração e limites das rodadas automáticas.
+  da configuração, auditoria de negação entre destinos e limites das rodadas automáticas.
 - 4 casos de componente para cobertura, gravação estrita, leitura sem gestão e
   exibição no fuso do agendamento, independentemente do perfil do usuário.
 - 8 cenários Playwright aprovados em 390/768/1440 px, nos dois temas, incluindo

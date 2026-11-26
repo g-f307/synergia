@@ -244,10 +244,20 @@ def sync_organizations(actor: Reader, authorization_repository: AuthorizationRep
     responses=ERRORS,
     summary="Consultar cobertura e atualização da janela móvel de um mês",
 )
-def sync_status(organization_id: UUID, actor: Reader, repo: Repository):
+def sync_status(
+    organization_id: UUID,
+    actor: Reader,
+    repo: Repository,
+    request: Request,
+    authorization_repository: AuthorizationRepo,
+):
     try:
         return SyncRepository(repo.database_url).status(actor, organization_id)
     except NfpError as exc:
+        if exc.code == "nfp_access_denied":
+            authorization_repository.audit_denial(
+                actor, "import.read", request, organization_id=organization_id
+            )
         raise translate_error(exc) from None
 
 
@@ -262,12 +272,18 @@ def configure_sync(
     payload: ScheduleInput,
     actor: Annotated[ActorContext, Depends(require_permission("nfp.manage"))],
     repo: Repository,
+    request: Request,
+    authorization_repository: AuthorizationRepo,
 ):
     try:
         return SyncRepository(repo.database_url).configure(
             actor, organization_id, payload, datetime.now(UTC)
         )
     except NfpError as exc:
+        if exc.code == "nfp_access_denied":
+            authorization_repository.audit_denial(
+                actor, "nfp.manage", request, organization_id=organization_id
+            )
         raise translate_error(exc) from None
 
 
@@ -281,12 +297,18 @@ def request_sync(
     organization_id: UUID,
     actor: Annotated[ActorContext, Depends(require_permission("nfp.manage"))],
     repo: Repository,
+    request: Request,
+    authorization_repository: AuthorizationRepo,
 ):
     try:
         return SyncRepository(repo.database_url).request_now(
             actor, organization_id, datetime.now(UTC)
         )
     except NfpError as exc:
+        if exc.code == "nfp_access_denied":
+            authorization_repository.audit_denial(
+                actor, "nfp.manage", request, organization_id=organization_id
+            )
         raise translate_error(exc) from None
 
 

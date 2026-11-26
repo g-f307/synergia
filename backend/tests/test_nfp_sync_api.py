@@ -29,6 +29,27 @@ def test_manager_configures_scoped_schedule_and_operator_cannot(api):
     assert client.get(path, headers=operator).json()["can_manage"] is False
 
 
+def test_cross_scope_configuration_denial_is_audited(api):
+    client, headers, ds = api
+    auth = headers(
+        {"import.create": [ds[2]], "import.read": [ds[2]], "nfp.manage": [ds[2]]}
+    )
+    response = client.put(
+        "/integrations/nfp/synchronizations/" + str(ds[3]),
+        json={"enabled": True},
+        headers=auth,
+    )
+    assert response.status_code == 403
+    with ds[0].connect() as c:
+        event = c.execute(
+            """SELECT payload FROM synergia.identity_access_events
+            WHERE event_key='authorization.denied' AND organization_id=%s""",
+            (ds[3],),
+        ).fetchone()
+    assert event is not None
+    assert event["payload"]["permission"] == "nfp.manage"
+
+
 def test_schedule_api_rejects_credentials_dates_and_arbitrary_urls(api):
     client, headers, ds = api
     auth = headers(
