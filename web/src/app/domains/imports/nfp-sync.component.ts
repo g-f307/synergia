@@ -69,5 +69,8 @@ export class NfpSyncComponent implements OnInit {
       next: value => this.accept(value), error: (error: ApiFailure) => this.failure.set(error)
     });
   }
-  date(value: string | null): string { return value ? this.i18n.formatDate(value,{dateStyle:'short',timeStyle:'short'}) : this.i18n.t('common.notAvailable'); }
+  date(value: string | null): string {
+    return value ? this.i18n.formatDate(value,{dateStyle:'short',timeStyle:'short',timeZone:this.status()?.timezone ?? this.i18n.timezone()})
+      : this.i18n.t('common.notAvailable');
+  }
 }

@@ -1,5 +1,60 @@
 # Issue #234 — integração N-FP por API
 
+## Evolução: sincronização automática mensal
+
+A solicitação manual por datas, documentada nas capturas históricas abaixo,
+foi substituída na navegação por **Sincronização N-FP**. Nova importação continua
+exclusiva para arquivos. Implementação da evolução em `96d3a09`, com ajustes
+posteriores de exibição de fuso. Nenhuma credencial ou resposta comercial real
+está incluída nesta pasta.
+
+Verificações específicas da evolução:
+
+- 23 casos backend: calendário (incluindo fim de mês, ano bissexto e transições
+  de horário de verão), autorização real por IAM, concorrência, retomada,
+  simulação dos 32 dias, avanço da janela, pausa, delegação revogada, auditoria
+  da configuração e limites das rodadas automáticas.
+- 4 casos de componente para cobertura, gravação estrita, leitura sem gestão e
+  exibição no fuso do agendamento, independentemente do perfil do usuário.
+- 8 cenários Playwright aprovados em 390/768/1440 px, nos dois temas, incluindo
+  detalhes persistidos, falha de uma unidade e redirecionamento legado.
+  As 19 verificações Axe desses estados não apresentaram violações.
+- Build de produção, Ruff, ESLint e validadores de acesso, mapa web, i18n,
+  governança de dados e sistema visual executados. Permanecem avisos de orçamento
+  de bundle/CSS; os limites não foram elevados.
+- A campanha Angular completa executou 517 testes: 516 aprovados e uma falha em
+  `DashboardComponent offers an accessible quick search above the calculation timestamp`.
+  A mesma falha (`flow-start` versus `flex-start` no Chromium instalado) foi
+  reproduzida em `c2619b4`, anterior à evolução; sua asserção não foi relaxada.
+
+O schema possui migration 43 e rollback funcional sem exclusão de histórico.
+O catálogo reservado de permissões evoluiu para 1.7.0. A matriz documenta 125
+operações privadas e 625 combinações de papéis, sem conceder gestão N-FP ao
+administrador de identidades por implicação.
+
+Na atualização local, backup foi concluído, migration aplicada e API/web/worker
+verificados. Login normal do gestor confirmou a janela 26/10–26/11, 32 dias,
+com gestão habilitada apenas por permissão; operador ficou em leitura. O
+agendamento permaneceu desligado, sem disparar uma carga mensal na LG. A coleta
+real anterior foi reconsultada pela API: 19 unidades concluídas, 330 proveniências,
+109 buckets aceitos, 221 duplicidades e nenhuma rejeição, sem nova consulta à LG.
+Isso não equivale a validar a rotina mensal inteira na origem corporativa.
+
+Configuração, sem datas ou token no navegador:
+
+![Sincronização mensal em desktop](sync-desktop-light.png)
+
+Interface móvel em tema escuro:
+
+![Sincronização mensal em celular](sync-mobile-dark.png)
+
+O audit documental global r-doc continua bloqueado por entrypoints/índices
+ausentes e links legados, já identificados antes desta evolução. Os documentos
+da funcionalidade estão ligados pelo README e pelo guia N-FP; não foi criada uma
+nova estrutura global de documentação fora do escopo solicitado.
+
+## Campanha sintética inicial — histórico
+
 Campanha local de 26/11/2026, sobre a base `445d8e4`. Dados, identidades,
 respostas HTTP e credenciais de teste são sintéticos. Nenhuma consulta à LG,
 importação de planilha privada ou alteração do ambiente em execução foi realizada.

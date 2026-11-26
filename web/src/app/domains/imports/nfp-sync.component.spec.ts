@@ -14,7 +14,7 @@ describe('NfpSyncComponent', () => {
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
-  function setup(canManage = true) {
+  function setup(canManage = true, timezone = 'America/Manaus') {
     const fixture = TestBed.createComponent(NfpSyncComponent);
     fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/synchronizations/organizations')).flush([
@@ -24,9 +24,9 @@ describe('NfpSyncComponent', () => {
     const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
     select.value = 'org-a'; select.dispatchEvent(new Event('change')); tick(0); fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/synchronizations/org-a')).flush({
-      organization_id: 'org-a', enabled: false, timezone: 'America/Manaus', daily_time: '02:00',
+      organization_id: 'org-a', enabled: false, timezone, daily_time: '02:00',
       can_manage: canManage, coverage: 'partial', from_date:'2026-10-26',to_date:'2026-11-26',
-      expected_days:32,covered_days:0,fresh_days:0,next_run_at:null,error_code:null,current_run:null
+      expected_days:32,covered_days:0,fresh_days:0,next_run_at:'2026-11-27T06:00:00Z',error_code:null,current_run:null
     });
     fixture.detectChanges();
     return fixture;
@@ -56,6 +56,11 @@ describe('NfpSyncComponent', () => {
     const fixture = setup(false);
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
     expect(fixture.nativeElement.textContent).toContain('2026-10-26');
+    fixture.destroy();
+  }));
+  it('displays the next run in the schedule timezone rather than the user timezone', fakeAsync(() => {
+    const fixture = setup(true, 'America/New_York');
+    expect(fixture.nativeElement.textContent).toContain('27/11/2026, 01:00');
     fixture.destroy();
   }));
 });
