@@ -141,6 +141,7 @@
       "evidence": ["web/src/app/domains/imports/nfp.service.ts"],
       "endpoints": [
         {"method": "GET", "path": "/integrations/nfp/synchronizations/organizations", "permission": "import.read"},
+        {"method": "GET", "path": "/integrations/nfp/source-organizations", "permission": "import.read"},
         {"method": "GET", "path": "/integrations/nfp/synchronizations/{organization_id}", "permission": "import.read"},
         {"method": "PUT", "path": "/integrations/nfp/synchronizations/{organization_id}", "permission": "nfp.manage + import.create + import.read"},
         {"method": "POST", "path": "/integrations/nfp/synchronizations/{organization_id}/run", "permission": "nfp.manage + import.create + import.read"}

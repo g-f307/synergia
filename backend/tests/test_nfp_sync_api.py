@@ -67,3 +67,19 @@ def test_schedule_api_rejects_credentials_dates_and_arbitrary_urls(api):
             ).status_code
             == 422
         )
+
+
+def test_source_discovery_requires_live_import_permission(api, monkeypatch):
+    from app import nfp_routes
+
+    client, headers, ds = api
+
+    def forbidden_network(*args, **kwargs):
+        pytest.fail("Unauthorized users must not trigger external discovery")
+
+    monkeypatch.setattr(nfp_routes, "NfpClient", forbidden_network)
+    path = "/integrations/nfp/source-organizations"
+    assert client.get(path).status_code == 401
+    assert (
+        client.get(path, headers=headers({"access.admin": [None]})).status_code == 403
+    )

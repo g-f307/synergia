@@ -1,11 +1,22 @@
 <section class="nfp-page" aria-labelledby="sync-title">
   <header><h1 id="sync-title">{{ i18n.t('nfpSync.title') }}</h1><p>{{ i18n.t('nfpSync.description') }}</p></header>
-  <label for="sync-organization">{{ i18n.t('imports.organization') }}
+  <section aria-labelledby="sync-sources">
+    <h2 id="sync-sources">{{ i18n.t('nfpSync.sourceOrganizations') }}</h2>
+    <p>{{ i18n.t('nfpSync.sourceHelp') }}</p>
+    @if (sourcesLoading()) { <p role="status">{{ i18n.t('nfp.loading') }}</p> }
+    @if (sourcesFailure()) { <p role="alert">{{ i18n.t('nfpSync.sourceFailure') }}</p> }
+    @if (sourceOrganizations().length) {
+      <ul class="source-organizations">@for(code of sourceOrganizations(); track code) { <li>{{ code }}</li> }</ul>
+    }
+    <button type="button" class="secondary" [disabled]="sourcesLoading()" (click)="refreshSources()">{{ i18n.t('nfpSync.refreshSources') }}</button>
+  </section>
+  <label for="sync-organization">{{ i18n.t('nfpSync.destination') }}
     <select id="sync-organization" [value]="organizationId()" (change)="select($any($event.target).value)">
       <option value="">{{ i18n.t('imports.selectOrganization') }}</option>
       @for (org of organizations(); track org.id) { <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option> }
     </select>
   </label>
+  <p>{{ i18n.t('nfpSync.destinationHelp') }}</p>
   @if (loading()) { <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" /> }
   @if (failure(); as error) { <syn-state state="error" [title]="i18n.t('nfp.failure')" [message]="i18n.t('nfpSync.failure')">
     @if (error.correlationId) { <p class="technical">{{ i18n.t('imports.correlation') }}: {{ error.correlationId }}</p> }

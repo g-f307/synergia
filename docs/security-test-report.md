@@ -3,15 +3,16 @@
 Relatório determinístico da suíte da issue #43. `permitido` e `negado`
 representam os casos positivos e negativos exigidos para cada papel.
 
-- operações privadas cobertas: 125
+- operações privadas cobertas: 126
 - papéis iniciais: 5
-- combinações papel x operação: 625
+- combinações papel x operação: 630
 - rotas públicas explicitamente verificadas: 5
 
 | Operação | Permissão | Escopo | Permitido | Negado |
 | --- | --- | --- | --- | --- |
 | `GET /integrations/nfp/configuration` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
 | `GET /integrations/nfp/synchronizations/organizations` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/nfp/source-organizations` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `GET /integrations/nfp/synchronizations/{organization_id}` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `PUT /integrations/nfp/synchronizations/{organization_id}` | `nfp.manage + import.create + import.read` | `org` | gestor | admin, analista, operador, consulta |
 | `POST /integrations/nfp/synchronizations/{organization_id}/run` | `nfp.manage + import.create + import.read` | `org` | gestor | admin, analista, operador, consulta |
@@ -138,7 +139,7 @@ representam os casos positivos e negativos exigidos para cada papel.
 
 ## Evidências automatizadas
 
-- `test_security_matrix_persistence.py`: 625 requisições HTTP reais
+- `test_security_matrix_persistence.py`: 630 requisições HTTP reais
   com JWT, papéis e permissões carregados do PostgreSQL;
 - `test_security_regression.py`: completude OpenAPI, mass assignment,
   respostas uniformes e ausência de segredos;

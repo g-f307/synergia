@@ -8,6 +8,107 @@ from app.main import app
 from tests.conftest import TEST_ORGANIZATION_ID
 
 
+@pytest.mark.parametrize(
+    "document,expected_status,expected",
+    [
+        (
+            [
+                {"codeValue": "NW4", "private": "discard"},
+                {"codeValue": "NW1"},
+                {"codeValue": "NW4"},
+            ],
+            200,
+            ["NW1", "NW4"],
+        ),
+        ([], 503, None),
+        ([{"codeValue": "<invalid>"}], 503, None),
+    ],
+)
+def test_source_organizations_are_discovered_and_minimized(
+    monkeypatch, document, expected_status, expected
+):
+    import httpx
+
+    from app import nfp_routes
+    from app.nfp_client import NfpClient
+
+    monkeypatch.setenv("NFP_ENABLED", "true")
+    monkeypatch.setenv("NFP_BASE_URL", "https://nfp.synthetic.invalid")
+    monkeypatch.setenv("NFP_TOKEN", "synthetic-only")
+
+    def transport(request):
+        assert request.url.path == "/api/v1/common/user-org"
+        return httpx.Response(200, json=document)
+
+    monkeypatch.setattr(
+        nfp_routes,
+        "NfpClient",
+        lambda config: NfpClient(config, transport=httpx.MockTransport(transport)),
+        raising=False,
+    )
+    with TestClient(app) as client:
+        response = client.get("/integrations/nfp/source-organizations")
+    assert response.status_code == expected_status
+    if expected is not None:
+        assert response.json() == expected
+    assert "synthetic-only" not in response.text
+    assert "discard" not in response.text
+
+
+def test_source_organizations_never_query_lg_without_authorized_destination(
+    monkeypatch,
+):
+    from app import nfp_routes
+    from app.authorization import get_authorization_repository
+    from tests.conftest import PermissiveAuthorizationRepository
+
+    class NoDestinations(PermissiveAuthorizationRepository):
+        def list_active_organizations(self, scopes):
+            return []
+
+    def forbidden_network(*args, **kwargs):
+        pytest.fail("LG must not be contacted without an authorized destination")
+
+    previous = app.dependency_overrides[get_authorization_repository]
+    app.dependency_overrides[get_authorization_repository] = NoDestinations
+    monkeypatch.setattr(nfp_routes, "NfpClient", forbidden_network, raising=False)
+    try:
+        with TestClient(app) as client:
+            response = client.get("/integrations/nfp/source-organizations")
+        assert response.status_code == 403
+    finally:
+        app.dependency_overrides[get_authorization_repository] = previous
+
+
+def test_source_discovery_sanitizes_upstream_authentication_failure(monkeypatch):
+    import httpx
+
+    from app import nfp_routes
+    from app.nfp_client import NfpClient
+
+    monkeypatch.setenv("NFP_ENABLED", "true")
+    monkeypatch.setenv("NFP_BASE_URL", "https://nfp.synthetic.invalid")
+    monkeypatch.setenv("NFP_TOKEN", "synthetic-only")
+    monkeypatch.setattr(
+        nfp_routes,
+        "NfpClient",
+        lambda config: NfpClient(
+            config,
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(
+                    401, json={"detail": "synthetic-private-upstream-detail"}
+                )
+            ),
+        ),
+    )
+    with TestClient(app) as client:
+        response = client.get("/integrations/nfp/source-organizations")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "nfp_credentials"
+    assert "synthetic-private-upstream-detail" not in response.text
+    assert "synthetic-only" not in response.text
+
+
 @pytest.fixture(autouse=True)
 def configured_database(monkeypatch):
     # Validation and permission rejection must not open a connection.

@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.authorization import ActorContext, AuthorizationRepo, require_permission
 from app.errors import ApiError, ErrorResponse
 from app.imports import OrganizationOptionResponse
-from app.nfp_client import NfpConfig
-from app.nfp_contract import NfpError
+from app.nfp_client import NfpClient, NfpConfig
+from app.nfp_contract import NfpError, discover_organizations
 from app.nfp_repository import NfpRepository
 from app.nfp_sync import ScheduleInput, SyncRepository
 
@@ -224,6 +224,30 @@ def get_configuration(actor: Creator, authorization_repository: AuthorizationRep
             actor.scopes_for("import.create")
         ),
     )
+
+
+@router.get(
+    "/source-organizations",
+    response_model=list[str],
+    responses=ERRORS,
+    summary="Descobrir organizações reais na API LG, sem criar concessões IAM",
+)
+async def source_organizations(
+    actor: Reader, authorization_repository: AuthorizationRepo, request: Request
+):
+    # External lookup codes are source metadata, not internal access grants.
+    if not authorization_repository.list_active_organizations(
+        actor.scopes_for("import.read")
+    ):
+        authorization_repository.audit_denial(actor, "import.read", request)
+        raise translate_error(NfpError("nfp_access_denied"))
+    config = configuration()
+    try:
+        async with NfpClient(config) as client:
+            response = await client.request("organizations")
+        return discover_organizations(response.document)
+    except NfpError as exc:
+        raise translate_error(exc) from None
 
 
 @router.get(

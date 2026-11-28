@@ -19,6 +19,7 @@ async function contracts(page: Page, state = 'completed', locale = 'pt-BR') {
     if (url.pathname === '/me') return json({ id, status: 'active', display_name: 'Gestor sintético', emails: [], locale, timezone: 'America/Manaus', notifications: { email: false, in_app: false }, appearance: { density: 'comfortable', font_scale: 'normal' }, avatar: null, version: 1,
       permissions: ['import.create', 'import.read', 'business.read', 'execution.reprocess'].map(key => ({ key, organizations: [org] })) });
     if (url.pathname === '/notifications/unread-count') return json({ count: 0 });
+    if (url.pathname === '/integrations/nfp/source-organizations') return json(['SYN-EXTERNAL-A','SYN-EXTERNAL-B']);
     if (url.pathname === '/integrations/nfp/synchronizations/organizations') return json([{id:org,organization_code:'SYN-IAM',display_name:'Destino sintético'}]);
     if (url.pathname === `/integrations/nfp/synchronizations/${org}`) {
       if (request.method() === 'PUT') {
@@ -70,7 +71,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
     await page.goto('/integrations/nfp');
     await expect(page.getByRole('heading', { name: 'Sincronização N-FP' })).toBeVisible();
     if (theme === 'dark') await page.locator('.theme-button').click();
-    await page.getByRole('combobox', { name: 'Organização', exact: true }).selectOption(org);
+    await page.getByRole('combobox', { name: 'Destino interno de armazenamento', exact: true }).selectOption(org);
+    const sources = page.getByRole('region', {name:'Organizações N-FP na API LG'});
+    await expect(sources.getByText('SYN-EXTERNAL-A', {exact:true})).toBeVisible();
+    await expect(sources).not.toContainText('Destino sintético');
     await expect(page.getByText('2026-10-26 — 2026-11-26')).toBeVisible();
     await expect(page.locator('input[type=date]')).toHaveCount(0);
     await expect(page.locator('input[type=password]')).toHaveCount(0);
@@ -100,7 +104,7 @@ test('incomplete source access remains explicit without an execution link', asyn
 
 test('legacy entry redirects to synchronization and English stays localized', async ({ page }) => {
   const creates = await contracts(page, 'completed', 'en-US'); await page.goto('/imports/nfp/new');
-  await page.getByRole('combobox', { name: 'Organization', exact: true }).selectOption(org);
+  await page.getByRole('combobox', { name: 'Internal storage destination', exact: true }).selectOption(org);
   await expect(page).toHaveURL(/\/integrations\/nfp$/);
   await expect(page.getByRole('heading',{name:'Monthly window coverage'})).toBeVisible();
   await expect(page.getByLabel('Daily time')).toBeVisible();

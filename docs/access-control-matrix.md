@@ -87,6 +87,7 @@ entrar no inventário antes do merge.
 | --- | --- | --- | --- | --- |
 | `GET /integrations/nfp/configuration` | `import.create` | disponibilidade e destinos | `org` | gestor, operador |
 | `GET /integrations/nfp/synchronizations/organizations` | `import.read` | destinos para sincronização | `org` | gestor, operador, analista |
+| `GET /integrations/nfp/source-organizations` | `import.read` | catálogo de organizações externas LG; exige destino interno ativo autorizado, sem conceder acesso aos registros de outras organizações IAM | `org` | gestor, operador, analista |
 | `GET /integrations/nfp/synchronizations/{organization_id}` | `import.read` | cobertura mensal | `org` | gestor, operador, analista |
 | `PUT /integrations/nfp/synchronizations/{organization_id}` | `nfp.manage + import.create + import.read` | configuração de sincronização | `org` | gestor |
 | `POST /integrations/nfp/synchronizations/{organization_id}/run` | `nfp.manage + import.create + import.read` | sincronização imediata | `org` | gestor |

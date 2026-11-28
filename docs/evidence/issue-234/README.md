@@ -1,5 +1,65 @@
 # Issue #234 — integração N-FP por API
 
+## Publicação para continuidade — 28/11/2026
+
+Implementação preservada em PR para revisão e retomada quando houver acesso à
+rede interna LG. O agendamento não foi ativado nesta publicação. A issue
+permanece aberta até concluir a validação corporativa; publicar o código não
+comprova a cobertura recorrente de toda a janela mensal.
+
+Antes da publicação, foram repetidos, sem rede LG, os testes unitários de
+cliente, contrato, rotas e calendário: **81 aprovados**. Ruff foi executado
+a partir de `backend` com `.venv/bin/ruff check . ../scripts`; uma linha longa
+do guard de deploy foi dividida sem alterar seu comportamento. ESLint e build
+Angular com Node 22.18.0 foram executados; o build preserva avisos de orçamento
+(bundle inicial de 514,43 kB para aviso de 500 kB e avisos CSS).
+As campanhas PostgreSQL, Angular completa e Playwright abaixo são os resultados
+anteriores, não reexecuções de 28/11. As falhas e limitações registradas permanecem.
+
+## Correção: organizações externas na interface
+
+A seção **Organizações N-FP na API LG** consulta diretamente `common/user-org`
+pelo backend e exibe somente códigos validados, únicos e ordenados. O seletor
+IAM anterior foi identificado como **Destino interno de armazenamento**, sem
+renomear cadastros, migrar dados ou conceder permissões. Todas as organizações
+externas continuam sendo descobertas pelo worker a cada coleta.
+
+Validações desta correção: 74 testes direcionados backend aprovados, incluindo
+JWT real, ausência de destino autorizado, resposta inválida, remoção de campos
+extras e erros de autenticação sanitizados. Os 8 cenários Playwright passaram em
+390/768/1440 px e ambos os temas, com verificações Axe e de overflow. A suíte
+Angular executou 519 casos: 518 aprovados e a mesma falha conhecida de alinhamento
+do Dashboard descrita abaixo. Ruff, ESLint, build de produção, i18n, mapa web e
+matriz de acesso foram verificados; a matriz agora possui 126 operações privadas
+e 630 combinações. O audit documental global permanece com pendências legadas.
+
+Na implantação local, a nova rota e a tela na porta 18080 exibiram **19 códigos
+retornados pela API LG**, utilizando a credencial já configurada. Não houve
+ativação do agendamento, carga mensal, alteração de dados ou concessão IAM.
+As capturas versionadas abaixo usam somente fixtures sintéticas de teste;
+a captura de validação real não foi incluída no repositório.
+
+Uma regressão backend ampla também foi iniciada e interrompida após 6min51s:
+2.076 casos e 16 subtestes passaram; 6 falharam. Não foi uma execução completa
+nem um resultado global verde. As falhas observadas foram:
+
+- `test_access_control_contracts_and_effective_permissions`;
+- `test_catalog_grants_only_explicit_business_roles`;
+- `test_policy_version_publication_preserves_existing_requests`;
+- `test_local_capture_respects_recipient_eligibility_and_audits`;
+- `test_regeneration_reproduces_frozen_bytes_and_all_cases`;
+- `test_semantic_comparison_rejects_modified_golden_even_if_its_hash_is_updated`.
+
+O banco pai sintético dessa campanha estava no catálogo ativo 1.6.0, embora
+os contratos atuais esperem 1.7.0; os casos N-FP direcionados usam bancos
+isolados e migrados. As falhas de XLSX já constavam na campanha anterior.
+Não se inferiu que todas as demais falhas eram preexistentes; seus módulos
+não foram alterados nem suas asserções flexibilizadas nesta correção.
+
+![Catálogo externo separado do destino interno em desktop](source-organizations-desktop.png)
+
+![Catálogo externo em celular](source-organizations-mobile.png)
+
 ## Evolução: sincronização automática mensal
 
 A solicitação manual por datas, documentada nas capturas históricas abaixo,
@@ -151,7 +211,7 @@ Layout móvel em tema escuro, com tabela acessível em região própria:
 
 ## Reproduzir e concluir
 
-Pré-requisitos: dependências backend, PostgreSQL 16 descartável com as 42
+Pré-requisitos: dependências backend, PostgreSQL 16 descartável com as 43
 migrations, clientes `pg_dump`/`pg_restore`, Node suportado e Chromium. Execute
 os testes `backend/tests/test_nfp_*.py`, os validadores do repositório,
 `npm test -- --watch=false --browsers=ChromeHeadless` em `web` e
@@ -159,8 +219,9 @@ os testes `backend/tests/test_nfp_*.py`, os validadores do repositório,
 os clientes PostgreSQL vieram do contêiner descartável e o Karma utilizou uma
 configuração temporária local para Chromium; essas adaptações não foram versionadas.
 
-**Pendente:** validação na rede LG com credencial autorizada, todas as
-organizações efetivamente descobertas e comparação de Workorder/Date/Qty na
-mesma versão e granularidade. Não há resultado corporativo nesta pasta e a
-issue não deve ser considerada integralmente aceita por esta campanha local.
+**Pendente:** concluir a validação na rede LG com todas as organizações,
+comparação de Workorder/Date/Qty na mesma versão e granularidade, janela mensal,
+revisão diária, retomada e pausa. A coleta pontual e a descoberta autenticada
+já descritas não substituem essa campanha. Os artefatos publicados nesta pasta
+usam somente dados sintéticos; a issue permanece aberta.
 Ativação e diagnóstico: [guia N-FP](../../nfp-api-integration.md).

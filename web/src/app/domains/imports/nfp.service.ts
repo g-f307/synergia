@@ -34,6 +34,7 @@ export interface NfpSyncStatus {
 export class NfpService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/integrations/nfp`;
+  sourceOrganizations() { return this.http.get<string[]>(`${this.base}/source-organizations`); }
   syncOrganizations() { return this.http.get<OrganizationOption[]>(`${this.base}/synchronizations/organizations`); }
   syncStatus(id: string) { return this.http.get<NfpSyncStatus>(`${this.base}/synchronizations/${encodeURIComponent(id)}`); }
   configureSync(id: string, settings: {enabled: boolean; timezone: string; daily_time: string}) {

@@ -109,6 +109,13 @@ a rodada mensal inteira terminou.
 
 ### Contratos de gestão
 
+- `GET /integrations/nfp/source-organizations`: consulta direta e limitada a
+  `common/user-org` na LG; devolve somente códigos validados, únicos e ordenados.
+  Exige `import.read` e ao menos um destino IAM ativo autorizado. Não retorna
+  dados de produção, chaves ou metadados extras da resposta externa. Não cria
+  organizações IAM, vínculos ou permissões. Falhas são explícitas, sem lista
+  sintética nem fallback fixo. A tela carrega o catálogo ao abrir e permite
+  atualização explícita; não dispara descoberta a cada polling de cobertura.
 - `GET /integrations/nfp/synchronizations/organizations`: destinos autorizados
   por `import.read`.
 - `GET /integrations/nfp/synchronizations/{organization_id}`: configuração e
@@ -120,6 +127,11 @@ a rodada mensal inteira terminou.
 
 A API limitada de coleta por datas permanece para compatibilidade técnica,
 diagnóstico e reprodução, sem formulário de coleta na importação de arquivos.
+Na tela, **Organizações N-FP na API LG** mostra o catálogo externo. O seletor
+**Destino interno de armazenamento** é separado: define o escopo IAM, não a
+organização externa a consultar. Nomes sintéticos do ambiente local continuam
+apenas nesse seletor interno; não representam códigos N-FP. Cada coleta descobre
+novamente todas as organizações na LG, independentemente do catálogo visualizado.
 As decisões de persistência estão na [ADR 0003](adr/0003-nfp-rolling-synchronization.md).
 
 Para um downgrade funcional, pare os escritores e execute o rollback 43 antes

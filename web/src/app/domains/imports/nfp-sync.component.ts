@@ -20,6 +20,9 @@ export class NfpSyncComponent implements OnInit {
   private readonly api = inject(NfpService);
   private readonly destroy = inject(DestroyRef);
   readonly organizations = signal<OrganizationOption[]>([]);
+  readonly sourceOrganizations = signal<string[]>([]);
+  readonly sourcesLoading = signal(false);
+  readonly sourcesFailure = signal<ApiFailure | null>(null);
   readonly organizationId = signal('');
   readonly status = signal<NfpSyncStatus | null>(null);
   readonly failure = signal<ApiFailure | null>(null);
@@ -30,14 +33,25 @@ export class NfpSyncComponent implements OnInit {
   readonly hour = signal('02:00');
   private polling?: Subscription;
   private mutation?: Subscription;
+  private discovery?: Subscription;
   private dirty = false;
 
-  constructor() { this.destroy.onDestroy(() => { this.polling?.unsubscribe(); this.mutation?.unsubscribe(); }); }
+  constructor() { this.destroy.onDestroy(() => { this.polling?.unsubscribe(); this.mutation?.unsubscribe(); this.discovery?.unsubscribe(); }); }
   ngOnInit(): void {
+    this.refreshSources();
     this.api.syncOrganizations().pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: value => { this.organizations.set(value); this.loading.set(false); },
       error: (error: ApiFailure) => { this.failure.set(error); this.loading.set(false); }
     });
+  }
+  refreshSources(): void {
+    if (this.sourcesLoading()) return;
+    this.sourcesLoading.set(true); this.sourcesFailure.set(null); this.sourceOrganizations.set([]);
+    this.discovery = this.api.sourceOrganizations().pipe(takeUntilDestroyed(this.destroy),
+      finalize(() => this.sourcesLoading.set(false))).subscribe({
+        next: value => this.sourceOrganizations.set(value),
+        error: (error: ApiFailure) => this.sourcesFailure.set(error)
+      });
   }
   select(id: string): void {
     this.polling?.unsubscribe(); this.mutation?.unsubscribe(); this.busy.set(false);

@@ -20,6 +20,7 @@ describe('NfpSyncComponent', () => {
     http.expectOne(r => r.url.endsWith('/synchronizations/organizations')).flush([
       { id: 'org-a', display_name: 'Synthetic A', organization_code: 'SYN-A' }
     ]);
+    http.expectOne(r => r.url.endsWith('/source-organizations')).flush(['NW1', 'NW4']);
     fixture.detectChanges();
     const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
     select.value = 'org-a'; select.dispatchEvent(new Event('change')); tick(0); fixture.detectChanges();
@@ -39,6 +40,16 @@ describe('NfpSyncComponent', () => {
     expect(element.querySelector('input[type=date]')).toBeNull();
     expect(element.querySelector('input[type=password]')).toBeNull();
     expect(element.querySelectorAll('input[type=time]').length).toBe(1);
+    fixture.destroy();
+  }));
+  it('shows real source codes separately from the internal storage destination', fakeAsync(() => {
+    const fixture = setup();
+    const element = fixture.nativeElement as HTMLElement;
+    const sources = element.querySelector('[aria-labelledby="sync-sources"]')!;
+    expect(sources.textContent).toContain('NW1');
+    expect(sources.textContent).toContain('NW4');
+    expect(sources.textContent).not.toContain('Synthetic A');
+    expect(element.querySelector('label[for="sync-organization"]')!.textContent).toContain('Destino interno');
     fixture.destroy();
   }));
   it('saves only schedule settings for the explicit destination', fakeAsync(() => {
@@ -61,6 +72,18 @@ describe('NfpSyncComponent', () => {
   it('displays the next run in the schedule timezone rather than the user timezone', fakeAsync(() => {
     const fixture = setup(true, 'America/New_York');
     expect(fixture.nativeElement.textContent).toContain('27/11/2026, 01:00');
+    fixture.destroy();
+  }));
+  it('clears outdated source codes when discovery fails, without hiding schedule coverage', fakeAsync(() => {
+    const fixture = setup();
+    const element = fixture.nativeElement as HTMLElement;
+    element.querySelector<HTMLButtonElement>('section[aria-labelledby="sync-sources"] button')!.click();
+    http.expectOne(r => r.url.endsWith('/source-organizations')).flush({}, {status:503,statusText:'Unavailable'});
+    fixture.detectChanges();
+    const sources = element.querySelector('section[aria-labelledby="sync-sources"]')!;
+    expect(sources.textContent).not.toContain('NW1');
+    expect(sources.querySelector('[role=alert]')).not.toBeNull();
+    expect(element.textContent).toContain('2026-10-26');
     fixture.destroy();
   }));
 });
