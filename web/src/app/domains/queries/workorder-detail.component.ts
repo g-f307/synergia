@@ -6,7 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { StateComponent, UiState } from '../../shared/ui/ui-kit';
-import { ConsolidatedWorkorder, Workorder } from './query.models';
+import { ConsolidatedWorkorder, Workorder, WorkorderCoverageStatus, WorkorderDataCoverage } from './query.models';
 import { workorderSelectionFromParams } from './workorder-selection';
 import { QueryService } from './query.service';
 
@@ -29,7 +29,8 @@ import { QueryService } from './query.service';
         @if (result(); as current) {
           <section class="overview" [attr.aria-label]="i18n.t('queries.status')">
             <div class="status-summary">
-              <div><small>{{ i18n.t('queries.status') }}</small><strong class="status-pill" [attr.data-state]="statusKind(current.workorder.processing_status)">{{ statusLabel(current.workorder.processing_status) }}</strong></div>
+              <div><small>{{ i18n.t('queries.processing') }}</small><strong class="status-pill" [attr.data-state]="statusKind(current.workorder.processing_status)">{{ statusLabel(current.workorder.processing_status) }}</strong></div>
+              <div><small>{{ i18n.t('queries.dataCoverage') }}</small><strong class="coverage-pill" [attr.data-coverage]="coverage(current).status">{{ coverageLabel(coverage(current).status) }}</strong></div>
             </div>
             <dl class="metadata">
               <div><dt>{{ i18n.t('queries.organization') }}</dt><dd>{{ current.workorder.organization_name || current.workorder.organization_id }}</dd></div>
@@ -46,6 +47,38 @@ import { QueryService } from './query.service';
                 <div><span>{{ i18n.t(quantity.label) }}</span><strong>{{ quantity.value === null ? i18n.t('common.notAvailable') : i18n.formatNumber(quantity.value) }}</strong></div>
               }
             </div>
+            @if (coverage(current); as cov) {
+              @if (cov.status === 'unknown') {
+                <p class="inline-note">{{ i18n.t('queries.dataCoverage.unknownHelp') }}</p>
+              }
+              @if (cov.missing_sources.length || cov.quantity_fields_missing.length) {
+                <div class="coverage-groups">
+                  @if (cov.missing_sources.length) {
+                    <div class="coverage-group" data-coverage-group="missing-sources">
+                      <h3>{{ i18n.t('queries.dataCoverage.missingSources') }} <span>{{ cov.missing_sources.length }}</span></h3>
+                      <ul class="coverage-chips">@for (source of cov.missing_sources; track source) {<li>{{ source }}</li>}</ul>
+                    </div>
+                  }
+                  @if (cov.quantity_fields_missing.length) {
+                    <div class="coverage-group" data-coverage-group="missing-quantities">
+                      <h3>{{ i18n.t('queries.dataCoverage.missingQuantities') }} <span>{{ cov.quantity_fields_missing.length }}</span></h3>
+                      <ul class="coverage-chips">@for (field of cov.quantity_fields_missing; track field) {<li>{{ quantityFieldLabel(field) }}</li>}</ul>
+                    </div>
+                  }
+                </div>
+              }
+              @if (cov.status !== 'complete') {
+                <details class="coverage-details">
+                  <summary>{{ i18n.t('queries.dataCoverage.technicalDetails') }}</summary>
+                  <dl class="technical">
+                    <div><dt>processing_status</dt><dd>{{ current.workorder.processing_status }}</dd></div>
+                    <div><dt>data_coverage.status</dt><dd>{{ cov.status }}</dd></div>
+                    <div><dt>missing_sources</dt><dd>{{ cov.missing_sources.length ? cov.missing_sources.join(', ') : i18n.t('common.notAvailable') }}</dd></div>
+                    <div><dt>quantity_fields_missing</dt><dd>{{ cov.quantity_fields_missing.length ? cov.quantity_fields_missing.join(', ') : i18n.t('common.notAvailable') }}</dd></div>
+                  </dl>
+                </details>
+              }
+            }
             @if(current.workorder.partially_released===null){<p class="inline-note">{{ i18n.t('queries.partialUnknown') }}</p>}
             @else if(current.workorder.partially_released){<p class="inline-note partial">{{ i18n.t('queries.partialRelease') }}</p>}
           </section>
@@ -148,13 +181,40 @@ export class WorkorderDetailComponent {
     return 'pending';
   }
   statusLabel(status: string): string {
-    const labels: Record<string, 'dashboard.workorderStatus.consolidated' | 'dashboard.workorderStatus.validated' | 'dashboard.workorderStatus.pending' | 'dashboard.workorderStatus.failed'> = {
-      consolidated: 'dashboard.workorderStatus.consolidated',
-      validated: 'dashboard.workorderStatus.validated',
-      pending: 'dashboard.workorderStatus.pending',
-      failed: 'dashboard.workorderStatus.failed'
+    const labels: Record<string, 'queries.processingStatus.consolidated' | 'queries.processingStatus.validated' | 'queries.processingStatus.pending' | 'queries.processingStatus.failed'> = {
+      consolidated: 'queries.processingStatus.consolidated',
+      validated: 'queries.processingStatus.validated',
+      pending: 'queries.processingStatus.pending',
+      failed: 'queries.processingStatus.failed'
     };
     return labels[status] ? this.i18n.t(labels[status]) : status;
+  }
+  coverage(current: ConsolidatedWorkorder): WorkorderDataCoverage {
+    const provided = current.data_coverage ?? current.workorder.data_coverage;
+    if (provided) return provided;
+    const missing = this.quantities(current.workorder)
+      .filter(q => q.value === null)
+      .map(q => `${q.key}_quantity`);
+    return { status: 'unknown', missing_sources: [], quantity_fields_missing: missing };
+  }
+  coverageLabel(status: WorkorderCoverageStatus): string {
+    const labels: Record<WorkorderCoverageStatus, 'queries.dataCoverage.complete' | 'queries.dataCoverage.partial' | 'queries.dataCoverage.unknown'> = {
+      complete: 'queries.dataCoverage.complete',
+      partial: 'queries.dataCoverage.partial',
+      unknown: 'queries.dataCoverage.unknown'
+    };
+    return this.i18n.t(labels[status]);
+  }
+  quantityFieldLabel(field: string): string {
+    const labels: Record<string, 'queries.quantity.planned' | 'queries.quantity.produced' | 'queries.quantity.received' | 'queries.quantity.released' | 'queries.quantity.pending' | 'queries.quantity.retained'> = {
+      planned_quantity: 'queries.quantity.planned',
+      produced_quantity: 'queries.quantity.produced',
+      received_quantity: 'queries.quantity.received',
+      released_quantity: 'queries.quantity.released',
+      pending_quantity: 'queries.quantity.pending',
+      retained_quantity: 'queries.quantity.retained'
+    };
+    return labels[field] ? this.i18n.t(labels[field]) : field;
   }
   observed(value: unknown): string {
     if (value === null || value === undefined) return this.i18n.t('common.notAvailable');
