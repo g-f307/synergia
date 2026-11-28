@@ -620,3 +620,38 @@ def compare_with_reference(
         "difference_count": len(differences),
         "differences": differences,
     }
+
+
+def derive_workorder_data_coverage(
+    workorder: Mapping[str, Any],
+    provenance_rows: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Derive workorder data coverage from persisted quantities and provenance.
+
+    Never infers a missing source from a NULL quantity and never promotes
+    legacy records without provenance to ``complete``.
+    """
+    quantity_fields_missing = [
+        field for field in QUANTITY_FIELDS if workorder.get(field) is None
+    ]
+    observed_sources = {
+        str(row["source"])
+        for row in provenance_rows
+        if isinstance(row, Mapping) and row.get("source")
+    }
+    known_observed = observed_sources & set(SOURCE_ORDER)
+    if not known_observed:
+        return {
+            "status": "unknown",
+            "missing_sources": [],
+            "quantity_fields_missing": quantity_fields_missing,
+        }
+    missing_sources = [
+        source for source in SOURCE_ORDER if source not in known_observed
+    ]
+    status = "partial" if (missing_sources or quantity_fields_missing) else "complete"
+    return {
+        "status": status,
+        "missing_sources": missing_sources,
+        "quantity_fields_missing": quantity_fields_missing,
+    }
