@@ -20,6 +20,19 @@ escopo organizacional a todas as operações existentes será incremental.
 
 ## Recursos e códigos HTTP
 
+A API `0.20.0` acrescenta o campo aditivo `data_coverage` (`status` em
+`complete|partial|unknown`, `missing_sources` e `quantity_fields_missing`) a
+`GET /workorders/{workorder_number}` e
+`GET /workorders/{workorder_number}/consolidated-result` (#197), preservando
+`processing_status` como estado técnico do processamento. `missing_sources` é
+derivado exclusivamente da proveniência persistida em
+`consolidated_field_provenance` para a execução selecionada (`N-FP`,
+`GMES/OQC`, `OWM`, `TMS`), sem inferir fonte ausente a partir de quantidades
+`NULL`; `quantity_fields_missing` lista os campos nulos entre as seis
+quantidades (`0` é valor informado). Registros legados sem proveniência retornam
+`status=unknown` com `missing_sources=[]`, sem promoção retroativa a
+`complete`.
+
 A API `0.19.0` acrescenta `workorders_current` e `quantities_coverage` a
 `GET /indicators` (#196), usando snapshots atuais sem misturar versões.
 Os campos legados `workorders` e `quantities` permanecem históricos e inalterados.
