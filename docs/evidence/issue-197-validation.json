@@ -1,0 +1,103 @@
+{
+  "issue": 197,
+  "api_version": "0.20.0",
+  "observed_at_utc": "2026-11-28T23:59:20.038808+00:00",
+  "backend": {
+    "pytest_suite_passed": 97,
+    "files": [
+      "backend/tests/test_workorder_data_coverage.py",
+      "backend/tests/test_workorder_data_coverage_persistence.py",
+      "backend/tests/test_workorder_queries_persistence.py",
+      "backend/tests/test_indicator_coverage_api_persistence.py",
+      "backend/tests/test_execution_summary.py",
+      "backend/tests/test_import_result_summary.py"
+    ],
+    "ruff": "passed"
+  },
+  "frontend": {
+    "karma_workorder_detail_passed": 15,
+    "lint": "passed",
+    "build": "passed (workorder-detail.component.css 6.85 kB / warning 4 kB / error 8 kB)",
+    "i18n_keys_each": 1140
+  },
+  "browser": {
+    "stats": {
+      "startTime": "2026-11-28T23:58:31.545Z",
+      "duration": 16861.75,
+      "expected": 10,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "axe_violations": 0,
+    "horizontal_overflow": false,
+    "native_zoom_250": true,
+    "keyboard_details_toggle": true,
+    "scenarios": [
+      {
+        "scenario": "partial workorder coverage and keyboard details at 390px light",
+        "status": "passed",
+        "duration_ms": 1380
+      },
+      {
+        "scenario": "partial workorder coverage and keyboard details at 390px dark",
+        "status": "passed",
+        "duration_ms": 1238
+      },
+      {
+        "scenario": "partial workorder coverage and keyboard details at 768px light",
+        "status": "passed",
+        "duration_ms": 1202
+      },
+      {
+        "scenario": "partial workorder coverage and keyboard details at 768px dark",
+        "status": "passed",
+        "duration_ms": 1259
+      },
+      {
+        "scenario": "partial workorder coverage and keyboard details at 1440px light",
+        "status": "passed",
+        "duration_ms": 1258
+      },
+      {
+        "scenario": "partial workorder coverage and keyboard details at 1440px dark",
+        "status": "passed",
+        "duration_ms": 1373
+      },
+      {
+        "scenario": "complete and unknown coverage states at 1440px light",
+        "status": "passed",
+        "duration_ms": 2024
+      },
+      {
+        "scenario": "complete and unknown coverage states at 1440px dark",
+        "status": "passed",
+        "duration_ms": 2095
+      },
+      {
+        "scenario": "English coverage labels for partial, unknown and complete states",
+        "status": "passed",
+        "duration_ms": 999
+      },
+      {
+        "scenario": "native zoom 250% preserves workorder coverage states in both themes",
+        "status": "passed",
+        "duration_ms": 2973
+      }
+    ],
+    "screenshots": [
+      "docs/evidence/issue-197/complete-1440-dark.png",
+      "docs/evidence/issue-197/complete-1440-light.png",
+      "docs/evidence/issue-197/partial-1440-dark.png",
+      "docs/evidence/issue-197/partial-1440-light.png",
+      "docs/evidence/issue-197/partial-390-dark.png",
+      "docs/evidence/issue-197/partial-390-light.png",
+      "docs/evidence/issue-197/partial-768-dark.png",
+      "docs/evidence/issue-197/partial-768-light.png",
+      "docs/evidence/issue-197/partial-zoom250-dark.png",
+      "docs/evidence/issue-197/partial-zoom250-light.png",
+      "docs/evidence/issue-197/unknown-1440-dark.png",
+      "docs/evidence/issue-197/unknown-1440-light.png"
+    ]
+  }
+}

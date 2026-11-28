@@ -19,7 +19,7 @@ import { QueryService } from './query.service';
         <h1 id="workorder-title">{{ i18n.t('queries.workorderDetailTitle') }}</h1>
       </header>
 
-      <div class="detail-scroll">
+      <div class="detail-scroll" tabindex="0">
         @if (loading()) {
           <syn-state state="loading" [title]="i18n.t('queries.loadingTitle')" [message]="i18n.t('queries.loadingDetail')" />
         }
