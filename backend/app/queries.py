@@ -793,16 +793,26 @@ class PostgresQueryRepository:
                     (row["snapshot_id"],),
                 ).fetchall()
             ]
-            provenance_sources = connection.execute(
+            execution_row = connection.execute(
+                "SELECT pipeline_version FROM synergia.executions WHERE id = %s",
+                (row["execution_id"],),
+            ).fetchone()
+            provenance_rows = connection.execute(
                 """
-                SELECT DISTINCT source
+                SELECT DISTINCT field_name, source
                 FROM synergia.consolidated_field_provenance
                 WHERE workorder_id = %s AND execution_id = %s
                 """,
                 (row["snapshot_id"], row["execution_id"]),
             ).fetchall()
             result["data_coverage"] = derive_workorder_data_coverage(
-                result, provenance_sources
+                result,
+                provenance_rows,
+                pipeline_version=(
+                    execution_row["pipeline_version"]
+                    if execution_row is not None
+                    else None
+                ),
             )
             return result
 
@@ -1155,8 +1165,7 @@ class PostgresQueryRepository:
             organization_ids=organization_ids,
         )
         provenance_list = [dict(item) for item in provenance]
-        data_coverage = derive_workorder_data_coverage(workorder, provenance_list)
-        workorder["data_coverage"] = data_coverage
+        data_coverage = workorder["data_coverage"]
         return {
             "workorder": workorder,
             "data_coverage": data_coverage,

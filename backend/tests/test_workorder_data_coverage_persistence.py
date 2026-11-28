@@ -12,7 +12,8 @@ from psycopg.types.json import Jsonb
 
 from app.auth.config import AuthConfig
 from app.auth.security import TokenCodec
-from app.consolidation import SOURCE_ORDER
+from app.consolidation import QUANTITY_FIELDS, SOURCE_ORDER
+from app.execution import PIPELINE_VERSION
 from app.main import create_app
 from tests.test_workorder_snapshots_persistence import INSTANT
 
@@ -32,17 +33,21 @@ def _seed_workorder(
     execution_id: str,
     started_at,
     quantities: dict[str, int | None],
-    provenance_sources: tuple[str, ...],
+    provenance_sources: tuple[str, ...] = (),
+    provenance_entries: tuple[tuple[str, str], ...] | None = None,
+    pipeline_version: str = PIPELINE_VERSION,
     partially_released: bool | None = None,
 ) -> int:
     with psycopg.connect(url) as connection:
         connection.execute(
             """INSERT INTO synergia.executions
-            (id, organization_id, status, source, started_at, finished_at)
-            VALUES (%s, %s, 'completed', 'N-FP', %s, %s)""",
+            (id, organization_id, status, source, pipeline_version,
+             started_at, finished_at)
+            VALUES (%s, %s, 'completed', 'N-FP', %s, %s, %s)""",
             (
                 execution_id,
                 organization_id,
+                pipeline_version,
                 started_at,
                 started_at + timedelta(minutes=1),
             ),
@@ -80,19 +85,36 @@ def _seed_workorder(
                 started_at + timedelta(minutes=1),
             ),
         ).fetchone()[0]
-        for idx, source in enumerate(provenance_sources, 1):
+        if provenance_entries is None:
+            entries: list[tuple[str, str]] = [
+                ("workorder_number", source) for source in provenance_sources
+            ]
+            if provenance_sources:
+                primary = provenance_sources[0]
+                for field in QUANTITY_FIELDS:
+                    if quantities.get(field) is not None:
+                        entries.append((field, primary))
+        else:
+            entries = list(provenance_entries)
+        for idx, (field_name, source) in enumerate(entries, 1):
+            observed = (
+                workorder_number
+                if field_name == "workorder_number"
+                else quantities.get(field_name)
+            )
             connection.execute(
                 """INSERT INTO synergia.consolidated_field_provenance
                 (execution_id, workorder_id, source_file_id, field_name,
                  source, sheet_name, row_number, observed_value)
-                VALUES (%s, %s, %s, 'workorder_number', %s, 'sheet1', %s, %s)""",
+                VALUES (%s, %s, %s, %s, %s, 'sheet1', %s, %s)""",
                 (
                     execution_id,
                     wo_id,
                     source_file_id,
+                    field_name,
                     source,
                     idx,
-                    Jsonb(workorder_number),
+                    Jsonb(observed),
                 ),
             )
     return wo_id
@@ -338,3 +360,99 @@ def test_workorder_data_coverage_scenarios_and_org_isolation(dataset, api):
         "/workorders/WO-197-PARTIAL/consolidated-result", headers=auth_b
     )
     assert denied.status_code == 404
+
+    # 7. Unknown execution contract version -> unknown even with all sources/quantities
+    _seed_workorder(
+        dataset.url,
+        organization_id=org_a,
+        workorder_number="WO-197-UNKNOWN-CONTRACT",
+        execution_id="exec-197-unknown-contract",
+        started_at=INSTANT + timedelta(hours=7),
+        quantities={
+            "planned_quantity": 10,
+            "produced_quantity": 10,
+            "received_quantity": 10,
+            "released_quantity": 10,
+            "pending_quantity": 0,
+            "retained_quantity": 0,
+        },
+        provenance_sources=SOURCE_ORDER,
+        pipeline_version="0.9.0",
+        partially_released=False,
+    )
+    unknown_contract = client.get(
+        "/workorders/WO-197-UNKNOWN-CONTRACT/consolidated-result", headers=auth_a
+    )
+    assert unknown_contract.status_code == 200
+    assert unknown_contract.json()["data_coverage"] == {
+        "status": "unknown",
+        "missing_sources": [],
+        "quantity_fields_missing": [],
+    }
+
+    # 8. Incomplete provenance (only one workorder_number row with non-null quantities)
+    _seed_workorder(
+        dataset.url,
+        organization_id=org_a,
+        workorder_number="WO-197-INCOMPLETE-PROV",
+        execution_id="exec-197-incomplete-prov",
+        started_at=INSTANT + timedelta(hours=8),
+        quantities={
+            "planned_quantity": 10,
+            "produced_quantity": None,
+            "received_quantity": 8,
+            "released_quantity": None,
+            "pending_quantity": None,
+            "retained_quantity": None,
+        },
+        provenance_entries=(("workorder_number", "N-FP"),),
+        partially_released=None,
+    )
+    incomplete_prov = client.get(
+        "/workorders/WO-197-INCOMPLETE-PROV/consolidated-result", headers=auth_a
+    )
+    assert incomplete_prov.status_code == 200
+    assert incomplete_prov.json()["data_coverage"] == {
+        "status": "unknown",
+        "missing_sources": [],
+        "quantity_fields_missing": [
+            "produced_quantity",
+            "released_quantity",
+            "pending_quantity",
+            "retained_quantity",
+        ],
+    }
+
+    # 9. Incomplete provenance (only one quantity row without workorder_number)
+    _seed_workorder(
+        dataset.url,
+        organization_id=org_a,
+        workorder_number="WO-197-NO-WO-PROV",
+        execution_id="exec-197-no-wo-prov",
+        started_at=INSTANT + timedelta(hours=9),
+        quantities={
+            "planned_quantity": 10,
+            "produced_quantity": None,
+            "received_quantity": None,
+            "released_quantity": None,
+            "pending_quantity": None,
+            "retained_quantity": None,
+        },
+        provenance_entries=(("planned_quantity", "N-FP"),),
+        partially_released=None,
+    )
+    no_wo_prov = client.get(
+        "/workorders/WO-197-NO-WO-PROV", headers=auth_a
+    )
+    assert no_wo_prov.status_code == 200
+    assert no_wo_prov.json()["data_coverage"] == {
+        "status": "unknown",
+        "missing_sources": [],
+        "quantity_fields_missing": [
+            "produced_quantity",
+            "received_quantity",
+            "released_quantity",
+            "pending_quantity",
+            "retained_quantity",
+        ],
+    }
