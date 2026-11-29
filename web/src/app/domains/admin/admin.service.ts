@@ -4,7 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { environment } from '../../../environments/environment';
 import {
   AdminAssociation, AdminGroup, AdminOrganization, AdminPage, AdminPermission, AdminRole, AdminUser,
-  AssociationChangeResponse, AssociationKind, EffectivePermission, UserEmail, UserFilters, UserStatus
+  AssociationChangeResponse, AssociationKind, EffectivePermission, UserEmailWrite, UserFilters, UserStatus
 } from './admin.models';
 
 @Injectable({ providedIn: 'root' })
@@ -18,10 +18,10 @@ export class AdminService {
     });
   }
   user(id: string) { return this.http.get<AdminUser>(`${this.base}/users/${encodeURIComponent(id)}`); }
-  createUser(payload: { display_name: string; status: 'pending' | 'active'; emails: UserEmail[]; reason: string }) {
+  createUser(payload: { display_name: string; status: 'pending' | 'active'; emails: UserEmailWrite[]; reason: string }) {
     return this.http.post<AdminUser>(`${this.base}/users`, payload);
   }
-  updateUser(id: string, payload: { version: number; display_name: string; emails: UserEmail[]; reason: string }) {
+  updateUser(id: string, payload: { version: number; display_name: string; emails: UserEmailWrite[]; reason: string }) {
     return this.http.patch<AdminUser>(`${this.base}/users/${encodeURIComponent(id)}`, payload);
   }
   changeUserStatus(id: string, action: 'block' | 'unblock' | 'deactivate' | 'reactivate', version: number, reason: string) {
