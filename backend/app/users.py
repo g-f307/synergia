@@ -46,8 +46,21 @@ EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 UserStatus = Literal["pending", "active", "blocked", "inactive"]
 UserCreateStatus = Literal["pending", "active"]
 UserStateAction = Literal["deactivate", "reactivate", "block", "unblock"]
+EmailVerificationStatus = Literal[
+    "unverified", "legacy_admin_attested", "verified_by_provider"
+]
 TRUSTED_HEADER_ENVIRONMENTS = frozenset({"development", "test", "homologation"})
 LAST_ACTIVE_ADMIN_LOCK_ID = 7_421_903_901
+
+
+def _reject_manual_email_verification(emails: list[UserEmailInput] | None) -> None:
+    if emails and any(item.is_verified is True for item in emails):
+        raise ApiError(
+            422,
+            "email_verification_read_only",
+            "O estado de verificacao de e-mail e somente leitura e nao pode "
+            "ser declarado manualmente",
+        )
 
 
 def normalize_email(value: str) -> str:
@@ -160,6 +173,9 @@ class UserEmailResponse(BaseModel):
     email: str
     is_primary: bool
     is_verified: bool
+    verification_status: EmailVerificationStatus = "unverified"
+    verified_at: datetime | None = None
+    legacy_attested_at: datetime | None = None
 
 
 class UserResponse(BaseModel):
@@ -238,7 +254,8 @@ class PostgresUserRepository:
             return None
         cursor.execute(
             """
-            SELECT normalized_email AS email, is_primary, is_verified
+            SELECT normalized_email AS email, is_primary, is_verified,
+                   verification_status, verified_at, legacy_attested_at
             FROM synergia.user_emails
             WHERE user_id = %s AND disabled_at IS NULL
             ORDER BY is_primary DESC, normalized_email, id
@@ -283,6 +300,7 @@ class PostgresUserRepository:
         ) from exc
 
     def create(self, payload: UserCreate, actor_id: UUID) -> dict:
+        _reject_manual_email_verification(payload.emails)
         try:
             with self._connect() as connection, connection.cursor() as cursor:
                 cursor.execute(
@@ -298,16 +316,15 @@ class PostgresUserRepository:
                     cursor.execute(
                         """
                         INSERT INTO synergia.user_emails (
-                            user_id, email, is_primary, is_verified, verified_at
-                        ) VALUES (%s, %s, %s, %s,
-                                  CASE WHEN %s THEN now() ELSE NULL END)
+                            user_id, email, is_primary, is_verified,
+                            verified_at, verification_status,
+                            legacy_attested_at, verification_provider
+                        ) VALUES (%s, %s, %s, false, NULL, 'unverified', NULL, NULL)
                         """,
                         (
                             user_id,
                             item.email,
                             item.is_primary,
-                            item.is_verified,
-                            item.is_verified,
                         ),
                     )
                 self._record_event(
@@ -401,6 +418,7 @@ class PostgresUserRepository:
             return [item for item in items if item is not None], total
 
     def update(self, user_id: UUID, payload: UserUpdate, actor_id: UUID) -> dict:
+        _reject_manual_email_verification(payload.emails)
         try:
             with self._connect() as connection, connection.cursor() as cursor:
                 cursor.execute(
@@ -436,12 +454,12 @@ class PostgresUserRepository:
                         self._version_conflict()
                 if payload.emails is not None:
                     cursor.execute(
-                        "SELECT id, normalized_email FROM synergia.user_emails "
-                        "WHERE user_id = %s FOR UPDATE",
+                        "SELECT id, normalized_email, disabled_at "
+                        "FROM synergia.user_emails WHERE user_id = %s FOR UPDATE",
                         (user_id,),
                     )
                     existing = {
-                        row["normalized_email"]: row["id"] for row in cursor.fetchall()
+                        row["normalized_email"]: row for row in cursor.fetchall()
                     }
                     desired = {item.email for item in payload.emails}
                     cursor.execute(
@@ -458,40 +476,44 @@ class PostgresUserRepository:
                     )
                     for item in payload.emails:
                         if item.email in existing:
-                            cursor.execute(
-                                """
-                                UPDATE synergia.user_emails
-                                SET email = %s, is_primary = %s, is_verified = %s,
-                                    verified_at = CASE
-                                        WHEN %s THEN COALESCE(verified_at, now())
-                                        ELSE NULL
-                                    END,
-                                    disabled_at = NULL
-                                WHERE id = %s
-                                """,
-                                (
-                                    item.email,
-                                    item.is_primary,
-                                    item.is_verified,
-                                    item.is_verified,
-                                    existing[item.email],
-                                ),
-                            )
+                            prior = existing[item.email]
+                            if prior["disabled_at"] is None:
+                                cursor.execute(
+                                    """
+                                    UPDATE synergia.user_emails
+                                    SET email = %s, is_primary = %s, disabled_at = NULL
+                                    WHERE id = %s
+                                    """,
+                                    (item.email, item.is_primary, prior["id"]),
+                                )
+                            else:
+                                cursor.execute(
+                                    """
+                                    UPDATE synergia.user_emails
+                                    SET email = %s, is_primary = %s,
+                                        is_verified = false, verified_at = NULL,
+                                        verification_status = 'unverified',
+                                        legacy_attested_at = NULL,
+                                        verification_provider = NULL,
+                                        disabled_at = NULL
+                                    WHERE id = %s
+                                    """,
+                                    (item.email, item.is_primary, prior["id"]),
+                                )
                         else:
                             cursor.execute(
                                 """
                                 INSERT INTO synergia.user_emails (
-                                    user_id, email, is_primary,
-                                    is_verified, verified_at
-                                ) VALUES (%s, %s, %s, %s,
-                                          CASE WHEN %s THEN now() ELSE NULL END)
+                                    user_id, email, is_primary, is_verified,
+                                    verified_at, verification_status,
+                                    legacy_attested_at, verification_provider
+                                ) VALUES (%s, %s, %s, false, NULL,
+                                          'unverified', NULL, NULL)
                                 """,
                                 (
                                     user_id,
                                     item.email,
                                     item.is_primary,
-                                    item.is_verified,
-                                    item.is_verified,
                                 ),
                             )
                     if not changed_fields:
@@ -517,6 +539,52 @@ class PostgresUserRepository:
                 return result
         except errors.UniqueViolation as exc:
             self._raise_integrity_error(exc)
+
+    def record_provider_verification(
+        self,
+        *,
+        user_id: UUID,
+        email: str,
+        provider: str,
+        verified_at: datetime | None = None,
+    ) -> dict:
+        """Internal-only producer for provider-backed email possession proof."""
+        normalized_email = normalize_email(email)
+        normalized_provider = provider.strip()
+        if not normalized_provider:
+            raise ValueError("provedor de verificacao invalido")
+        with self._connect() as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE synergia.user_emails
+                SET is_verified = true,
+                    verified_at = COALESCE(%s, now()),
+                    verification_status = 'verified_by_provider',
+                    legacy_attested_at = NULL,
+                    verification_provider = %s
+                WHERE user_id = %s
+                  AND normalized_email = %s
+                  AND disabled_at IS NULL
+                RETURNING id
+                """,
+                (verified_at, normalized_provider, user_id, normalized_email),
+            )
+            if cursor.fetchone() is None:
+                self._not_found()
+            self._record_event(
+                cursor,
+                event_key="user.email_verified_by_provider",
+                actor_id=user_id,
+                subject_id=user_id,
+                payload={
+                    "verification_status": "verified_by_provider",
+                    "verification_provider": normalized_provider,
+                },
+            )
+            result = self._public_user(cursor, user_id)
+            connection.commit()
+            assert result is not None
+            return result
 
     @staticmethod
     def _not_found():
@@ -632,6 +700,7 @@ def create_user(
     payload: UserCreate, repository: Repository, actor: CurrentActor
 ) -> dict:
     _authorized(repository, actor)
+    _reject_manual_email_verification(payload.emails)
     return repository.create(payload, actor.user_id)
 
 
@@ -682,6 +751,7 @@ def update_user(
     user_id: UUID, payload: UserUpdate, repository: Repository, actor: CurrentActor
 ) -> dict:
     _authorized(repository, actor)
+    _reject_manual_email_verification(payload.emails)
     return repository.update(user_id, payload, actor.user_id)
 
 
