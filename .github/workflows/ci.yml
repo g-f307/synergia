@@ -343,6 +343,8 @@ jobs:
         run: docker compose config
       - name: Construir imagens
         run: docker compose build
+      - name: Conferir SBOM contra a imagem final do backend
+        run: python scripts/security_release.py sbom --backend-image synergia-backend:local
       - name: Verificar vulnerabilidades do backend
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -491,10 +493,16 @@ jobs:
         shell: bash
         run: |
           set +e
-          npm audit --prefix web --omit=dev --json > reports/private/node-audit-raw.json
+          npm audit --prefix web --omit=dev --json > reports/private/node-audit-runtime-raw.json
+          npm audit --prefix web --json > reports/private/node-audit-dev-raw.json
           set -e
           python scripts/security_release.py audit --ecosystem node \
-            --input reports/private/node-audit-raw.json
+            --scope runtime --target web-runtime \
+            --input reports/private/node-audit-runtime-raw.json
+          python scripts/security_release.py audit --ecosystem node \
+            --scope dev --target web-dev \
+            --output-name node-dev-dependency-report.json \
+            --input reports/private/node-audit-dev-raw.json
       - name: Preparar banco descartável para DAST
         run: |
           set -euo pipefail

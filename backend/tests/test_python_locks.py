@@ -76,6 +76,13 @@ def test_dockerfiles_and_ci_install_python_exclusively_with_require_hashes() -> 
         "pip-audit --no-deps --disable-pip -r backend/requirements-dev-py312.lock"
         in ci_text
     )
+    assert (
+        "python scripts/security_release.py sbom --backend-image synergia-backend:local"
+        in ci_text
+    )
+    assert "npm audit --prefix web --omit=dev --json" in ci_text
+    assert "npm audit --prefix web --json" in ci_text
+    assert "--output-name node-dev-dependency-report.json" in ci_text
 
 
 def test_lock_verifier_rejects_unpinned_missing_hash_and_warnings(
@@ -215,6 +222,23 @@ def test_security_release_sbom_and_scoped_python_audit(
     }
     assert any("python" in name for name in container_names)
 
+    required_py = {
+        c["name"]
+        for c in sbom["components"]
+        if c["purl"].startswith("pkg:pypi/") and c["scope"] == "required"
+    }
+    optional_py = {
+        c["name"]
+        for c in sbom["components"]
+        if c["purl"].startswith("pkg:pypi/") and c["scope"] == "optional"
+    }
+    assert len(required_py) == 31
+    assert "fastapi" in required_py
+    assert "pytest" not in required_py
+    assert "ruff" not in required_py
+    assert "pip-audit" not in required_py
+    assert {"pytest", "ruff", "pip-audit"} <= optional_py
+
     raw_audit = tmp_path / "pip-audit.json"
     raw_audit.write_text(
         json.dumps(
@@ -233,3 +257,42 @@ def test_security_release_sbom_and_scoped_python_audit(
     assert report["target"] == "py314-alpine"
     assert report["findings"] == []
     assert (tmp_path / "python-py314-runtime-dependency-report.json").is_file()
+
+    node_dev_raw = tmp_path / "node-dev.json"
+    node_dev_raw.write_text(
+        json.dumps(
+            {
+                "vulnerabilities": {
+                    "glob": {"severity": "moderate"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    node_dev_report = security_release.normalize_audit(
+        node_dev_raw,
+        "node",
+        scope="dev",
+        target="web-dev",
+        output_name="node-dev-dependency-report.json",
+    )
+    assert node_dev_report["scope"] == "dev"
+    assert node_dev_report["target"] == "web-dev"
+    assert len(node_dev_report["findings"]) == 1
+    assert node_dev_report["findings"][0]["severity"] == "moderate"
+    assert (tmp_path / "node-dev-dependency-report.json").is_file()
+
+
+def test_sbom_image_inspection_rejects_divergent_packages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResult:
+        returncode = 0
+        stdout = json.dumps({"fastapi": "0.141.1", "pytest": "9.2.0"})
+        stderr = ""
+
+    monkeypatch.setattr(
+        security_release.subprocess, "run", lambda *a, **k: FakeResult()
+    )
+    with pytest.raises(ValueError, match="diverge from requirements-py314.lock"):
+        security_release.inspect_backend_image_packages("synergia-backend:fake")

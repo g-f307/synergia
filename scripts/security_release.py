@@ -13,13 +13,13 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
-from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -182,19 +182,105 @@ def scan_secrets(root: Path = ROOT) -> dict:
     return document
 
 
+LOCK_PIN_RE = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([A-Za-z0-9.+!_-]+)"
+)
+BACKEND_RUNTIME_LOCK = ROOT / "backend/requirements-py314.lock"
+BACKEND_DEV_LOCKS = (
+    ROOT / "backend/requirements-dev-py312.lock",
+    ROOT / "backend/requirements-security-py312.lock",
+)
+
+
+def _normalize_pypi_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _parse_lock_packages(lock_path: Path) -> dict[str, str]:
+    packages: dict[str, str] = {}
+    for raw_line in lock_path.read_text(encoding="utf-8").splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith(("#", "--")):
+            continue
+        line = stripped.rstrip("\\").strip()
+        match = LOCK_PIN_RE.match(line)
+        if match:
+            packages[_normalize_pypi_name(match.group(1))] = match.group(2)
+    return packages
+
+
+def inspect_backend_image_packages(image_ref: str) -> dict[str, str]:
+    """Read installed Python distributions directly from the built backend image."""
+    code = (
+        "import json; from importlib import metadata; "
+        "print(json.dumps({d.metadata['Name']: d.version "
+        "for d in metadata.distributions() if d.metadata.get('Name')}))"
+    )
+    completed = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--entrypoint",
+            "python",
+            image_ref,
+            "-c",
+            code,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise ValueError(
+            f"failed to inspect Python packages in backend image {image_ref}: "
+            f"{(completed.stderr or completed.stdout).strip()}"
+        )
+    raw = json.loads(completed.stdout)
+    installed = {_normalize_pypi_name(k): str(v) for k, v in raw.items()}
+    expected = _parse_lock_packages(BACKEND_RUNTIME_LOCK)
+    if installed != expected:
+        extra = sorted(set(installed) - set(expected))
+        missing = sorted(set(expected) - set(installed))
+        mismatched = sorted(
+            pkg
+            for pkg in set(installed) & set(expected)
+            if installed[pkg] != expected[pkg]
+        )
+        raise ValueError(
+            "backend image Python packages diverge from requirements-py314.lock "
+            f"(extra={extra}, missing={missing}, mismatched={mismatched})"
+        )
+    return installed
+
+
 def _component(name: str, version: str, component_type: str, scope: str) -> dict:
     return {"type": component_type, "name": name, "version": version, "scope": scope}
 
 
-def generate_sbom() -> dict:
+def generate_sbom(*, backend_image: str | None = None) -> dict:
     components: dict[tuple[str, str, str], dict] = {}
-    for requirement in metadata.distributions():
-        name = requirement.metadata.get("Name")
-        if name:
-            item = _component(name, requirement.version, "library", "required")
-            components[("python", name.lower(), requirement.version)] = item | {
-                "purl": f"pkg:pypi/{name.lower()}@{requirement.version}"
-            }
+    runtime_packages = (
+        inspect_backend_image_packages(backend_image)
+        if backend_image
+        else _parse_lock_packages(BACKEND_RUNTIME_LOCK)
+    )
+    for name, version in sorted(runtime_packages.items()):
+        item = _component(name, version, "library", "required")
+        components[("python", name, version)] = item | {
+            "purl": f"pkg:pypi/{name}@{version}"
+        }
+    dev_packages: dict[str, str] = {}
+    for lock_path in BACKEND_DEV_LOCKS:
+        if lock_path.is_file():
+            for name, version in _parse_lock_packages(lock_path).items():
+                if name not in runtime_packages and name not in dev_packages:
+                    dev_packages[name] = version
+    for name, version in sorted(dev_packages.items()):
+        item = _component(name, version, "library", "optional")
+        components[("python", name, version)] = item | {
+            "purl": f"pkg:pypi/{name}@{version}"
+        }
     lock = json.loads((ROOT / "web/package-lock.json").read_text(encoding="utf-8"))
     for path, package in lock.get("packages", {}).items():
         if not path.startswith("node_modules/") or not package.get("version"):
@@ -225,7 +311,19 @@ def generate_sbom() -> dict:
         "specVersion": "1.5",
         "serialNumber": "urn:uuid:00000000-0000-4000-8000-000000000092",
         "version": 1,
-        "metadata": {"component": {"type": "application", "name": "synergia"}},
+        "metadata": {
+            "component": {"type": "application", "name": "synergia"},
+            "properties": [
+                {
+                    "name": "synergia:backend_sbom_source",
+                    "value": (
+                        f"docker-image:{backend_image}"
+                        if backend_image
+                        else "lockfile:backend/requirements-py314.lock"
+                    ),
+                }
+            ],
+        },
         "components": [components[key] for key in sorted(components)],
     }
     _write("sbom.cdx.json", document)
@@ -411,17 +509,18 @@ def normalize_audit(
         if raw.get("error") or not isinstance(raw.get("vulnerabilities"), dict):
             raise ValueError("invalid or incomplete npm audit report")
         for name, vulnerability in raw.get("vulnerabilities", {}).items():
-            findings.append(
-                {
-                    "id": f"npm:{name}",
-                    "severity": vulnerability.get("severity", "unknown"),
-                    "status": "open",
-                    "owner": "security",
-                    "retest": "pending",
-                    "component": name,
-                    "scope": scope,
-                }
-            )
+            finding = {
+                "id": f"npm:{name}",
+                "severity": vulnerability.get("severity", "unknown"),
+                "status": "open",
+                "owner": "security",
+                "retest": "pending",
+                "component": name,
+                "scope": scope,
+            }
+            if target:
+                finding["target"] = target
+            findings.append(finding)
     elif ecosystem.startswith("trivy-"):
         if not isinstance(raw.get("Results"), list):
             raise ValueError("invalid or incomplete Trivy report")
@@ -578,7 +677,12 @@ def main() -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("validate")
     subparsers.add_parser("secrets")
-    subparsers.add_parser("sbom")
+    sbom_parser = subparsers.add_parser("sbom")
+    sbom_parser.add_argument(
+        "--backend-image",
+        default=None,
+        help="Optional built backend image ref to inspect and verify against the runtime lock.",
+    )
     dast = subparsers.add_parser("dast")
     dast.add_argument("--target", required=True)
     audit = subparsers.add_parser("audit")
@@ -606,7 +710,7 @@ def main() -> int:
         elif args.command == "secrets":
             scan_secrets()
         elif args.command == "sbom":
-            generate_sbom()
+            generate_sbom(backend_image=args.backend_image)
         elif args.command == "dast":
             run_dast(args.target)
         elif args.command == "validate-junit":
