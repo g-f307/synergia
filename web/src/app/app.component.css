@@ -30,7 +30,7 @@
 /* Keep the application frame still; routed surfaces own their scrolling. */
 .topbar-action{align-items:center;background:var(--syn-bg-card);border:1px solid var(--syn-border);border-radius:50%;color:var(--syn-text);display:inline-flex;font-size:21px;height:40px;justify-content:center;min-height:40px;padding:0;position:relative;text-decoration:none;transition:background var(--syn-transition),border-color var(--syn-transition),color var(--syn-transition);width:40px}
 .topbar-action:hover,.topbar-action:focus-visible{background:var(--syn-primary);border-color:var(--syn-link);color:#fff}
-.topbar-action>img{height:20px;width:20px}
+.topbar-action>img{filter:var(--syn-icon-filter);height:20px;width:20px}
 .topbar-action:hover>img,.topbar-action:focus-visible>img{filter:brightness(0) invert(1)}
 .sidebar-collapsed .sidebar-header .brand{flex-basis:50px}
 .sidebar-collapsed .brand img.brand-compact{height:50px;width:50px}

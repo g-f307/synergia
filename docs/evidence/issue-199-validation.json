@@ -1,7 +1,7 @@
 {
   "issue": 199,
   "title": "fix(a11y): corrigir contraste e foco no tema escuro com tokens compartilhados",
-  "validated_at": "2026-11-29T03:11:45-04:00",
+  "validated_at": "2026-11-29T03:37:10-04:00",
   "token_contrast_matrix": {
     "light": [
       {
@@ -190,6 +190,14 @@
       },
       {
         "pair": "primary/card",
+        "foreground_hex": "#a50034",
+        "background_hex": "#ffffff",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "icon-control/card",
         "foreground_hex": "#a50034",
         "background_hex": "#ffffff",
         "ratio": 7.93,
@@ -389,13 +397,21 @@
         "ratio": 3.23,
         "minimum_wcag_aa": 3.0,
         "pass": true
+      },
+      {
+        "pair": "icon-control/card",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#1a1a1a",
+        "ratio": 17.4,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
       }
     ]
   },
   "automated_checks": {
     "validate_visual_system": {
       "status": "passed",
-      "pairs_checked": 48
+      "pairs_checked": 50
     },
     "angular_karma_theme_and_shell": {
       "status": "passed",
@@ -410,7 +426,7 @@
     },
     "playwright_axe_dark_theme_199": {
       "status": "passed",
-      "passed": 9,
+      "passed": 11,
       "failed": 0,
       "routes_audited": [
         "/dashboard",
@@ -436,7 +452,20 @@
       "focus_repeat_check": {
         "passed": 18,
         "failed": 0
-      }
+      },
+      "focus_controls_verified": [
+        "shell topbar theme button (390/768/1440 px, light/dark)",
+        "executions catalog filters input/select (1440 px, light/dark)",
+        "executions catalog row link (1440 px, light/dark)",
+        "admin users lifecycle modal control (1440 px, light/dark)"
+      ],
+      "execution_badges_verified": [
+        "completed",
+        "partial",
+        "failed",
+        "active"
+      ],
+      "topbar_icon_filter_verified": true
     }
   },
   "screenshots": [
@@ -452,6 +481,10 @@
     "docs/evidence/issue-199/focus-dashboard-390-light.png",
     "docs/evidence/issue-199/focus-dashboard-768-dark.png",
     "docs/evidence/issue-199/focus-dashboard-768-light.png",
+    "docs/evidence/issue-199/focus-executions-1440-dark.png",
+    "docs/evidence/issue-199/focus-executions-1440-light.png",
+    "docs/evidence/issue-199/focus-modal-admin-1440-dark.png",
+    "docs/evidence/issue-199/focus-modal-admin-1440-light.png",
     "docs/evidence/issue-199/tv-1440-dark.png",
     "docs/evidence/issue-199/tv-1440-light.png"
   ]

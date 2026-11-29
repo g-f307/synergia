@@ -154,6 +154,14 @@ def validate() -> None:
                 3.0,
             ),
             ("primary/card", tokens["--syn-primary"], tokens["--syn-bg-card"], 3.0),
+            (
+                "icon-control/card",
+                "#ffffff"
+                if "invert(1)" in tokens.get("--syn-icon-filter", "")
+                else "#a50034",
+                tokens["--syn-bg-card"],
+                3.0,
+            ),
         )
         for label, fg, bg, minimum in text_pairs:
             ratio = _contrast(fg, bg)

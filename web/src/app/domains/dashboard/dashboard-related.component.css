@@ -32,9 +32,9 @@
 .workorder-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workorder-row small,.workorder-row time{color:var(--syn-text-secondary);font-size:.74rem}
 .status-pill{border:1px solid var(--line);border-radius:999px;font-size:.75rem;padding:5px 9px;width:max-content}
-.status-pill[data-state=success]{background:color-mix(in srgb,#39805f 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#39805f 30%,transparent);color:color-mix(in srgb,#39805f 76%,var(--syn-text))}
-.status-pill[data-state=error]{background:color-mix(in srgb,#b84242 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#b84242 28%,transparent);color:color-mix(in srgb,#b84242 76%,var(--syn-text))}
-.status-pill[data-state=pending]{background:color-mix(in srgb,#b07828 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#b07828 28%,transparent);color:color-mix(in srgb,#b07828 78%,var(--syn-text))}
+.status-pill[data-state=success]{background:var(--syn-success-bg);border-color:color-mix(in srgb,var(--syn-success) 35%,transparent);color:var(--syn-success)}
+.status-pill[data-state=error]{background:var(--syn-error-bg);border-color:color-mix(in srgb,var(--syn-error) 35%,transparent);color:var(--syn-error)}
+.status-pill[data-state=pending]{background:var(--syn-attention-bg);border-color:color-mix(in srgb,var(--syn-attention) 35%,transparent);color:var(--syn-attention)}
 .date-column strong{font-size:.75rem;font-weight:600}
 .row-chevron{color:var(--syn-text-secondary);font-size:1.5rem;text-align:right}
 syn-pagination{justify-self:end}

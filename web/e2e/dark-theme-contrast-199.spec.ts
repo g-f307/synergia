@@ -74,33 +74,97 @@ async function contracts(page: Page): Promise<void> {
     }
     if (url.pathname === '/executions/summary') {
       await json(executionAggregate(
-        { completed: 5, completed_with_errors: 1, failed: 0, active: 0 },
+        { completed: 3, partial: 1, failed: 1, active: 1 },
         { scope: { permission: 'execution.read', organization_ids: [organization] } },
       ));
       return;
     }
     if (url.pathname === '/executions') {
       await json({
-        items: [{
-          execution_id: 'exec-199-01',
-          organization_id: organization,
-          organization_name: 'Organização 199',
-          status: 'completed',
-          outcome: 'completed',
-          source: 'N-FP',
-          file_type: 'nfp',
-          started_at: nowIso,
-          finished_at: nowIso,
-          files_received: 1,
-          files_accepted: 1,
-          files_rejected: 0,
-          workorders: 12,
-          pending_items: 3,
-          errors: 0,
-          warnings: 0,
-        }],
-        pagination: { page: 1, page_size: 25, total: 1, pages: 1 },
-        summary: executionAggregate({ completed: 1 }, { scope: { permission: 'execution.read', organization_ids: [organization] } }),
+        items: [
+          {
+            execution_id: 'exec-199-01',
+            organization_id: organization,
+            organization_name: 'Organização 199',
+            status: 'completed',
+            outcome: 'completed',
+            source: 'N-FP',
+            file_type: 'nfp',
+            file_types: ['nfp'],
+            rows_read: 120,
+            started_at: nowIso,
+            finished_at: nowIso,
+            files_received: 1,
+            files_accepted: 1,
+            files_rejected: 0,
+            workorders: 12,
+            pending_items: 0,
+            errors: 0,
+            warnings: 0,
+          },
+          {
+            execution_id: 'exec-199-02',
+            organization_id: organization,
+            organization_name: 'Organização 199',
+            status: 'completed_with_errors',
+            outcome: 'partial',
+            source: 'GMES',
+            file_type: 'gmes',
+            file_types: ['gmes'],
+            rows_read: 85,
+            started_at: nowIso,
+            finished_at: nowIso,
+            files_received: 2,
+            files_accepted: 1,
+            files_rejected: 1,
+            workorders: 8,
+            pending_items: 2,
+            errors: 1,
+            warnings: 1,
+          },
+          {
+            execution_id: 'exec-199-03',
+            organization_id: organization,
+            organization_name: 'Organização 199',
+            status: 'failed',
+            outcome: 'failed',
+            source: 'OWM',
+            file_type: 'owm',
+            file_types: ['owm'],
+            rows_read: 42,
+            started_at: nowIso,
+            finished_at: nowIso,
+            files_received: 1,
+            files_accepted: 0,
+            files_rejected: 1,
+            workorders: 0,
+            pending_items: 1,
+            errors: 3,
+            warnings: 0,
+          },
+          {
+            execution_id: 'exec-199-04',
+            organization_id: organization,
+            organization_name: 'Organização 199',
+            status: 'processing',
+            outcome: 'active',
+            source: 'TMS',
+            file_type: 'tms',
+            file_types: ['tms'],
+            rows_read: 64,
+            started_at: nowIso,
+            finished_at: null,
+            files_received: 1,
+            files_accepted: 1,
+            files_rejected: 0,
+            workorders: 4,
+            pending_items: 0,
+            errors: 0,
+            warnings: 0,
+          },
+        ],
+        pagination: { page: 1, page_size: 25, total: 4, pages: 1 },
+        summary: executionAggregate({ completed: 3, partial: 1, failed: 1, active: 1 }, { scope: { permission: 'execution.read', organization_ids: [organization] } }),
         organizations: [{ id: organization, code: 'SYN', name: 'Organização 199' }],
         generated_at: nowIso,
       });
@@ -294,6 +358,25 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       if (route.key === 'dashboard') {
         await expect(page.locator('.notification-badge')).toBeVisible();
+        const iconFilters = await page.locator('.topbar-action > img').evaluateAll(imgs =>
+          imgs.map(img => getComputedStyle(img).filter),
+        );
+        expect(iconFilters.length).toBeGreaterThanOrEqual(4);
+        for (const f of iconFilters) {
+          if (theme === 'dark') expect(f).toContain('invert(1)');
+          else expect(f).toBe('none');
+        }
+      }
+      if (route.key === 'executions') {
+        for (const state of ['completed', 'partial', 'failed', 'active'] as const) {
+          const pill = page.locator(`.status-pill[data-state="${state}"]`).first();
+          await expect(pill).toBeVisible();
+          const colors = await pill.evaluate(el => {
+            const s = getComputedStyle(el);
+            return { fg: s.color, bg: s.backgroundColor };
+          });
+          expect(await computeContrast(page, colors.fg, colors.bg)).toBeGreaterThanOrEqual(4.5);
+        }
       }
       await page.evaluate(() => document.fonts.ready);
 
@@ -375,6 +458,129 @@ for (const width of [390, 768, 1440]) {
       await auditAndCapture(page, info, `focus-dashboard-${width}-${theme}`);
     });
   }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`keyboard focus visibility across filters, execution links, and modal in ${theme} theme`, async ({ page }, info) => {
+    await contracts(page);
+    await page.setViewportSize({ width: 1440, height: 960 });
+
+    // 1. Filters and execution links on /executions
+    await page.goto('/executions');
+    await expect(page.locator('.status-pill[data-state="failed"]').first()).toBeVisible();
+    if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
+      await page.locator('.theme-button').click();
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.evaluate(() => document.fonts.ready);
+
+    // Open filters panel and Tab into filter control
+    const filtersSummary = page.locator('.catalog-filters > summary');
+    await filtersSummary.click();
+    const firstFilterControl = page.locator('.catalog-filters input, .catalog-filters select').first();
+    await expect(firstFilterControl).toBeVisible();
+
+    let reachedFilter = false;
+    for (let step = 0; step < 15; step += 1) {
+      await page.keyboard.press('Tab');
+      if (await firstFilterControl.evaluate(el => document.activeElement === el)) {
+        reachedFilter = true;
+        break;
+      }
+    }
+    expect(reachedFilter).toBe(true);
+    const filterFocus = await firstFilterControl.evaluate(el => {
+      const style = getComputedStyle(el);
+      const root = getComputedStyle(document.documentElement);
+      return {
+        focusVisible: el.matches(':focus-visible'),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: parseFloat(style.outlineWidth),
+        outlineColor: style.outlineColor,
+        surfaceBg: root.getPropertyValue('--syn-bg-card').trim(),
+      };
+    });
+    expect(filterFocus.focusVisible).toBe(true);
+    expect(filterFocus.outlineStyle).not.toBe('none');
+    expect(filterFocus.outlineWidth).toBeGreaterThanOrEqual(2);
+    expect(await computeContrast(page, filterFocus.outlineColor, filterFocus.surfaceBg)).toBeGreaterThanOrEqual(3.0);
+
+    // Collapse filters and Tab to the first execution row link
+    await filtersSummary.click();
+    const firstExecutionRow = page.locator('.execution-row').first();
+    await expect(firstExecutionRow).toBeVisible();
+    let reachedExecutionRow = false;
+    for (let step = 0; step < 20; step += 1) {
+      await page.keyboard.press('Tab');
+      if (await firstExecutionRow.evaluate(el => document.activeElement === el)) {
+        reachedExecutionRow = true;
+        break;
+      }
+    }
+    expect(reachedExecutionRow).toBe(true);
+    const rowFocus = await firstExecutionRow.evaluate(el => {
+      const style = getComputedStyle(el);
+      const root = getComputedStyle(document.documentElement);
+      return {
+        focusVisible: el.matches(':focus-visible'),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: parseFloat(style.outlineWidth),
+        outlineColor: style.outlineColor,
+        surfaceBg: root.getPropertyValue('--syn-bg-card').trim(),
+      };
+    });
+    expect(rowFocus.focusVisible).toBe(true);
+    expect(rowFocus.outlineStyle).not.toBe('none');
+    expect(rowFocus.outlineWidth).toBeGreaterThanOrEqual(2);
+    expect(await computeContrast(page, rowFocus.outlineColor, rowFocus.surfaceBg)).toBeGreaterThanOrEqual(3.0);
+    await auditAndCapture(page, info, `focus-executions-1440-${theme}`);
+
+    // 2. Open lifecycle modal on /admin/users and Tab inside modal
+    await page.goto('/admin/users');
+    const deactivateBtn = page.locator('[data-action="deactivate-user"]').first();
+    await expect(deactivateBtn).toBeVisible();
+    if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
+      await page.locator('.theme-button').click();
+    }
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await deactivateBtn.click();
+
+    const modal = page.locator('section.admin-modal[role="dialog"]');
+    await expect(modal).toBeVisible();
+    const modalTarget = modal.locator('button, textarea').first();
+    await page.evaluate(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body) active.blur();
+    });
+    let reachedModalControl = false;
+    for (let step = 0; step < 30; step += 1) {
+      await page.keyboard.press('Tab');
+      if (await modal.evaluate(m => m.contains(document.activeElement))) {
+        reachedModalControl = true;
+        break;
+      }
+    }
+    expect(reachedModalControl).toBe(true);
+    const modalFocus = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const style = getComputedStyle(el);
+      const root = getComputedStyle(document.documentElement);
+      return {
+        tag: el.tagName.toLowerCase(),
+        focusVisible: el.matches(':focus-visible'),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: parseFloat(style.outlineWidth),
+        outlineColor: style.outlineColor,
+        surfaceBg: root.getPropertyValue('--syn-bg-card').trim(),
+      };
+    });
+    expect(modalFocus.focusVisible).toBe(true);
+    expect(modalFocus.outlineStyle).not.toBe('none');
+    expect(modalFocus.outlineWidth).toBeGreaterThanOrEqual(2);
+    expect(await computeContrast(page, modalFocus.outlineColor, modalFocus.surfaceBg)).toBeGreaterThanOrEqual(3.0);
+    await expect(modalTarget).toBeVisible();
+    await auditAndCapture(page, info, `focus-modal-admin-1440-${theme}`);
+  });
 }
 
 test('native zoom 250% preserves dark and light theme legibility without overflow', async ({ playwright }, info) => {
