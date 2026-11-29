@@ -25,6 +25,31 @@ def _enabled(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes"}
 
 
+def resolve_api_docs_enabled(
+    environment: Mapping[str, str], *, default_env: str | None = None
+) -> bool:
+    """Resolve SYNERGIA_API_DOCS_ENABLED strictly from environment and explicit flag."""
+    raw_env = environment.get("SYNERGIA_ENV", "").strip().lower()
+    if not raw_env and default_env is not None:
+        raw_env = default_env.strip().lower()
+    if raw_env not in DEPLOYMENT_ENVIRONMENTS:
+        allowed = ", ".join(sorted(DEPLOYMENT_ENVIRONMENTS))
+        raise ValueError(f"SYNERGIA_ENV must be explicit and one of: {allowed}")
+
+    raw_flag = environment.get("SYNERGIA_API_DOCS_ENABLED")
+    normalized = (raw_flag or "").strip().lower()
+    if not normalized:
+        return raw_env in {"development", "test"}
+    if normalized not in {"true", "false"}:
+        raise ValueError(
+            "SYNERGIA_API_DOCS_ENABLED must be 'true' or 'false' when configured"
+        )
+    enabled = normalized == "true"
+    if raw_env == "production" and enabled:
+        raise ValueError("SYNERGIA_API_DOCS_ENABLED must be false in production")
+    return enabled
+
+
 def _valid_hostname(hostname: str) -> bool:
     try:
         ipaddress.ip_address(hostname)
@@ -152,6 +177,7 @@ def validate_deployment_environment(environment: Mapping[str, str]) -> str:
     if selected not in DEPLOYMENT_ENVIRONMENTS:
         allowed = ", ".join(sorted(DEPLOYMENT_ENVIRONMENTS))
         raise ValueError(f"SYNERGIA_ENV must be explicit and one of: {allowed}")
+    resolve_api_docs_enabled(environment)
     AiAssistanceConfig.from_environment(environment)
     if selected in {"development", "test"}:
         return selected
