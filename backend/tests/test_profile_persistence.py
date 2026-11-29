@@ -43,8 +43,11 @@ def test_profile_preferences_avatar_and_audit_persist(monkeypatch, tmp_path) -> 
         connection.execute(
             """
             INSERT INTO synergia.user_emails (
-                user_id, email, is_primary, is_verified, verified_at
-            ) VALUES (%s, %s, true, true, now())
+                user_id, email, is_primary, is_verified, verified_at,
+                verification_status, verification_provider
+            ) VALUES (
+                %s, %s, true, true, now(), 'verified_by_provider', 'corporate_idp'
+            )
             """,
             (user_id, f"profile-{user_id}@example.invalid"),
         )

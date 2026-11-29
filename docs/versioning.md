@@ -1,5 +1,13 @@
 # Convenções de versionamento
 
+A API `0.21.0` impede verificação manual de e-mail em `/admin/users` (`422`
+`email_verification_read_only` para `is_verified=true`) e adiciona os campos
+somente leitura `verification_status`, `verified_at` e `legacy_attested_at`
+(#198). A migration `0042_email_verification_origin.sql` preserva marcações
+manuais históricas como `legacy_admin_attested` (mantendo o timestamp em
+`legacy_attested_at`) sem usá-las como prova de posse; entregas de e-mail
+passam a recusar atestação legada com `legacy_attestation_not_verified`.
+
 A API `0.10.0` acrescenta `GET /audit/events` e
 `GET /audit/events/export` (#169), preservando `GET /history`.
 A migration `0034` publica a permissão `audit.export` no catálogo `1.4.0`.

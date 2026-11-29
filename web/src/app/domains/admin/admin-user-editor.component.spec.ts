@@ -11,7 +11,7 @@ describe('AdminUserEditorComponent', () => {
   const id = '11111111-1111-4111-8111-111111111111';
   const user = (version = 4): AdminUser => ({
     id, display_name: 'Test Admin', status: 'active',
-    emails: [{ email: 'admin@example.invalid', is_primary: true, is_verified: true }],
+    emails: [{ email: 'admin@example.invalid', is_primary: true, is_verified: false, verification_status: 'legacy_admin_attested', legacy_attested_at: '2026-10-02T14:30:00Z' }],
     version, created_at: '', updated_at: '', deactivated_at: null, last_login_at: null
   });
   const emptyPage = { items: [], page: 1, page_size: 25, total: 0, pages: 0, sort: 'granted_at,kind,id' };
@@ -41,15 +41,22 @@ describe('AdminUserEditorComponent', () => {
     return { api, fixture, component: fixture.componentInstance };
   }
 
-  it('creates a user with multiple emails and a justification', () => {
+  it('creates a user with multiple emails and a justification without sending is_verified', () => {
     const { api, component } = setup(false);
     component.displayName = 'New person'; component.reason = 'onboarding approved';
     component.emails = [
-      { email: 'one@example.invalid', is_primary: true, is_verified: false },
-      { email: 'two@example.invalid', is_primary: false, is_verified: false }
+      { email: 'one@example.invalid', is_primary: true, is_verified: false, verification_status: 'unverified' },
+      { email: 'two@example.invalid', is_primary: false, is_verified: false, verification_status: 'unverified' }
     ];
     component.save(new Event('submit'));
-    expect(api.createUser).toHaveBeenCalledWith(jasmine.objectContaining({ display_name: 'New person', emails: component.emails, reason: 'onboarding approved' }));
+    expect(api.createUser).toHaveBeenCalledWith(jasmine.objectContaining({
+      display_name: 'New person',
+      emails: [
+        { email: 'one@example.invalid', is_primary: true },
+        { email: 'two@example.invalid', is_primary: false }
+      ],
+      reason: 'onboarding approved'
+    }));
   });
 
   it('presents user creation as data followed by a traceable final action', () => {
@@ -66,16 +73,52 @@ describe('AdminUserEditorComponent', () => {
     expect(getComputedStyle(changeControl as HTMLElement).alignItems).toBe('start');
   });
 
-  it('uses compact design-system choices for primary and verified email states', () => {
+  it('renders read-only verification status and omits editable verified checkbox', () => {
     const { fixture } = setup(false);
     const root = fixture.nativeElement as HTMLElement;
     const choices = root.querySelectorAll<HTMLElement>('.admin-email-choice');
 
-    expect(choices.length).toBe(2);
+    expect(choices.length).toBe(1);
     expect(choices[0].querySelector('input[type="radio"]')).not.toBeNull();
-    expect(choices[1].querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(root.querySelector('input[type="checkbox"][name^="verified-"]')).toBeNull();
+    expect(root.querySelector('.admin-email-verification')?.getAttribute('data-verification-status')).toBe('unverified');
+    expect(root.querySelector('.admin-email-verification')?.textContent?.trim()).toBe('Não verificado');
     expect(getComputedStyle(choices[0]).backgroundColor).toBe('rgba(0, 0, 0, 0)');
     expect(parseFloat(getComputedStyle(choices[0].querySelector<HTMLInputElement>('input')!).width)).toBeLessThanOrEqual(18);
+  });
+
+  it('shows legacy admin attestation as read-only and drops it when the email address changes', () => {
+    const { api, component, fixture } = setup(true);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.admin-email-verification')?.getAttribute('data-verification-status')).toBe('legacy_admin_attested');
+    expect(root.querySelector('.admin-email-verification')?.textContent?.trim()).toBe('Atestação administrativa legada');
+    expect(root.querySelector('.admin-email-attested-at')).not.toBeNull();
+
+    component.displayName = 'Renamed Admin';
+    component.reason = 'name update';
+    component.save(new Event('submit'));
+    expect(api.updateUser).toHaveBeenCalledWith(id, jasmine.objectContaining({
+      emails: [{ email: 'admin@example.invalid', is_primary: true }]
+    }));
+
+    component.emails[0].email = 'changed@example.invalid';
+    fixture.detectChanges();
+    expect(root.querySelector('.admin-email-verification')?.getAttribute('data-verification-status')).toBe('unverified');
+    expect(root.querySelector('.admin-email-attested-at')).toBeNull();
+  });
+
+  it('never promotes legacy is_verified without verification_status to verified_by_provider', () => {
+    const { api, component, fixture } = setup(true);
+    const legacyWithoutOrigin: AdminUser = {
+      ...user(6),
+      emails: [{ email: 'legacy-fallback@example.invalid', is_primary: true, is_verified: true }]
+    };
+    api.user.and.returnValue(of(legacyWithoutOrigin));
+    component.reload();
+    fixture.detectChanges();
+    const badge = (fixture.nativeElement as HTMLElement).querySelector('.admin-email-verification');
+    expect(badge?.getAttribute('data-verification-status')).toBe('legacy_admin_attested');
+    expect(badge?.textContent?.trim()).toBe('Atestação administrativa legada');
   });
 
   it('preserves current data after a 409 and reloads the server version', () => {

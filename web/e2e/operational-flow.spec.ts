@@ -321,18 +321,40 @@ test.describe.serial('integrated operational journey', () => {
     execFileSync(process.env.E2E_PYTHON ?? 'python', ['../scripts/process_email_notifications.py'], {
       cwd: process.cwd(), env: deliveryEnvironment,
     });
+    // These accounts have no provider-backed possession proof. The journey
+    // must demonstrate refusal, not manufacture a verified provider fixture.
+    const refusals = () => JSON.parse(execFileSync(process.env.E2E_PYTHON ?? 'python', ['-c', `
+import json, os, sys
+import psycopg
+from psycopg.rows import dict_row
+with psycopg.connect(os.environ['DATABASE_URL'], row_factory=dict_row) as connection:
+    rows = connection.execute('''
+        SELECT d.id::text, d.state, d.failure_code, d.attempt_count
+        FROM synergia.email_deliveries d
+        JOIN synergia.notifications n ON n.id = d.notification_id
+        WHERE n.resource_id = %s ORDER BY d.id
+    ''', (sys.argv[1],)).fetchall()
+print(json.dumps(rows))
+`, executionId], {
+      cwd: process.cwd(), env: deliveryEnvironment, encoding: 'utf8',
+    })) as Array<{ id: string; state: string; failure_code: string; attempt_count: number }>;
+    const firstRefusals = refusals();
+    expect(firstRefusals.length).toBeGreaterThan(0);
+    for (const delivery of firstRefusals) {
+      expect(delivery.state).toBe('skipped');
+      expect(delivery.failure_code).toBe('unverified_address');
+      expect(delivery.attempt_count).toBe(0);
+    }
     execFileSync(process.env.E2E_PYTHON ?? 'python', ['../scripts/process_email_notifications.py'], {
       cwd: process.cwd(), env: deliveryEnvironment,
     });
-    const messages = await import('node:fs').then(({ readFileSync }) => readFileSync(capturePath, 'utf8')
-      .trim().split(/\r?\n/).map((line) => JSON.parse(line)));
-    expect(messages.length).toBeGreaterThan(0);
-    expect(new Set(messages.map((message) => message.delivery_id)).size).toBe(messages.length);
-    const captured = JSON.stringify(messages);
+    expect(refusals()).toEqual(firstRefusals);
+    expect(await import('node:fs').then(({ existsSync }) => existsSync(capturePath))).toBe(false);
+    const captured = JSON.stringify(firstRefusals);
     expect(captured).not.toMatch(/eyJ[A-Za-z0-9_-]+\.eyJ|local_password_hash|password|storage[_-]?path/i);
-    await testInfo.attach('stage-4-email-capture.jsonl', {
-      body: Buffer.from(messages.map((message) => JSON.stringify(message)).join('\n')),
-      contentType: 'application/x-ndjson',
+    await testInfo.attach('stage-4-email-refusals.json', {
+      body: Buffer.from(captured),
+      contentType: 'application/json',
     });
   });
 

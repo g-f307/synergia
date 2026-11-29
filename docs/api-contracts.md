@@ -20,6 +20,18 @@ escopo organizacional a todas as operações existentes será incremental.
 
 ## Recursos e códigos HTTP
 
+A API `0.21.0` impede verificação manual de e-mail por administradores (#198) e
+acrescenta os campos somente leitura `verification_status`
+(`unverified|legacy_admin_attested|verified_by_provider`), `verified_at` e
+`legacy_attested_at` aos e-mails de `/admin/users` e `/me`. `POST /admin/users`
+e `PATCH /admin/users/{user_id}` mantêm temporariamente `is_verified` apenas
+quando `false` (ou ausente); `is_verified=true` retorna `422` com código
+`email_verification_read_only` antes de qualquer mutação, mesmo para
+`access.admin`. A migration `0042` converte marcações históricas para
+`legacy_admin_attested` preservando `legacy_attested_at` e removendo o sinal de
+prova (`is_verified=false`, `verified_at=NULL`). O canal de e-mail recusa
+atestação legada com `state=skipped` e `failure_code=legacy_attestation_not_verified`.
+
 A API `0.20.0` acrescenta o campo aditivo `data_coverage` (`status` em
 `complete|partial|unknown`, `missing_sources` e `quantity_fields_missing`) a
 `GET /workorders/{workorder_number}` e

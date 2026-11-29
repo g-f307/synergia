@@ -190,7 +190,6 @@ def test_user_api_uses_operational_identity_model(monkeypatch) -> None:
                         {
                             "email": f"subject-{suffix}@example.invalid",
                             "is_primary": True,
-                            "is_verified": True,
                         },
                         {"email": f"secondary-{suffix}@example.invalid"},
                     ],

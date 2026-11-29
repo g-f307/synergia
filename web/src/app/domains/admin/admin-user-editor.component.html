@@ -32,11 +32,17 @@
             </div>
             <fieldset class="admin-email-fieldset">
               <legend>{{ i18n.t('adminUi.emails') }}</legend>
+              <p class="admin-email-hint">{{ i18n.t('adminUi.emailStatus.readOnlyHint') }}</p>
               @for (email of emails; track email; let index = $index) {
                 <div class="admin-email-row">
                   <label class="admin-email-input">{{ i18n.t('adminUi.email') }} {{ index + 1 }}<input type="email" [name]="'email-' + index" required [(ngModel)]="email.email"></label>
                   <label class="admin-email-choice"><input type="radio" name="primaryEmail" [checked]="email.is_primary" (change)="setPrimary(index)"><span>{{ i18n.t('adminUi.primary') }}</span></label>
-                  <label class="admin-email-choice"><input type="checkbox" [name]="'verified-' + index" [(ngModel)]="email.is_verified"><span>{{ i18n.t('adminUi.verified') }}</span></label>
+                  <div class="admin-email-status-block">
+                    <span class="admin-email-verification" [attr.data-verification-status]="verificationStatus(email)">{{ verificationLabel(verificationStatus(email)) }}</span>
+                    @if (legacyAttestedAt(email); as attestedAt) {
+                      <small class="admin-email-attested-at">{{ i18n.t('adminUi.emailStatus.legacyAttestedAt') }} <time [attr.datetime]="attestedAt">{{ i18n.formatDate(attestedAt, { dateStyle: 'medium', timeStyle: 'short' }) }}</time></small>
+                    }
+                  </div>
                   <button type="button" class="secondary" [disabled]="emails.length === 1" (click)="removeEmail(index)">{{ i18n.t('adminUi.removeEmail') }}</button>
                 </div>
               }

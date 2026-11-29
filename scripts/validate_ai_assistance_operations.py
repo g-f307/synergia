@@ -162,7 +162,7 @@ def run(lab: Laboratory):
         connection.execute(
             "INSERT INTO synergia.user_emails "
             "(user_id,email,is_primary,is_verified,verified_at) "
-            "VALUES (%s,'ai191@example.invalid',true,true,now())",
+            "VALUES (%s,'ai191@example.invalid',true,false,NULL)",
             (actor,),
         )
         connection.execute(

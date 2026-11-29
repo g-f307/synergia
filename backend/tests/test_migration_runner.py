@@ -106,6 +106,66 @@ def test_adopts_completely_legacy_database(migration_database: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "kind,name",
+    [
+        ("COLUMN", "verification_status"),
+        ("COLUMN", "legacy_attested_at"),
+        ("COLUMN", "verification_provider"),
+        ("CONSTRAINT", "ck_user_emails_verification_status"),
+        ("CONSTRAINT", "ck_user_emails_verification_consistency"),
+    ],
+)
+def test_email_verification_baseline_refuses_partial_schema(
+    migration_database: str, kind: str, name: str
+) -> None:
+    index = next(i for i, path in enumerate(MIGRATIONS) if path.name.startswith("0042"))
+    apply_legacy_schema(migration_database, index + 1)
+    with psycopg.connect("", dbname=migration_database) as connection:
+        connection.execute(
+            sql.SQL("ALTER TABLE synergia.user_emails DROP {} {} CASCADE").format(
+                sql.SQL(kind), sql.Identifier(name)
+            )
+        )
+
+    result = run_migrations(migration_database, MIGRATIONS[index].name, check=False)
+
+    assert result.returncode != 0
+    assert "0042_email_verification_origin.sql" in result.stderr
+    assert "partial or incompatible" in result.stderr
+    assert migration_count(migration_database) == 0
+
+
+def test_email_verification_baseline_refuses_unvalidated_constraint(
+    migration_database: str,
+) -> None:
+    index = next(i for i, path in enumerate(MIGRATIONS) if path.name.startswith("0042"))
+    apply_legacy_schema(migration_database, index + 1)
+    with psycopg.connect("", dbname=migration_database) as connection:
+        definition = connection.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conrelid = 'synergia.user_emails'::regclass "
+            "AND conname = 'ck_user_emails_verification_consistency'"
+        ).fetchone()[0]
+        connection.execute(
+            "ALTER TABLE synergia.user_emails "
+            "DROP CONSTRAINT ck_user_emails_verification_consistency"
+        )
+        connection.execute(
+            sql.SQL("ALTER TABLE synergia.user_emails ADD CONSTRAINT {} {} NOT VALID")
+            .format(
+                sql.Identifier("ck_user_emails_verification_consistency"),
+                sql.SQL(definition),
+            )
+        )
+
+    result = run_migrations(migration_database, MIGRATIONS[index].name, check=False)
+
+    assert result.returncode != 0
+    assert "partial or incompatible" in result.stderr
+    assert migration_count(migration_database) == 0
+
+
+@pytest.mark.parametrize(
     "damage,role,permission",
     [
         ("catalog_inactive", None, None),

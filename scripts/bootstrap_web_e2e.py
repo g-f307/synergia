@@ -66,7 +66,7 @@ def bootstrap() -> None:
                 """
                 INSERT INTO synergia.user_emails
                     (user_id, email, is_primary, is_verified, verified_at)
-                VALUES (%s, %s, true, true, now())
+                VALUES (%s, %s, true, false, NULL)
                 ON CONFLICT (normalized_email) DO UPDATE SET
                     user_id = EXCLUDED.user_id, disabled_at = NULL
                 """,

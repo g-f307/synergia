@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
-import { AdminUser, EffectivePermission, UserEmail } from './admin.models';
+import { AdminUser, EffectivePermission, EmailVerificationStatus, UserEmail, UserEmailWrite } from './admin.models';
 import { AdminService } from './admin.service';
 import { adminFailureKey } from './admin-ui';
 import { AdminAssociationPanelComponent } from './admin-association-panel.component';
@@ -14,7 +14,7 @@ import { AdminAssociationPanelComponent } from './admin-association-panel.compon
   selector: 'syn-admin-user-editor',
   imports: [AdminAssociationPanelComponent, FormsModule, RouterLink],
   templateUrl: './admin-user-editor.component.html',
-  styleUrl: './admin.component.css',
+  styleUrls: ['./admin.component.css', './admin-user-editor.component.css'],
   host: { class: 'admin-route' }
 })
 export class AdminUserEditorComponent {
@@ -36,9 +36,10 @@ export class AdminUserEditorComponent {
   readonly lifecycleError = signal<TranslationKey | null>(null);
   displayName = '';
   status: 'pending' | 'active' = 'active';
-  emails: UserEmail[] = [{ email: '', is_primary: true, is_verified: false }];
+  emails: UserEmail[] = [{ email: '', is_primary: true, is_verified: false, verification_status: 'unverified' }];
   reason = '';
   lifecycleReason = '';
+  private originalEmails = new Map<string, UserEmail>();
 
   constructor() { if (this.id) this.reload(); }
 
@@ -53,7 +54,7 @@ export class AdminUserEditorComponent {
   }
 
   addEmail(): void {
-    if (this.emails.length < 20) this.emails.push({ email: '', is_primary: false, is_verified: false });
+    if (this.emails.length < 20) this.emails.push({ email: '', is_primary: false, is_verified: false, verification_status: 'unverified' });
   }
   removeEmail(index: number): void {
     if (this.emails.length <= 1) return;
@@ -67,7 +68,7 @@ export class AdminUserEditorComponent {
     event.preventDefault();
     this.formError.set(null); this.failure.set(null);
     if (!this.valid()) return;
-    const emails = this.emails.map((item) => ({ ...item, email: item.email.trim() }));
+    const emails: UserEmailWrite[] = this.emails.map((item) => ({ email: item.email.trim(), is_primary: item.is_primary }));
     this.busy.set(true);
     const request = this.id && this.user()
       ? this.api.updateUser(this.id, { version: this.user()!.version, display_name: this.displayName.trim(), emails, reason: this.reason.trim() })
@@ -120,9 +121,30 @@ export class AdminUserEditorComponent {
   @HostListener('document:keydown.escape')
   closeLifecycleOnEscape(): void { this.closeLifecycle(); }
 
-  failureKey(): TranslationKey { return adminFailureKey(this.failure()); }
+  failureKey(): TranslationKey {
+    if (this.failure()?.code === 'email_verification_read_only') return 'adminUi.emailVerificationReadOnly';
+    return adminFailureKey(this.failure());
+  }
   effectiveFailureKey(): TranslationKey { return adminFailureKey(this.effectiveFailure()); }
   formErrorMessage(): string { return this.i18n.t(this.formError() ?? 'adminUi.error'); }
+  verificationStatus(item: UserEmail): EmailVerificationStatus {
+    const prior = this.originalEmails.get(item.email.trim().toLowerCase());
+    if (!prior) return 'unverified';
+    return prior.verification_status ?? (prior.is_verified ? 'legacy_admin_attested' : 'unverified');
+  }
+  legacyAttestedAt(item: UserEmail): string | null {
+    const prior = this.originalEmails.get(item.email.trim().toLowerCase());
+    if (!prior || this.verificationStatus(item) !== 'legacy_admin_attested') return null;
+    return prior.legacy_attested_at ?? null;
+  }
+  verificationLabel(status: EmailVerificationStatus): string {
+    const keys: Record<EmailVerificationStatus, TranslationKey> = {
+      unverified: 'adminUi.emailStatus.unverified',
+      legacy_admin_attested: 'adminUi.emailStatus.legacyAdminAttested',
+      verified_by_provider: 'adminUi.emailStatus.verifiedByProvider',
+    };
+    return this.i18n.t(keys[status]);
+  }
   statusLabel(status: AdminUser['status']): string {
     const keys = { pending: 'userStatus.pending', active: 'userStatus.active', blocked: 'userStatus.blocked', inactive: 'userStatus.inactive' } as const;
     return this.i18n.t(keys[status]);
@@ -142,6 +164,9 @@ export class AdminUserEditorComponent {
   private accept(user: AdminUser): void {
     this.user.set(user);
     this.displayName = user.display_name;
+    this.originalEmails = new Map(
+      user.emails.map((email) => [email.email.trim().toLowerCase(), { ...email }])
+    );
     this.emails = user.emails.map((email) => ({ ...email }));
   }
   private valid(): boolean {

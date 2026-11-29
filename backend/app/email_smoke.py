@@ -47,6 +47,7 @@ class SMTPEmailSmoke:
                     SELECT normalized_email FROM synergia.user_emails
                     WHERE user_id = u.id AND disabled_at IS NULL AND is_verified
                       AND verified_at IS NOT NULL
+                      AND verification_status = 'verified_by_provider'
                     ORDER BY is_primary DESC, id LIMIT 1
                 ) address ON true
                 WHERE n.id = %s

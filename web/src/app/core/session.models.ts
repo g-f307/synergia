@@ -19,7 +19,14 @@ export interface UserProfile {
   id: string;
   status: string;
   display_name: string;
-  emails: Array<{ email: string; is_primary: boolean; is_verified: boolean }>;
+  emails: Array<{
+    email: string;
+    is_primary: boolean;
+    is_verified: boolean;
+    verification_status?: 'unverified' | 'legacy_admin_attested' | 'verified_by_provider';
+    verified_at?: string | null;
+    legacy_attested_at?: string | null;
+  }>;
   locale: 'pt-BR' | 'en-US' | 'es-ES';
   timezone: string;
   notifications: { email: boolean; in_app: boolean };
