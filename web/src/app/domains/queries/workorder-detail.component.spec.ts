@@ -174,7 +174,25 @@ describe('WorkorderDetailComponent', () => {
     expect(el.querySelector('.coverage-pill')?.textContent?.trim()).toBe('Cobertura não verificável');
     expect(el.querySelector('[data-coverage-group="missing-sources"]')).toBeNull();
     expect(el.querySelector('[data-coverage-group="missing-quantities"]')?.textContent).toContain('Planejada');
-    expect(el.textContent).toContain('não possui proveniência persistida');
+    expect(el.textContent).toContain('evidência suficiente');
+    expect(el.textContent).not.toContain('não possui proveniência persistida');
+  });
+
+  it('shows neutral unknown coverage message even when persisted provenance exists', () => {
+    const unknownWithProv = result();
+    unknownWithProv.data_coverage = { status: 'unknown', missing_sources: [], quantity_fields_missing: [] };
+    unknownWithProv.workorder = {
+      ...unknownWithProv.workorder,
+      planned_quantity: 10,
+      data_coverage: unknownWithProv.data_coverage
+    };
+    response.next(unknownWithProv); fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.coverage-pill')?.getAttribute('data-coverage')).toBe('unknown');
+    expect(el.querySelector('.coverage-pill')?.textContent?.trim()).toBe('Cobertura não verificável');
+    expect(el.textContent).toContain('evidência suficiente');
+    expect(el.textContent).not.toContain('não possui proveniência persistida');
+    expect(el.querySelector('.provenance')?.textContent).toContain('OWM');
   });
 
   it('shows complete coverage with real zero quantities and omits missing groups', () => {

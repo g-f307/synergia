@@ -473,7 +473,7 @@
   "queries.dataCoverage.complete": "Dados completos",
   "queries.dataCoverage.partial": "Dados parciais",
   "queries.dataCoverage.unknown": "Cobertura não verificável",
-  "queries.dataCoverage.unknownHelp": "A cobertura das fontes não pôde ser verificada porque esta execução não possui proveniência persistida.",
+  "queries.dataCoverage.unknownHelp": "A cobertura das fontes não pôde ser verificada porque esta execução não possui evidência suficiente (proveniência ausente, incompleta ou contrato desconhecido).",
   "queries.dataCoverage.missingSources": "Fontes ausentes na consolidação",
   "queries.dataCoverage.missingQuantities": "Quantidades não informadas",
   "queries.dataCoverage.technicalDetails": "Detalhes técnicos da cobertura",

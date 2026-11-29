@@ -172,7 +172,17 @@ async function contracts(page: Page, locale = 'pt-BR'): Promise<void> {
           pending_items: [],
           classifications: [],
           rule_evaluations: [],
-          provenance: [],
+          provenance:
+            fixture.workorder_number === 'WO-197-UNKNOWN'
+              ? [
+                  {
+                    field_name: 'workorder_number',
+                    source: 'N-FP',
+                    observed_value: fixture.workorder_number,
+                    created_at: '2026-10-05T12:00:00Z',
+                  },
+                ]
+              : [],
         });
         return;
       }
@@ -264,7 +274,8 @@ for (const theme of ['light', 'dark']) {
     await expect(page.locator('.status-pill')).toHaveText('Processamento consolidado');
     await expect(page.locator('.coverage-pill')).toHaveAttribute('data-coverage', 'unknown');
     await expect(page.locator('.coverage-pill')).toHaveText('Cobertura não verificável');
-    await expect(page.locator('.inline-note').first()).toBeVisible();
+    await expect(page.locator('.inline-note').first()).toContainText('evidência suficiente');
+    await expect(page.locator('.provenance')).toContainText('N-FP');
     await expect(page.locator('[data-coverage-group="missing-sources"]')).toHaveCount(0);
     await evidence(page, info, `unknown-1440-${theme}`);
   });
@@ -278,6 +289,8 @@ test('English coverage labels for partial, unknown and complete states', async (
 
   await page.goto(detailUrl('WO-197-UNKNOWN'));
   await expect(page.locator('.coverage-pill')).toHaveText('Coverage unverifiable');
+  await expect(page.locator('.inline-note').first()).toContainText('sufficient evidence');
+  await expect(page.locator('.provenance')).toContainText('N-FP');
 
   await page.goto(detailUrl('WO-197-COMPLETE'));
   await expect(page.locator('.coverage-pill')).toHaveText('Complete data');

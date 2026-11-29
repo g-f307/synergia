@@ -1,8 +1,8 @@
 import { defineConfig } from '@playwright/test';
 import base from './playwright.config';
 
-const apiPort = process.env.E2E_API_PORT ?? '18197';
-const webPort = process.env.E2E_WEB_PORT ?? '14197';
+const apiPort = process.env.E2E_API_PORT ?? '8000';
+const webPort = process.env.E2E_WEB_PORT ?? '4200';
 const apiOrigin = `http://127.0.0.1:${apiPort}`;
 const webOrigin = `http://127.0.0.1:${webPort}`;
 

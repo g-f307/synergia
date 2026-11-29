@@ -473,7 +473,7 @@
   "queries.dataCoverage.complete": "Complete data",
   "queries.dataCoverage.partial": "Partial data",
   "queries.dataCoverage.unknown": "Coverage unverifiable",
-  "queries.dataCoverage.unknownHelp": "Source coverage could not be verified because this execution has no persisted provenance.",
+  "queries.dataCoverage.unknownHelp": "Source coverage could not be verified because this execution lacks sufficient evidence (missing or incomplete provenance, or an unknown contract version).",
   "queries.dataCoverage.missingSources": "Sources missing from consolidation",
   "queries.dataCoverage.missingQuantities": "Unreported quantities",
   "queries.dataCoverage.technicalDetails": "Technical coverage details",
