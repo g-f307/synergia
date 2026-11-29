@@ -13,6 +13,8 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app.db_roles import provision_database_roles
 
+pytestmark = pytest.mark.integration
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -128,6 +130,7 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
         assert grants["grants"]["append_only_tables"] == 19
         assert grants["grants"]["delete_allowed_tables"] == 7
         assert grants["grants"]["mutable_tables"] >= 45
+        assert grants["grants"]["views"] >= 1
         assert grants["grants"]["sequences"] > 0
         assert grants["grants"]["functions"] > 0
 
@@ -157,6 +160,13 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
                 "SELECT count(*) FROM pg_tables WHERE tableowner = %s", (runtime,)
             ).fetchone()[0]
             assert owned_tables == 0
+
+            view_owners = conn.execute(
+                "SELECT viewname, viewowner FROM pg_views "
+                "WHERE schemaname = 'synergia' ORDER BY viewname"
+            ).fetchall()
+            assert len(view_owners) >= 1
+            assert all(owner == migrator for _, owner in view_owners)
 
         # 5. Negative SQL denials as runtime role
         runtime_url = _role_url(admin_url, dbname=dbname, user=runtime, password=run_pw)
@@ -389,6 +399,230 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
                     (notif_id,),
                 )
 
+        # 6e. Full operational journeys under restricted runtime:
+        # login, import, approval decision, audit query/export, Graylog backfill
+        from datetime import timedelta
+
+        from psycopg.rows import dict_row
+
+        from app.approvals import ApprovalRepository
+        from app.audit import AuditQuery, AuditRepository
+        from app.auth.config import AuthConfig
+        from app.auth.repository import PostgresAuthRepository
+        from app.auth.security import PasswordVerifier
+        from app.auth.service import AuthService
+        from app.graylog_delivery import GraylogRepository
+        from app.imports import PostgresImportRepository
+
+        # 6e.1 Login journey under restricted runtime
+        verifier = PasswordVerifier()
+        login_email = "rt201@example.invalid"
+        login_pw = f"Syn201!Pass-{suffix}"
+        approver_id = uuid4()
+        approver_session_id = uuid4()
+        with psycopg.connect(runtime_url, autocommit=False) as conn:
+            conn.execute(
+                "UPDATE synergia.identity_users "
+                "SET local_password_hash = %s WHERE id = %s",
+                (verifier.hasher.hash(login_pw), user_uuid),
+            )
+            conn.execute(
+                "INSERT INTO synergia.identity_users (id, display_name, status) "
+                "VALUES (%s, %s, 'active')",
+                (approver_id, "Approver 201"),
+            )
+            conn.execute(
+                "INSERT INTO synergia.user_emails "
+                "(user_id, email, is_primary, is_verified, verification_status) "
+                "VALUES (%s, %s, true, false, 'unverified')",
+                (approver_id, f"approver201-{suffix}@example.invalid"),
+            )
+            conn.execute(
+                "INSERT INTO synergia.identity_sessions "
+                "(id, user_id, authentication_method, idle_expires_at, "
+                "absolute_expires_at) "
+                "VALUES (%s, %s, 'local_password', "
+                "now() + interval '1 hour', now() + interval '4 hours')",
+                (approver_session_id, approver_id),
+            )
+            gestor_role_id = conn.execute(
+                "SELECT id FROM synergia.roles "
+                "WHERE normalized_key = 'gestor' AND is_active LIMIT 1"
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO synergia.user_role_assignments "
+                "(user_id, role_id, organization_id) VALUES (%s, %s, %s)",
+                (approver_id, gestor_role_id, org_uuid),
+            )
+            conn.commit()
+
+        auth_service = AuthService(
+            PostgresAuthRepository(runtime_url),
+            AuthConfig(
+                environment="test",
+                local_auth_enabled=True,
+                signing_key=f"syn201-test-signing-key-{suffix}-0123456789",
+                issuer="synergia-test",
+                audience="synergia-api",
+                cookie_secure=False,
+            ),
+            passwords=verifier,
+        )
+        login_session, refresh_token, _ = auth_service.login(
+            login_email, login_pw, "127.0.0.1", "pytest-201"
+        )
+        assert login_session.user_id == user_uuid
+        assert refresh_token
+
+        # 6e.2 Import journey under restricted runtime
+        import_repo = PostgresImportRepository(runtime_url)
+        import_exec_id = f"exec-201-imp-{suffix}"
+        file_digest = (f"{suffix}" * 8)[:64]
+        import_repo.start(
+            import_exec_id,
+            source="N-FP",
+            actor_type="user",
+            actor=str(user_uuid),
+            organization_id=org_uuid,
+            user_id=user_uuid,
+            session_id=login_session.session_id,
+        )
+        source_file_id, dup_exec = import_repo.claim_file(
+            import_exec_id,
+            file_name="planilha_201.xlsx",
+            extension="xlsx",
+            size_bytes=128,
+            digest=file_digest,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            storage_key=f"imports/{import_exec_id}/planilha_201.xlsx",
+            source="N-FP",
+        )
+        assert source_file_id is not None
+        assert dup_exec is None
+        assert import_repo.claim_processing(import_exec_id, [file_digest]) is None
+        import_repo.transition_execution(
+            import_exec_id, "validating", "restricted_runtime_check"
+        )
+        import_repo.transition_execution(
+            import_exec_id, "normalizing", "restricted_runtime_check"
+        )
+        import_repo.transition_execution(
+            import_exec_id, "consolidating", "restricted_runtime_check"
+        )
+        import_repo.transition_execution(
+            import_exec_id, "applying_rules", "restricted_runtime_check"
+        )
+        import_repo.mark_completed(import_exec_id)
+        assert import_repo.get(import_exec_id)["status"] == "completed"
+
+        # 6e.3 Approval decision journey under restricted runtime
+        with psycopg.connect(runtime_url, autocommit=False) as conn:
+            workorder_id = conn.execute(
+                """
+                INSERT INTO synergia.workorders (
+                    workorder_number, execution_id, source_file_id
+                ) VALUES ('WO-201-1', %s, %s)
+                RETURNING id
+                """,
+                (import_exec_id, source_file_id),
+            ).fetchone()[0]
+            pending_id = conn.execute(
+                """
+                INSERT INTO synergia.pending_items (
+                    workorder_id, execution_id, source_file_id,
+                    category, reason, status
+                ) VALUES (
+                    %s, %s, %s, 'divergence', 'Divergencia sintetica 201', 'open'
+                ) RETURNING id
+                """,
+                (workorder_id, import_exec_id, source_file_id),
+            ).fetchone()[0]
+            conn.commit()
+
+        requester_actor = ActorContext(
+            user_id=user_uuid,
+            session_id=login_session.session_id,
+            token_id=uuid4(),
+            permissions={
+                "approval.read": frozenset({org_uuid}),
+                "approval.submit": frozenset({org_uuid}),
+                "approval.assign": frozenset({org_uuid}),
+            },
+            correlation_id=uuid4(),
+        )
+        approver_actor = ActorContext(
+            user_id=approver_id,
+            session_id=approver_session_id,
+            token_id=uuid4(),
+            permissions={
+                "approval.read": frozenset({org_uuid}),
+                "approval.decide": frozenset({org_uuid}),
+            },
+            correlation_id=uuid4(),
+        )
+        approval_repo = ApprovalRepository(runtime_url)
+        created_req = approval_repo.create(
+            pending_id, "Submissao para decisao 201", requester_actor
+        )
+        assert created_req is not None
+        assigned_req = approval_repo.assign(
+            created_req["id"],
+            approver_id,
+            created_req["version"],
+            "Atribuicao para aprovador 201",
+            requester_actor,
+        )
+        decided_req = approval_repo.decide(
+            assigned_req["id"],
+            "approved",
+            assigned_req["version"],
+            "Aprovado em runtime restrito",
+            True,
+            approver_actor,
+        )
+        assert decided_req["state"] == "approved"
+
+        # 6e.4 Audit catalog query, export, and Graylog backfill (restricted runtime)
+        audit_repo = AuditRepository(runtime_url)
+        now_utc = datetime.now(UTC)
+        audit_query = AuditQuery(
+            organization_id=org_uuid,
+            occurred_from=now_utc - timedelta(hours=1),
+            occurred_to=now_utc + timedelta(minutes=5),
+        )
+        audit_rows, audit_total = audit_repo.read(audit_query, limit=50)
+        assert audit_total >= 1
+        assert len(audit_rows) >= 1
+        export_id = uuid4()
+        audit_repo.record_export(
+            export_id,
+            "succeeded",
+            requester_actor,
+            audit_query,
+            count=audit_total,
+        )
+        graylog_repo = GraylogRepository(runtime_url)
+        with psycopg.connect(runtime_url, row_factory=dict_row) as conn:
+            queued, completed_window = graylog_repo.backfill(
+                conn,
+                "audit_events",
+                now_utc - timedelta(hours=1),
+                now_utc + timedelta(minutes=5),
+                100,
+                user_uuid,
+                uuid4(),
+            )
+            assert completed_window is True
+            assert queued >= 0
+
+        with psycopg.connect(runtime_url, autocommit=True) as conn:
+            for forbidden_audit_sql in (
+                "UPDATE synergia.audit_export_events SET action = 'tampered'",
+                "DELETE FROM synergia.audit_export_events",
+            ):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    conn.execute(forbidden_audit_sql)
+
         # 7. Candidate new migration by migrator + explicit grant-only update
         with psycopg.connect(migrator_url, autocommit=False) as conn:
             conn.execute(
@@ -472,7 +706,25 @@ def test_real_postgres_existing_database_transition_preserves_data() -> None:
             )
             conn.commit()
 
-        # Verify existing data is intact and runtime has least-privilege access
+        # Verify existing data is intact, view ownership moved to migrator,
+        # and audit catalog + Graylog backfill work under restricted runtime.
+        with psycopg.connect(db_admin_url) as conn:
+            view_owners = conn.execute(
+                "SELECT viewname, viewowner FROM pg_views "
+                "WHERE schemaname = 'synergia' ORDER BY viewname"
+            ).fetchall()
+            assert len(view_owners) >= 1
+            assert all(owner == migrator for _, owner in view_owners)
+
+        from datetime import UTC, datetime, timedelta
+        from uuid import UUID
+
+        from psycopg.rows import dict_row
+
+        from app.audit import AuditQuery, AuditRepository
+        from app.authorization import ActorContext
+        from app.graylog_delivery import GraylogRepository
+
         runtime_url = _role_url(admin_url, dbname=dbname, user=runtime, password=run_pw)
         with psycopg.connect(runtime_url, autocommit=True) as conn:
             row = conn.execute(
@@ -483,5 +735,76 @@ def test_real_postgres_existing_database_transition_preserves_data() -> None:
             assert row == (f"leg201_{suffix}", "Legacy Org")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute("TRUNCATE TABLE synergia.iam_organizations")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute("UPDATE synergia.audit_events SET event_type = 'tampered'")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute("DELETE FROM synergia.audit_export_events")
+
+        # Insert an audit event as runtime, then read via audit_event_catalog
+        # view, record export, and run Graylog backfill.
+        leg_user_id = uuid4()
+        leg_session_id = uuid4()
+        with psycopg.connect(runtime_url, autocommit=False) as conn:
+            conn.execute(
+                "INSERT INTO synergia.identity_users (id, display_name, status) "
+                "VALUES (%s, 'Legacy Runtime User', 'active')",
+                (leg_user_id,),
+            )
+            conn.execute(
+                "INSERT INTO synergia.identity_sessions "
+                "(id, user_id, authentication_method, idle_expires_at, "
+                "absolute_expires_at) "
+                "VALUES (%s, %s, 'local_password', "
+                "now() + interval '1 hour', now() + interval '4 hours')",
+                (leg_session_id, leg_user_id),
+            )
+            leg_exec_id = f"exec-leg-201-{suffix}"
+            conn.execute(
+                "INSERT INTO synergia.executions "
+                "(id, organization_id, status, source) "
+                "VALUES (%s, %s, 'completed', 'N-FP')",
+                (leg_exec_id, org_id),
+            )
+            conn.execute(
+                "INSERT INTO synergia.audit_events "
+                "(execution_id, entity_type, entity_id, event_type, payload) "
+                "VALUES (%s, 'execution', %s, 'legacy.transition.check', "
+                "'{}'::jsonb)",
+                (leg_exec_id, leg_exec_id),
+            )
+            conn.commit()
+
+        now_utc = datetime.now(UTC)
+        leg_query = AuditQuery(
+            organization_id=UUID(org_id),
+            occurred_from=now_utc - timedelta(hours=1),
+            occurred_to=now_utc + timedelta(minutes=5),
+        )
+        audit_repo = AuditRepository(runtime_url)
+        rows, total = audit_repo.read(leg_query, limit=20)
+        assert total >= 1
+        assert len(rows) >= 1
+        leg_actor = ActorContext(
+            user_id=leg_user_id,
+            session_id=leg_session_id,
+            token_id=uuid4(),
+            permissions={"audit.read": frozenset({UUID(org_id)})},
+            correlation_id=uuid4(),
+        )
+        audit_repo.record_export(
+            uuid4(), "succeeded", leg_actor, leg_query, count=total
+        )
+        with psycopg.connect(runtime_url, row_factory=dict_row) as conn:
+            queued, completed_window = GraylogRepository(runtime_url).backfill(
+                conn,
+                "audit_events",
+                now_utc - timedelta(hours=1),
+                now_utc + timedelta(minutes=5),
+                100,
+                leg_user_id,
+                uuid4(),
+            )
+            assert completed_window is True
+            assert queued >= 1
     finally:
         _drop_temp_db_and_roles(admin_url, dbname, [runtime, migrator])

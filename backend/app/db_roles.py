@@ -246,6 +246,7 @@ def apply_runtime_grants(
             "append_only_tables": 0,
             "mutable_tables": 0,
             "delete_allowed_tables": 0,
+            "views": 0,
             "sequences": 0,
             "functions": 0,
         }
@@ -286,6 +287,7 @@ def apply_runtime_grants(
         "append_only_tables": 0,
         "mutable_tables": 0,
         "delete_allowed_tables": 0,
+        "views": 0,
         "sequences": 0,
         "functions": 0,
     }
@@ -326,6 +328,66 @@ def apply_runtime_grants(
             counts["delete_allowed_tables"] += 1
         else:
             counts["mutable_tables"] += 1
+
+    views = [
+        row[0]
+        for row in connection.execute(
+            """
+            SELECT viewname
+            FROM pg_views
+            WHERE schemaname = 'synergia'
+            ORDER BY viewname
+            """
+        ).fetchall()
+    ]
+    for view_name in views:
+        ident = sql.Identifier("synergia", view_name)
+        connection.execute(
+            sql.SQL("ALTER VIEW {} OWNER TO {}").format(
+                ident, sql.Identifier(migrator)
+            )
+        )
+        connection.execute(
+            sql.SQL("REVOKE ALL ON TABLE {} FROM PUBLIC, {}").format(
+                ident, sql.Identifier(runtime)
+            )
+        )
+        connection.execute(
+            sql.SQL("GRANT SELECT ON TABLE {} TO {}").format(
+                ident, sql.Identifier(runtime)
+            )
+        )
+        counts["views"] += 1
+
+    matviews = [
+        row[0]
+        for row in connection.execute(
+            """
+            SELECT matviewname
+            FROM pg_matviews
+            WHERE schemaname = 'synergia'
+            ORDER BY matviewname
+            """
+        ).fetchall()
+    ]
+    for matview_name in matviews:
+        ident = sql.Identifier("synergia", matview_name)
+        connection.execute(
+            sql.SQL("ALTER MATERIALIZED VIEW {} OWNER TO {}").format(
+                ident, sql.Identifier(migrator)
+            )
+        )
+        connection.execute(
+            sql.SQL("REVOKE ALL ON TABLE {} FROM PUBLIC, {}").format(
+                ident, sql.Identifier(runtime)
+            )
+        )
+        connection.execute(
+            sql.SQL("GRANT SELECT ON TABLE {} TO {}").format(
+                ident, sql.Identifier(runtime)
+            )
+        )
+        counts["views"] += 1
 
     sequences = [
         row[0]
