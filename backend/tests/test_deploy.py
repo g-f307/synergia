@@ -63,7 +63,8 @@ def test_published_port_comparison_preserves_interface_and_port_intent(
 def configuration(project="synergia-test"):
     environment = {
         "SYNERGIA_ENV": "homologation",
-        "PGPASSWORD": "synthetic-database-password",
+        "PGUSER": "synergia_runtime",
+        "PGPASSWORD": "synthetic-runtime-password",
         "AUTH_JWT_SIGNING_KEY": "synthetic-signing-key-with-at-least-32-bytes",
         "RATE_LIMIT_KEY_SECRET": "synthetic-rate-limit-key-with-at-least-32-bytes",
         "AUTH_ALLOWED_ORIGINS": "http://web.internal.example",
@@ -73,11 +74,19 @@ def configuration(project="synergia-test"):
     return {
         "services": {
             "postgres": {
-                "environment": {"POSTGRES_PASSWORD": environment["PGPASSWORD"]}
+                "environment": {
+                    "POSTGRES_USER": "synergia",
+                    "POSTGRES_PASSWORD": "synthetic-admin-password",
+                }
             },
             "backend": {"environment": environment, "image": "synergia-backend:local"},
             "web": {"image": "synergia-web:local"},
-            "migrate": {},
+            "migrate": {
+                "environment": {
+                    "PGUSER": "synergia_migrator",
+                    "PGPASSWORD": "synthetic-migrator-password",
+                }
+            },
         },
         "volumes": {name: {"name": f"{project}_{name}"} for name in deploy.VOLUMES},
     }
@@ -225,9 +234,18 @@ def test_existing_deployment_rules_are_used_without_duplication(
 
 def test_database_and_volume_identity_fail_closed(subject):
     config = configuration()
-    config["services"]["postgres"]["environment"]["POSTGRES_PASSWORD"] = "different"
+    config["services"]["backend"]["environment"]["PGPASSWORD"] = config["services"][
+        "postgres"
+    ]["environment"]["POSTGRES_PASSWORD"]
     subject.runner.responses["Compose configuration"] = json.dumps(config)
-    with pytest.raises(deploy.DeploymentError, match="passwords must agree"):
+    with pytest.raises(deploy.DeploymentError, match="DB_RUNTIME_PASSWORD"):
+        subject.precheck()
+    config = configuration()
+    config["services"]["postgres"]["ports"] = [
+        {"target": 5432, "published": "5432", "host_ip": "127.0.0.1", "protocol": "tcp"}
+    ]
+    subject.runner.responses["Compose configuration"] = json.dumps(config)
+    with pytest.raises(deploy.DeploymentError, match="POSTGRES_PORT"):
         subject.precheck()
     config = configuration()
     config["volumes"]["synergia-postgres"]["name"] = "another-installation"
