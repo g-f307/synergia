@@ -47,13 +47,15 @@ def verify_api_docs_exposure(backend: str, *, expect_enabled: bool) -> None:
         try:
             with opener.open(request, timeout=5) as response:
                 raise RuntimeError(
-                    f"expected {endpoint} to be disabled (HTTP 404), got HTTP {response.status}"
+                    f"expected {endpoint} to be disabled (HTTP 404), "
+                    f"got HTTP {response.status}"
                 )
         except urllib.error.HTTPError as exc:
             body = exc.read()
             if exc.code != 404:
                 raise RuntimeError(
-                    f"expected {endpoint} to return HTTP 404 without redirect, got HTTP {exc.code}"
+                    f"expected {endpoint} to return HTTP 404 without redirect, "
+                    f"got HTTP {exc.code}"
                 ) from exc
             if b'"openapi"' in body or b"swagger-ui" in body.lower():
                 raise RuntimeError(
@@ -105,7 +107,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--expect-api-docs",
         default=os.environ.get("SMOKE_EXPECT_API_DOCS"),
-        help="Expected API docs exposure ('true' or 'false'). Defaults from SYNERGIA_ENV.",
+        help=(
+            "Expected API docs exposure ('true' or 'false'). "
+            "Defaults from SYNERGIA_ENV."
+        ),
     )
     return parser.parse_args()
 
@@ -121,8 +126,7 @@ def main() -> None:
         ("Web runtime config", f"{web}/runtime-config.js", "javascript"),
     )
     responses = {
-        name: wait_for(name, url, expected_type)
-        for name, url, expected_type in targets
+        name: wait_for(name, url, expected_type) for name, url, expected_type in targets
     }
     readiness = json.loads(responses["API readiness"])
     if readiness.get("status") != "ready":

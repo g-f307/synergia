@@ -590,7 +590,9 @@ class ApplyWorkflow:
             )
         backend_env = self.config["services"]["backend"]["environment"]
         env_name = str(backend_env.get("SYNERGIA_ENV", "")).strip().lower()
-        docs_flag = str(backend_env.get("SYNERGIA_API_DOCS_ENABLED") or "").strip().lower()
+        docs_flag = (
+            str(backend_env.get("SYNERGIA_API_DOCS_ENABLED") or "").strip().lower()
+        )
         expect_api_docs = (
             docs_flag == "true"
             if docs_flag in {"true", "false"}
