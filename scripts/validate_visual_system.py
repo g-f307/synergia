@@ -84,11 +84,78 @@ def validate() -> None:
         if block is None:
             raise ValueError(f"Tema visual ausente: {selector}")
         tokens.update(re.findall(r"(--[\w-]+):([^;]+)", block.group(1)))
-        pair = (tokens["--syn-unavailable"], tokens["--syn-unavailable-bg"])
-        if _contrast(*pair) < 4.5:
-            raise ValueError(
-                f"Contraste AA insuficiente em unavailable ({selector}): {pair}"
-            )
+        text_pairs = (
+            ("text/card", tokens["--syn-text"], tokens["--syn-bg-card"], 4.5),
+            (
+                "text-secondary/card",
+                tokens["--syn-text-secondary"],
+                tokens["--syn-bg-card"],
+                4.5,
+            ),
+            (
+                "text-secondary/bg",
+                tokens["--syn-text-secondary"],
+                tokens["--syn-bg"],
+                4.5,
+            ),
+            ("link/card", tokens["--syn-link"], tokens["--syn-bg-card"], 4.5),
+            ("link/bg", tokens["--syn-link"], tokens["--syn-bg"], 4.5),
+            (
+                "link/primary-light",
+                tokens["--syn-link"],
+                tokens["--syn-primary-light"],
+                4.5,
+            ),
+            ("white/primary", "#ffffff", tokens["--syn-primary"], 4.5),
+            (
+                "success/success-bg",
+                tokens["--syn-success"],
+                tokens["--syn-success-bg"],
+                4.5,
+            ),
+            ("info/info-bg", tokens["--syn-info"], tokens["--syn-info-bg"], 4.5),
+            (
+                "attention/attention-bg",
+                tokens["--syn-attention"],
+                tokens["--syn-attention-bg"],
+                4.5,
+            ),
+            ("error/error-bg", tokens["--syn-error"], tokens["--syn-error-bg"], 4.5),
+            (
+                "partial/partial-bg",
+                tokens["--syn-partial"],
+                tokens["--syn-partial-bg"],
+                4.5,
+            ),
+            (
+                "unavailable/unavailable-bg",
+                tokens["--syn-unavailable"],
+                tokens["--syn-unavailable-bg"],
+                4.5,
+            ),
+            ("focus/card", tokens["--syn-focus"], tokens["--syn-bg-card"], 3.0),
+            ("focus/bg", tokens["--syn-focus"], tokens["--syn-bg"], 3.0),
+            (
+                "chart-bar/card",
+                tokens["--syn-chart-bar"],
+                tokens["--syn-bg-card"],
+                3.0,
+            ),
+            (
+                "chart-bar/primary-light",
+                tokens["--syn-chart-bar"],
+                tokens["--syn-primary-light"],
+                3.0,
+            ),
+            ("primary/card", tokens["--syn-primary"], tokens["--syn-bg-card"], 3.0),
+        )
+        for label, fg, bg, minimum in text_pairs:
+            ratio = _contrast(fg, bg)
+            if ratio < minimum:
+                raise ValueError(
+                    f"Contraste insuficiente em {label} ({selector}): "
+                    f"{fg}/{bg} = {ratio:.2f}:1 < {minimum}:1"
+                )
     journeys = ("login", "profile", "import", "execution")
     viewports = ("desktop", "mobile")
     for capture in (
