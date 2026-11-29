@@ -100,6 +100,31 @@ def test_derived_pending_and_retained_quantities_accept_input_provenance():
     }
 
 
+@pytest.mark.parametrize("link_field", ["serial_number", "lot_number", "demand_id"])
+def test_source_linked_by_serial_lot_or_demand_is_recognized_as_complete(link_field):
+    wo = _wo()
+    provenance = [
+        {"source": "N-FP", "field_name": "workorder_number"},
+        {"source": "GMES/OQC", "field_name": "workorder_number"},
+        {"source": "OWM", "field_name": "workorder_number"},
+        {"source": "TMS", "field_name": link_field},
+        {"source": "N-FP", "field_name": "planned_quantity"},
+        {"source": "GMES/OQC", "field_name": "produced_quantity"},
+        {"source": "OWM", "field_name": "received_quantity"},
+        {"source": "OWM", "field_name": "released_quantity"},
+        {"source": "OWM", "field_name": "pending_quantity"},
+        {"source": "TMS", "field_name": "retained_quantity"},
+    ]
+    coverage = derive_workorder_data_coverage(
+        wo, provenance, pipeline_version=PIPELINE_VERSION
+    )
+    assert coverage == {
+        "status": "complete",
+        "missing_sources": [],
+        "quantity_fields_missing": [],
+    }
+
+
 def test_two_of_six_quantities_and_missing_sources_report_partial_coverage():
     wo = _wo(
         planned_quantity=10,

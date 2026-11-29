@@ -631,6 +631,9 @@ DIRECT_QUANTITY_FIELDS = (
     "received_quantity",
     "released_quantity",
 )
+WORKORDER_LINK_FIELDS = frozenset(
+    {"workorder_number", "demand_id", "serial_number", "lot_number"}
+)
 
 
 def resolve_expected_sources(
@@ -689,6 +692,7 @@ def derive_workorder_data_coverage(
     expected_set = set(expected_sources)
     observed_sources: set[str] = set()
     workorder_number_sources: set[str] = set()
+    linked_sources: set[str] = set()
     provenance_fields: set[str] = set()
     for row in provenance_rows:
         if not isinstance(row, Mapping):
@@ -722,10 +726,12 @@ def derive_workorder_data_coverage(
         provenance_fields.add(field_name)
         if field_name == "workorder_number":
             workorder_number_sources.add(source)
+        if field_name in WORKORDER_LINK_FIELDS:
+            linked_sources.add(source)
 
     if (
         not workorder_number_sources
-        or not observed_sources.issubset(workorder_number_sources)
+        or not observed_sources.issubset(linked_sources)
         or not _has_sufficient_quantity_provenance(workorder, provenance_fields)
     ):
         return {

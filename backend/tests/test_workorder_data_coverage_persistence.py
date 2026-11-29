@@ -15,6 +15,8 @@ from app.auth.security import TokenCodec
 from app.consolidation import QUANTITY_FIELDS, SOURCE_ORDER
 from app.execution import PIPELINE_VERSION
 from app.main import create_app
+from app.persistence import PostgresProcessingRepository
+from app.processing import process_normalized_records
 from tests.test_workorder_snapshots_persistence import INSTANT
 
 pytest_plugins = ("tests.test_workorder_snapshots_persistence",)
@@ -456,3 +458,116 @@ def test_workorder_data_coverage_scenarios_and_org_isolation(dataset, api):
             "retained_quantity",
         ],
     }
+
+
+def test_consolidation_persistence_query_recognizes_serial_linked_tms(dataset, api):
+    """End-to-end regression: TMS linked only by serial_number yields complete."""
+    client, headers = api
+    org_a = dataset.org_a
+    auth_a = headers([org_a])
+    execution_id = "exec-197-serial-linked"
+    started_at = INSTANT + timedelta(days=20)
+    source_file_ids: dict[str, int] = {}
+
+    with psycopg.connect(dataset.url) as connection:
+        connection.execute(
+            """INSERT INTO synergia.executions
+            (id, organization_id, status, source, pipeline_version,
+             started_at, finished_at)
+            VALUES (%s, %s, 'completed', 'N-FP', %s, %s, %s)""",
+            (
+                execution_id,
+                org_a,
+                PIPELINE_VERSION,
+                started_at,
+                started_at + timedelta(minutes=1),
+            ),
+        )
+        for source in SOURCE_ORDER:
+            source_file_ids[source] = connection.execute(
+                """INSERT INTO synergia.source_files
+                (execution_id, file_name, content_hash, source, size_bytes, storage_key)
+                VALUES (%s, %s, %s, %s, 10, %s) RETURNING id""",
+                (
+                    execution_id,
+                    f"{execution_id}-{source.replace('/', '-')}.csv",
+                    uuid4().hex * 2,
+                    source,
+                    f"synthetic/197/{execution_id}-{source.replace('/', '-')}.csv",
+                ),
+            ).fetchone()[0]
+
+    records = [
+        {
+            "source": "N-FP",
+            "execution_id": execution_id,
+            "source_file_id": source_file_ids["N-FP"],
+            "sheet": "NFP",
+            "row": 2,
+            "values": {
+                "workorder_number": "WO-197-LINKED",
+                "planned_quantity": 10,
+                "serial_number": "SER-197-LINK",
+            },
+        },
+        {
+            "source": "GMES/OQC",
+            "execution_id": execution_id,
+            "source_file_id": source_file_ids["GMES/OQC"],
+            "sheet": "OQC",
+            "row": 2,
+            "values": {
+                "workorder_number": "WO-197-LINKED",
+                "produced_quantity": 10,
+                "serial_number": "SER-197-LINK",
+            },
+        },
+        {
+            "source": "OWM",
+            "execution_id": execution_id,
+            "source_file_id": source_file_ids["OWM"],
+            "sheet": "OWM",
+            "row": 2,
+            "values": {
+                "workorder_number": "WO-197-LINKED",
+                "received_quantity": 10,
+                "released_quantity": 10,
+                "pending_quantity": 0,
+                "retained_quantity": 0,
+            },
+        },
+        {
+            "source": "TMS",
+            "execution_id": execution_id,
+            "source_file_id": source_file_ids["TMS"],
+            "sheet": "TMS",
+            "row": 2,
+            "values": {
+                "serial_number": "SER-197-LINK",
+                "container_number": "CONT-197",
+            },
+        },
+    ]
+
+    processing = process_normalized_records(
+        records,
+        execution_id=execution_id,
+        classified_at="2026-10-05T12:00:00Z",
+    )
+    persisted = PostgresProcessingRepository(dataset.url).persist(
+        execution_id, processing
+    )
+    assert persisted["confirmed_workorders"] == ["WO-197-LINKED"]
+    assert persisted["failed_workorders"] == []
+
+    for path in (
+        f"/workorders/WO-197-LINKED?execution_id={execution_id}",
+        f"/workorders/WO-197-LINKED/consolidated-result?execution_id={execution_id}",
+    ):
+        resp = client.get(path, headers=auth_a)
+        assert resp.status_code == 200
+        assert resp.json()["data_coverage"] == {
+            "status": "complete",
+            "missing_sources": [],
+            "quantity_fields_missing": [],
+        }
