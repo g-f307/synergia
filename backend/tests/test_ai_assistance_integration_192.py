@@ -143,7 +143,7 @@ def _seed_self_contained_tenants(database_url: str, password: str) -> dict[str, 
             conn.execute(
                 """INSERT INTO synergia.user_emails
                 (user_id, email, is_primary, is_verified, verified_at)
-                VALUES (%s, %s, true, true, now())""",
+                VALUES (%s, %s, true, false, NULL)""",
                 (uid, email),
             )
             conn.execute(

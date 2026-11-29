@@ -37,10 +37,20 @@ def _recipient(connection, *, verified=True, email_enabled=True, locale="pt-BR")
     )
     connection.execute(
         """INSERT INTO synergia.user_emails (
-             user_id, email, is_primary, is_verified, verified_at
+             user_id, email, is_primary, is_verified, verified_at,
+             verification_status, verification_provider
            ) VALUES (%s, %s, true, %s,
-             CASE WHEN %s THEN now() ELSE NULL END)""",
-        (user_id, f"email-{user_id}@example.invalid", verified, verified),
+             CASE WHEN %s THEN now() ELSE NULL END,
+             CASE WHEN %s THEN 'verified_by_provider' ELSE 'unverified' END,
+             CASE WHEN %s THEN 'corporate_idp' ELSE NULL END)""",
+        (
+            user_id,
+            f"email-{user_id}@example.invalid",
+            verified,
+            verified,
+            verified,
+            verified,
+        ),
     )
     return user_id
 
