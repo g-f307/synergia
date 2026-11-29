@@ -11,6 +11,7 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
+    "0042": ("email_verification_origin", "synergia", ""),
     "0041": ("ai_assistance_triage_findings", "synergia", ""),
     "0040": ("ai_assistance_observability", "synergia", ""),
     "0039": ("ai_assistance_rate_attempts", "synergia", ""),
@@ -80,6 +81,36 @@ BASELINE_PROBES = {
 def object_exists(
     connection: psycopg.Connection, kind: str, parent: str, name: str
 ) -> bool:
+    if kind == "email_verification_origin":
+        return (
+            connection.execute(
+                """SELECT 1 WHERE
+            (SELECT count(*) FROM information_schema.columns
+             WHERE table_schema='synergia' AND table_name='user_emails'
+               AND ((column_name='verification_status' AND udt_name='text'
+                     AND is_nullable='NO'
+                     AND column_default='''unverified''::text')
+                 OR (column_name='legacy_attested_at' AND udt_name='timestamptz')
+                 OR (column_name='verification_provider' AND udt_name='text'))) = 3
+            AND EXISTS (SELECT 1 FROM pg_constraint
+                WHERE conrelid=to_regclass('synergia.user_emails')
+                  AND conname='ck_user_emails_verification_status'
+                  AND contype='c' AND convalidated
+                  AND pg_get_constraintdef(oid) LIKE '%unverified%'
+                  AND pg_get_constraintdef(oid) LIKE '%legacy_admin_attested%'
+                  AND pg_get_constraintdef(oid) LIKE '%verified_by_provider%')
+            AND EXISTS (SELECT 1 FROM pg_constraint
+                WHERE conrelid=to_regclass('synergia.user_emails')
+                  AND conname='ck_user_emails_verification_consistency'
+                  AND contype='c' AND convalidated
+                  AND pg_get_constraintdef(oid) LIKE '%verification_status%'
+                  AND pg_get_constraintdef(oid) LIKE '%is_verified%'
+                  AND pg_get_constraintdef(oid) LIKE '%verified_at%'
+                  AND pg_get_constraintdef(oid) LIKE '%legacy_attested_at%'
+                  AND pg_get_constraintdef(oid) LIKE '%verification_provider%')"""
+            ).fetchone()
+            is not None
+        )
     if kind == "ai_assistance_triage_findings":
         return (
             connection.execute(
