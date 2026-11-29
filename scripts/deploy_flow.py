@@ -588,6 +588,14 @@ class ApplyWorkflow:
             raise DeploymentError(
                 "verification: migration history differs from release"
             )
+        backend_env = self.config["services"]["backend"]["environment"]
+        env_name = str(backend_env.get("SYNERGIA_ENV", "")).strip().lower()
+        docs_flag = str(backend_env.get("SYNERGIA_API_DOCS_ENABLED") or "").strip().lower()
+        expect_api_docs = (
+            docs_flag == "true"
+            if docs_flag in {"true", "false"}
+            else env_name in {"development", "test"}
+        )
         # Use the existing smoke protocol inside the exact new images. This also
         # avoids host proxy settings and ambiguous published ports.
         self.run(
@@ -604,6 +612,8 @@ class ApplyWorkflow:
                 "http://web:8080",
                 "--expected-api-origin",
                 self.config["services"]["web"]["environment"]["SYNERGIA_API_ORIGIN"],
+                "--expect-api-docs",
+                "true" if expect_api_docs else "false",
             ],
             "application smoke",
             timeout=540,
