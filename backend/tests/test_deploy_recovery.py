@@ -114,6 +114,27 @@ def test_rollback_restores_actual_unmanaged_baseline_without_sql_or_build(recove
     assert all(not {"down", "rm", "--volumes"}.intersection(args) for args, _ in recent)
 
 
+def test_rollback_uses_smoke_shipped_with_restored_image(recovery):
+    recovery.apply(COMMIT)
+    commands = []
+    original_run = recovery.runner.run
+
+    def run(args, *, step, timeout=60, input_text=None):
+        if step == "application smoke":
+            commands.append((args, input_text))
+        return original_run(args, step=step, timeout=timeout, input_text=input_text)
+
+    recovery.runner.run = run
+    recovery.rollback()
+
+    assert len(commands) == 1
+    args, injected_code = commands[0]
+    assert args[:2] == ["docker", "exec"]
+    assert args[3:5] == ["python", "scripts/smoke_containers.py"]
+    assert "--expect-api-docs" not in args
+    assert injected_code is None
+
+
 @pytest.mark.parametrize("invalid", ["schema", "image", "configuration", "lock"])
 def test_incompatible_or_missing_recovery_artifacts_block_before_shutdown(
     recovery, invalid

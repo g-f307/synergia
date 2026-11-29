@@ -84,6 +84,7 @@ A ativação operacional depende das entregas #186–#192.
 | Variável | Aplicação | Modelo / formato | Regra por perfil e exemplo seguro |
 | --- | --- | --- | --- |
 | `SYNERGIA_API_ORIGIN` | Compose / repassada conforme serviço | http://localhost:8000 | Origem pública absoluta esquema://host[:porta], sem barra final; chega ao backend, runtime-config.js e CSP connect-src do web. Exemplo: http://api.homolog.example.invalid:8000; HTTPS obrigatório em produção. |
+| `SYNERGIA_API_DOCS_ENABLED` | Compose / backend | true (dev/test) / false (homologação/produção) | Booleano estrito (`true` ou `false`). Padrão `true` apenas em `development`/`test` e `false` em `homologation`/`production`. `true` é recusado em `production`; em `homologation` é permitido apenas sob controle explícito de suporte (exemplos de entrega mantêm `false`). |
 | `SYNERGIA_LOCAL_AUTH_ENABLED` | Compose / repassada conforme serviço | false | false por padrão; homologação permite true temporário com expiração; produção exige false. |
 | `AUTH_LOCAL_LOGIN_EXPIRES_AT` | Compose / repassada conforme serviço | vazio / opcional conforme regra | Obrigatória se login local ativo em homologação: ISO 8601 com fuso, futura e até 90 dias; gerar data atual, não copiar data vencida. |
 | `AUTH_IDENTITY_PROVIDER` | Compose / repassada conforme serviço | local | local ou corporate; produção exige corporate, adaptador ainda condicionado à aprovação. |

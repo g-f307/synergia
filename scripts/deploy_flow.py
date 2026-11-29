@@ -588,16 +588,17 @@ class ApplyWorkflow:
             raise DeploymentError(
                 "verification: migration history differs from release"
             )
-        # Use the existing smoke protocol inside the exact new images. This also
-        # avoids host proxy settings and ambiguous published ports.
+        # Use the smoke shipped with the exact verified image, not host code:
+        # rollback targets may predate flags or policies introduced in this
+        # checkout. Current images resolve docs exposure from their own validated
+        # environment; older images retain their original verification contract.
         self.run(
             [
                 "docker",
                 "exec",
-                "-i",
                 self.containers["backend"]["ID"],
                 "python",
-                "-",
+                "scripts/smoke_containers.py",
                 "--backend-url",
                 "http://127.0.0.1:8000",
                 "--web-url",
@@ -607,7 +608,6 @@ class ApplyWorkflow:
             ],
             "application smoke",
             timeout=540,
-            input_text=(self.runner.root / "scripts/smoke_containers.py").read_text(),
         )
         self.compose(
             "exec",
