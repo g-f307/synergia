@@ -77,6 +77,8 @@ class FlowRunner(FakeRunner):
         self.calls.append((args, step))
         if self.failure == step:
             raise DeploymentError(f"{step}: synthetic failure")
+        if step in {"provision database roles", "apply database runtime grants"}:
+            return "{}"
         if step == "Compose configuration":
             return json.dumps(compose_literals(self.config))
         if step == "installation inventory":
@@ -435,3 +437,43 @@ def test_unmanaged_stopped_postgres_is_ready_before_capturing_baseline(flow_fact
     order = steps(flow)
     assert order.index("PostgreSQL readiness") < order.index("inspect migration ledger")
     assert flow.verify_active()["verified"]
+
+
+def test_provision_database_roles_runs_before_and_after_migrations_via_stdin(
+    flow_factory,
+):
+    flow = flow_factory()
+    recorded: list[tuple[str, list[str], str | None]] = []
+    original = flow.runner.run
+
+    def run(args, *, step, timeout=60, input_text=None):
+        recorded.append((step, list(args), input_text))
+        return original(args, step=step, timeout=timeout, input_text=input_text)
+
+    flow.runner.run = run
+    flow.apply(COMMIT, initialize=True)
+
+    order = [step for step, _, _ in recorded]
+    assert order.index("provision database roles") < order.index("apply migrations")
+    assert order.index("apply migrations") < order.index(
+        "apply database runtime grants"
+    )
+    assert order.index("apply database runtime grants") < order.index(
+        "backend readiness"
+    )
+
+    pre = next(item for item in recorded if item[0] == "provision database roles")
+    post = next(item for item in recorded if item[0] == "apply database runtime grants")
+    assert "--stdin-json" in pre[1]
+    assert "--grant-only" not in pre[1]
+    assert "--stdin-json" in post[1]
+    assert "--grant-only" in post[1]
+
+    pre_payload = json.loads(pre[2] or "{}")
+    assert pre_payload["DB_ADMIN_USER"] == "synergia"
+    assert pre_payload["DB_MIGRATOR_USER"] == "synergia_migrator"
+    assert pre_payload["DB_RUNTIME_USER"] == "synergia_runtime"
+    assert pre_payload["DB_ADMIN_PASSWORD"] not in " ".join(pre[1])
+    assert pre_payload["DB_MIGRATOR_PASSWORD"] not in " ".join(pre[1])
+    assert pre_payload["DB_RUNTIME_PASSWORD"] not in " ".join(pre[1])
+

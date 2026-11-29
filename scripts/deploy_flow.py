@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import re
 import sys
 from datetime import UTC, datetime
@@ -89,7 +90,7 @@ class ApplyWorkflow:
             raise DeploymentError("current runtime cannot be preserved safely") from exc
         return value
 
-    def compose(self, *args, step, timeout=60):
+    def compose(self, *args, step, timeout=60, input_text=None):
         return self.run(
             [
                 "docker",
@@ -104,6 +105,7 @@ class ApplyWorkflow:
             ],
             step,
             timeout,
+            input_text=input_text,
         )
 
     def save_config(self):
@@ -457,6 +459,57 @@ class ApplyWorkflow:
                     operation["status"] = "failed"
                 raise
 
+    def provision_database_roles(self, *, grant_only: bool = False) -> None:
+        pg_env = self.config["services"]["postgres"].get("environment", {})
+        mig_env = self.config["services"]["migrate"].get("environment", {})
+        run_env = self.config["services"]["backend"].get("environment", {})
+        admin_user = str(pg_env.get("POSTGRES_USER", "synergia")).strip()
+        admin_password = str(pg_env.get("POSTGRES_PASSWORD", "")).strip()
+        migrator_user = str(mig_env.get("PGUSER", "")).strip()
+        migrator_password = str(mig_env.get("PGPASSWORD", "")).strip()
+        runtime_user = str(run_env.get("PGUSER", "")).strip()
+        runtime_password = str(run_env.get("PGPASSWORD", "")).strip()
+        if (
+            not migrator_user
+            or not runtime_user
+            or (migrator_user == admin_user and runtime_user == admin_user)
+        ):
+            return
+        payload = {
+            "PGHOST": "postgres",
+            "PGPORT": "5432",
+            "PGDATABASE": str(pg_env.get("POSTGRES_DB", "synergia")),
+            "DB_ADMIN_USER": admin_user,
+            "DB_ADMIN_PASSWORD": admin_password,
+            "DB_MIGRATOR_USER": migrator_user,
+            "DB_MIGRATOR_PASSWORD": migrator_password,
+            "DB_RUNTIME_USER": runtime_user,
+            "DB_RUNTIME_PASSWORD": runtime_password,
+        }
+        cmd = [
+            "run",
+            "--rm",
+            "--no-deps",
+            "--pull",
+            "never",
+            "-T",
+            "--entrypoint",
+            "python",
+            "migrate",
+            "scripts/provision_db_roles.py",
+            "--stdin-json",
+        ]
+        if grant_only:
+            cmd.append("--grant-only")
+        step = (
+            "apply database runtime grants"
+            if grant_only
+            else "provision database roles"
+        )
+        self.compose(
+            *cmd, step=step, timeout=120, input_text=json.dumps(payload)
+        )
+
     def complete_candidate(self, candidate, previous, store, operation):
         images = candidate["images"]
         expected = candidate["migrations"]
@@ -496,6 +549,7 @@ class ApplyWorkflow:
         )
         atomic_json(self.release_dir / "migration-attempted.json", {"attempted": True})
         store.stage(operation, "migrate")
+        self.provision_database_roles(grant_only=False)
         # Keep the named container as evidence if the client times out.
         self.compose(
             "run",
@@ -512,6 +566,7 @@ class ApplyWorkflow:
         after_ledger = self.ledger()
         if after_ledger != expected:
             raise DeploymentError("migration ledger does not match candidate source")
+        self.provision_database_roles(grant_only=True)
         print(
             "migrations verified: "
             f"applied={len(expected) - len(before_ledger or {})} "

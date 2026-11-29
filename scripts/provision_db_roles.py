@@ -66,9 +66,23 @@ def main() -> None:
             "role passwords."
         ),
     )
+    parser.add_argument(
+        "--stdin-json",
+        action="store_true",
+        help="Read credential environment map as private JSON from stdin.",
+    )
     args = parser.parse_args()
 
     env = dict(os.environ)
+    if args.stdin_json:
+        raw_stdin = sys.stdin.read()
+        if raw_stdin.strip():
+            stdin_data = json.loads(raw_stdin)
+            if not isinstance(stdin_data, dict):
+                raise SystemExit("database role provisioning failed: invalid stdin JSON")
+            for key, value in stdin_data.items():
+                if isinstance(key, str) and isinstance(value, str):
+                    env[key] = value
     try:
         conninfo, dbname, admin_user = _admin_conninfo(env)
         migrator_role = env.get("DB_MIGRATOR_USER", "synergia_migrator").strip()
