@@ -92,7 +92,7 @@
 
 .locale-badge {
   align-items: center;
-  color: var(--syn-primary);
+  color: var(--syn-link);
   display: inline-flex;
   flex: 0 0 24px;
   height: 24px;
@@ -139,7 +139,7 @@
   background: transparent;
   border: 0;
   border-radius: 0;
-  color: var(--syn-primary);
+  color: var(--syn-link);
   font-size: .8125rem;
   font-weight: 700;
   min-height: 32px;
@@ -165,7 +165,7 @@
 
 .login-theme:hover:not(:disabled) {
   background: var(--syn-bg);
-  color: var(--syn-primary);
+  color: var(--syn-link);
 }
 
 .login-content {

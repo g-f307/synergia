@@ -25,7 +25,7 @@
 .workorder-row:last-child{border-bottom:0;border-radius:0 0 17px 17px}
 .workorder-row:only-child{border-radius:17px}
 .workorder-row:hover{background:color-mix(in srgb,var(--syn-primary) 6%,var(--syn-bg-card));color:var(--syn-text)}
-.workorder-row:focus-visible{outline:3px solid color-mix(in srgb,var(--syn-primary) 34%,transparent);outline-offset:-3px}
+.workorder-row:focus-visible{outline: 3px solid var(--syn-focus);outline-offset:-3px}
 .workorder-identity{align-items:center;display:flex;gap:12px;min-width:0}
 .workorder-icon{border-radius:12px;flex:0 0 40px;height:40px}
 .workorder-identity>span:last-child,.status-column,.date-column{display:grid;gap:5px;min-width:0}

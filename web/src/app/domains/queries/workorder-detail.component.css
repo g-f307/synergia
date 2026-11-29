@@ -46,7 +46,7 @@
 .related-columns>div{display:grid;gap:12px;min-width:0}
 .link-list{display:flex;flex-wrap:wrap;gap:8px}
 .entity-link{align-items:center;background:var(--syn-bg);border:1px solid var(--line);border-radius:999px;color:var(--syn-text);display:inline-flex;font-size:.76rem;gap:12px;padding:8px 11px;text-decoration:none}
-.entity-link:hover,.entity-link:focus-visible{border-color:var(--syn-primary);color:var(--syn-primary)}
+.entity-link:hover,.entity-link:focus-visible{border-color:var(--syn-primary);color: var(--syn-link)}
 .empty-copy{color:var(--syn-text-secondary);font-size:.8rem}
 .record-list{border:1px solid var(--line);border-radius:18px;display:grid}
 .record-list article{display:grid;gap:7px;padding:15px 18px}

@@ -49,7 +49,7 @@ button:disabled { cursor: not-allowed; opacity: .52; }
 .admin-filter-actions button.secondary { border-color: var(--syn-border); color: var(--syn-text); background: transparent; }
 input, select, textarea { width: 100%; min-height: 2.75rem; padding: .65rem .75rem; border: 1px solid var(--syn-border); border-radius: .7rem; color: var(--syn-text); background: var(--syn-bg-card); font: inherit; }
 textarea { min-height: 5.5rem; resize: vertical; line-height: 1.45; }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid color-mix(in srgb, var(--syn-primary) 32%, transparent); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--syn-focus); outline-offset: 2px; }
 
 .admin-results-heading { justify-content: space-between; margin-bottom: .75rem; }
 .admin-results-heading h2 { margin-bottom: .15rem; font-size: 1rem; }
@@ -58,7 +58,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .admin-catalog-row { display: grid; grid-template-columns: 2.65rem minmax(12rem, 1.8fr) minmax(6.5rem, .55fr) minmax(10rem, .8fr) auto; gap: 1rem; align-items: center; min-height: 5.35rem; padding: .9rem 1rem; border-bottom: 1px solid var(--syn-border); transition: background var(--syn-transition); }
 .admin-catalog-row:last-child { border-bottom: 0; }
 .admin-catalog-row:hover { background: color-mix(in srgb, var(--syn-primary-light) 42%, transparent); }
-.admin-avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; color: var(--syn-primary); background: var(--syn-primary-light); font-weight: 750; }
+.admin-avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; color: var(--syn-link); background: var(--syn-primary-light); font-weight: 750; }
 .admin-avatar.is-square { border-radius: .75rem; }
 .admin-record-main, .admin-record-meta { display: grid; gap: .2rem; min-width: 0; }
 .admin-record-main strong, .admin-record-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -71,7 +71,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .admin-row-actions { justify-content: flex-end; gap: .35rem; }
 .admin-icon-action { display: inline-grid; place-items: center; width: 2.35rem; min-width: 2.35rem; height: 2.35rem; min-height: 2.35rem; padding: 0; border: 1px solid var(--syn-border); border-radius: 50%; color: var(--syn-text-secondary); background: transparent; text-decoration: none; transition: border-color var(--syn-transition), background var(--syn-transition), color var(--syn-transition), transform var(--syn-transition); }
 .admin-icon-action svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
-.admin-icon-action:hover { border-color: color-mix(in srgb, var(--syn-primary) 38%, var(--syn-border)); color: var(--syn-primary); background: var(--syn-primary-light); transform: translateY(-1px); }
+.admin-icon-action:hover { border-color: color-mix(in srgb, var(--syn-primary) 38%, var(--syn-border)); color: var(--syn-link); background: var(--syn-primary-light); transform: translateY(-1px); }
 .admin-icon-action.danger { color: var(--syn-text-secondary); }
 .admin-icon-action.danger:hover { border-color: color-mix(in srgb, var(--syn-error) 42%, var(--syn-border)); color: var(--syn-error); background: color-mix(in srgb, var(--syn-error) 9%, var(--syn-bg-card)); }
 

@@ -42,8 +42,3 @@
   color: var(--text-muted);
   font-size: 0.78rem;
 }
-
-:host-context([data-theme='dark']) .admin-editor-tabs button[aria-selected='true'] {
-  color: #ff7a9c;
-  border-bottom-color: #ff7a9c;
-}

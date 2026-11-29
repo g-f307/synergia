@@ -68,7 +68,7 @@
 .management-link:focus-visible,
 .user-row:focus-visible,
 .section-heading a:focus-visible {
-  outline: 3px solid var(--syn-primary);
+  outline: 3px solid var(--syn-focus);
   outline-offset: 3px;
 }
 
@@ -109,7 +109,7 @@
 }
 
 .section-heading > a {
-  color: var(--syn-primary);
+  color: var(--syn-link);
   flex: 0 0 auto;
   font-size: .78rem;
   font-weight: 700;
@@ -204,7 +204,7 @@
   align-items: center;
   background: var(--syn-primary-light);
   border-radius: 50%;
-  color: var(--syn-primary);
+  color: var(--syn-link);
   display: inline-flex;
   font-size: .78rem;
   font-weight: 800;
