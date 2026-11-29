@@ -149,7 +149,8 @@ describe('DashboardComponent', () => {
     expect(input?.getAttribute('aria-label')).toContain('lote');
     expect([...type.options].map((option) => option.value)).toEqual(['workorder', 'lot', 'serial']);
     expect(search.compareDocumentPosition(updated) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(getComputedStyle(header).alignItems).toBe('flex-start');
+    // Chrome may serialize flex-start as its equivalent flow-start value.
+    expect(['flex-start', 'flow-start']).toContain(getComputedStyle(header).alignItems);
   });
 
   it('opens the operational search with the selected type and trimmed term', () => {

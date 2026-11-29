@@ -121,7 +121,11 @@ class FaultRunner(CommandRunner):
             )
             position = args.index("up")
             args[position:position] = ["--file", str(override)]
-            args[args.index("--wait-timeout") + 1] = "1"
+            # Compose polls health once per second. A one-second deadline can
+            # expire before the first probe is observed and return success while
+            # the container is still starting. Let the gated probe become
+            # unhealthy before the deadline instead of racing that first poll.
+            args[args.index("--wait-timeout") + 1] = "10"
             try:
                 return super().run(
                     args, step=step, timeout=timeout, input_text=input_text
