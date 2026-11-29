@@ -1,0 +1,358 @@
+{
+  "issue": 199,
+  "title": "fix(a11y): corrigir contraste e foco no tema escuro com tokens compartilhados",
+  "validated_at": "2026-11-29T02:52:00-04:00",
+  "token_contrast_matrix": {
+    "light": [
+      {
+        "pair": "text/card",
+        "foreground_hex": "#111111",
+        "background_hex": "#ffffff",
+        "ratio": 18.88,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "text-secondary/card",
+        "foreground_hex": "#595959",
+        "background_hex": "#ffffff",
+        "ratio": 7.0,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "text-secondary/bg",
+        "foreground_hex": "#595959",
+        "background_hex": "#f3f4f6",
+        "ratio": 6.36,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "link/card",
+        "foreground_hex": "#a50034",
+        "background_hex": "#ffffff",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "link/bg",
+        "foreground_hex": "#a50034",
+        "background_hex": "#f3f4f6",
+        "ratio": 7.2,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "link/primary-light",
+        "foreground_hex": "#a50034",
+        "background_hex": "#fff0f3",
+        "ratio": 7.18,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/primary",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#a50034",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "success/success-bg",
+        "foreground_hex": "#087f62",
+        "background_hex": "#ecfdf5",
+        "ratio": 4.72,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "info/info-bg",
+        "foreground_hex": "#006d80",
+        "background_hex": "#e0f7fa",
+        "ratio": 5.39,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "attention/attention-bg",
+        "foreground_hex": "#a64400",
+        "background_hex": "#fff7ed",
+        "ratio": 5.74,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "error/error-bg",
+        "foreground_hex": "#b4232c",
+        "background_hex": "#fef2f2",
+        "ratio": 5.97,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "partial/partial-bg",
+        "foreground_hex": "#685a73",
+        "background_hex": "#f5f3ff",
+        "ratio": 5.8,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "unavailable/unavailable-bg",
+        "foreground_hex": "#55585d",
+        "background_hex": "#f5f5f5",
+        "ratio": 6.55,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "focus/card",
+        "foreground_hex": "#a50034",
+        "background_hex": "#ffffff",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "focus/bg",
+        "foreground_hex": "#a50034",
+        "background_hex": "#f3f4f6",
+        "ratio": 7.2,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "chart-bar/card",
+        "foreground_hex": "#a50034",
+        "background_hex": "#ffffff",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "chart-bar/primary-light",
+        "foreground_hex": "#a50034",
+        "background_hex": "#fff0f3",
+        "ratio": 7.18,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "primary/card",
+        "foreground_hex": "#a50034",
+        "background_hex": "#ffffff",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      }
+    ],
+    "dark": [
+      {
+        "pair": "text/card",
+        "foreground_hex": "#f3f4f6",
+        "background_hex": "#1a1a1a",
+        "ratio": 15.81,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "text-secondary/card",
+        "foreground_hex": "#b3b3bc",
+        "background_hex": "#1a1a1a",
+        "ratio": 8.36,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "text-secondary/bg",
+        "foreground_hex": "#b3b3bc",
+        "background_hex": "#0f0f0f",
+        "ratio": 9.21,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "link/card",
+        "foreground_hex": "#ff8cb3",
+        "background_hex": "#1a1a1a",
+        "ratio": 8.0,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "link/bg",
+        "foreground_hex": "#ff8cb3",
+        "background_hex": "#0f0f0f",
+        "ratio": 8.81,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "link/primary-light",
+        "foreground_hex": "#ff8cb3",
+        "background_hex": "#351421",
+        "ratio": 7.58,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/primary",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#cf1752",
+        "ratio": 5.39,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "success/success-bg",
+        "foreground_hex": "#5eead4",
+        "background_hex": "#052e16",
+        "ratio": 10.08,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "info/info-bg",
+        "foreground_hex": "#67e8f9",
+        "background_hex": "#002b33",
+        "ratio": 10.4,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "attention/attention-bg",
+        "foreground_hex": "#fdba74",
+        "background_hex": "#331700",
+        "ratio": 9.86,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "error/error-bg",
+        "foreground_hex": "#fda4af",
+        "background_hex": "#2d0a0a",
+        "ratio": 9.58,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "partial/partial-bg",
+        "foreground_hex": "#d8b4fe",
+        "background_hex": "#1f1a2e",
+        "ratio": 9.54,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "unavailable/unavailable-bg",
+        "foreground_hex": "#c4c7ce",
+        "background_hex": "#1f1f1f",
+        "ratio": 9.74,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "focus/card",
+        "foreground_hex": "#ff8cb3",
+        "background_hex": "#1a1a1a",
+        "ratio": 8.0,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "focus/bg",
+        "foreground_hex": "#ff8cb3",
+        "background_hex": "#0f0f0f",
+        "ratio": 8.81,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "chart-bar/card",
+        "foreground_hex": "#f05d8a",
+        "background_hex": "#1a1a1a",
+        "ratio": 5.5,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "chart-bar/primary-light",
+        "foreground_hex": "#f05d8a",
+        "background_hex": "#351421",
+        "ratio": 5.21,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      },
+      {
+        "pair": "primary/card",
+        "foreground_hex": "#cf1752",
+        "background_hex": "#1a1a1a",
+        "ratio": 3.23,
+        "minimum_wcag_aa": 3.0,
+        "pass": true
+      }
+    ]
+  },
+  "automated_checks": {
+    "validate_visual_system": {
+      "status": "passed",
+      "pairs_checked": 36
+    },
+    "angular_karma_theme_and_shell": {
+      "status": "passed",
+      "passed": 27,
+      "failed": 0
+    },
+    "angular_lint": {
+      "status": "passed"
+    },
+    "angular_build": {
+      "status": "passed"
+    },
+    "playwright_axe_dark_theme_199": {
+      "status": "passed",
+      "passed": 9,
+      "failed": 0,
+      "routes_audited": [
+        "/dashboard",
+        "/executions",
+        "/search?type=workorder&query=WO-199&view=current",
+        "/pending-items",
+        "/reports",
+        "/feedback",
+        "/admin/users",
+        "/tv"
+      ],
+      "themes": [
+        "light",
+        "dark"
+      ],
+      "focus_breakpoints_px": [
+        390,
+        768,
+        1440
+      ],
+      "native_zoom_percent": 250,
+      "axe_critical_or_serious_violations": 0
+    }
+  },
+  "screenshots": [
+    "docs/evidence/issue-199/dashboard-1440-dark.png",
+    "docs/evidence/issue-199/dashboard-1440-light.png",
+    "docs/evidence/issue-199/dashboard-zoom250-dark.png",
+    "docs/evidence/issue-199/dashboard-zoom250-light.png",
+    "docs/evidence/issue-199/executions-1440-dark.png",
+    "docs/evidence/issue-199/executions-1440-light.png",
+    "docs/evidence/issue-199/focus-dashboard-1440-dark.png",
+    "docs/evidence/issue-199/focus-dashboard-1440-light.png",
+    "docs/evidence/issue-199/focus-dashboard-390-dark.png",
+    "docs/evidence/issue-199/focus-dashboard-390-light.png",
+    "docs/evidence/issue-199/focus-dashboard-768-dark.png",
+    "docs/evidence/issue-199/focus-dashboard-768-light.png",
+    "docs/evidence/issue-199/tv-1440-dark.png",
+    "docs/evidence/issue-199/tv-1440-light.png"
+  ]
+}

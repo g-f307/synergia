@@ -14,8 +14,7 @@ protótipo.
 
 ## Tokens
 
-O token `--syn-link` mantém a cor de marca no tema claro e usa uma cor legível
-no tema escuro para links, navegação ativa e foco sobre superfícies.
+Os tokens `--syn-link`, `--syn-focus` e `--syn-chart-bar` mantêm a cor de marca no tema claro e usam variantes legíveis no tema escuro (`#ff8cb3` para links/navegação ativa/foco e `#f05d8a` para barras gráficas) sobre superfícies escuras, acompanhados de tokens `*-solid` para badges com texto branco e limites de contraste WCAG 2.1 AA verificados em ambos os temas.
 
 `web/src/styles.css` é a fonte dos tokens semânticos. Cores representam fundo,
 superfície, texto, borda, marca, foco, sucesso, informação, alerta, erro,
