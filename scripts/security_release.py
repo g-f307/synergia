@@ -681,7 +681,10 @@ def main() -> int:
     sbom_parser.add_argument(
         "--backend-image",
         default=None,
-        help="Optional built backend image ref to inspect and verify against the runtime lock.",
+        help=(
+            "Optional built backend image ref to inspect and verify "
+            "against the runtime lock."
+        ),
     )
     dast = subparsers.add_parser("dast")
     dast.add_argument("--target", required=True)
