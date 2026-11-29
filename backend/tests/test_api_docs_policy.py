@@ -307,3 +307,72 @@ def test_smoke_containers_verifies_api_docs_exposure() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize(
+    ("flag", "exposed", "must_fail"),
+    [("false", False, False), ("false", True, True), ("true", True, False)],
+)
+def test_image_smoke_enforces_docs_policy_from_its_environment(
+    monkeypatch: pytest.MonkeyPatch, flag: str, exposed: bool, must_fail: bool
+) -> None:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import smoke_containers
+
+    requests: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            requests.append(self.path)
+            code, content_type, body = 200, "application/json", b"{}"
+            if self.path == "/health/ready":
+                body = b'{"status":"ready"}'
+            elif self.path == "/":
+                content_type, body = "text/html", b"<html></html>"
+            elif self.path == "/runtime-config.js":
+                content_type = "application/javascript"
+                body = b"apiUrl: 'http://api.internal.example'"
+            elif self.path in {"/docs", "/redoc", "/openapi.json"}:
+                code = 200 if exposed else 404
+                body = b'{"openapi":"3.1.0"}' if exposed else b"{}"
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setenv("SYNERGIA_ENV", "homologation")
+    monkeypatch.setenv("SYNERGIA_API_DOCS_ENABLED", flag)
+    monkeypatch.delenv("SMOKE_EXPECT_API_DOCS", raising=False)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "smoke_containers.py",
+            "--backend-url",
+            base,
+            "--web-url",
+            base,
+            "--expected-api-origin",
+            "http://api.internal.example",
+        ],
+    )
+    try:
+        if must_fail:
+            with pytest.raises(RuntimeError, match="HTTP 200"):
+                smoke_containers.main()
+        else:
+            smoke_containers.main()
+            if not exposed:
+                assert {"/docs", "/redoc", "/openapi.json"} <= set(requests)
+            else:
+                assert "/openapi.json" in requests
+    finally:
+        server.shutdown()
+        server.server_close()
