@@ -7,8 +7,10 @@ import pytest
 import yaml
 
 from app.db_roles import (
+    APPEND_ONLY_COLUMN_UPDATES,
     APPEND_ONLY_TABLES,
     RUNTIME_DELETE_TABLES,
+    column_update_privileges_for_runtime,
     table_privileges_for_runtime,
 )
 from app.deployment_environment import (
@@ -160,6 +162,11 @@ def test_runtime_table_privilege_classification_forbids_truncate_and_audit() -> 
         assert privs == ("SELECT", "INSERT", "UPDATE", "DELETE")
         assert "TRUNCATE" not in privs
     assert table_privileges_for_runtime("executions") == ("SELECT", "INSERT", "UPDATE")
+    assert set(APPEND_ONLY_COLUMN_UPDATES).issubset(APPEND_ONLY_TABLES)
+    assert column_update_privileges_for_runtime("notification_occurrences") == (
+        "notification_id",
+    )
+    assert column_update_privileges_for_runtime("audit_events") == ()
 
 
 def test_deploy_runner_includes_delivery_overlay_for_homologation_and_production(

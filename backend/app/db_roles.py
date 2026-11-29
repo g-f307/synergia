@@ -33,6 +33,12 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
     }
 )
 
+# Narrow column-level UPDATE exceptions on append-only tables where a PostgreSQL
+# immutability trigger restricts the transition (e.g. NULL -> NOT NULL link).
+APPEND_ONLY_COLUMN_UPDATES: dict[str, tuple[str, ...]] = {
+    "notification_occurrences": ("notification_id",),
+}
+
 # Operational tables where runtime legitimately executes DELETE (retention,
 # rate-limiting, login attempts, idempotency rollback, and rejected uploads).
 RUNTIME_DELETE_TABLES: frozenset[str] = frozenset(
@@ -169,6 +175,11 @@ def table_privileges_for_runtime(table_name: str) -> tuple[str, ...]:
     return ("SELECT", "INSERT", "UPDATE")
 
 
+def column_update_privileges_for_runtime(table_name: str) -> tuple[str, ...]:
+    """Return narrowly scoped column-level UPDATE grants for a synergia table."""
+    return APPEND_ONLY_COLUMN_UPDATES.get(table_name, ())
+
+
 def apply_runtime_grants(
     connection: psycopg.Connection,
     *,
@@ -298,6 +309,17 @@ def apply_runtime_grants(
                 sql.Identifier(runtime),
             )
         )
+        update_columns = column_update_privileges_for_runtime(table_name)
+        if update_columns:
+            connection.execute(
+                sql.SQL("GRANT UPDATE ({}) ON TABLE {} TO {}").format(
+                    sql.SQL(", ").join(
+                        sql.Identifier(col) for col in update_columns
+                    ),
+                    ident,
+                    sql.Identifier(runtime),
+                )
+            )
         if table_name in APPEND_ONLY_TABLES:
             counts["append_only_tables"] += 1
         elif table_name in RUNTIME_DELETE_TABLES:

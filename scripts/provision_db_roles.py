@@ -79,7 +79,9 @@ def main() -> None:
         if raw_stdin.strip():
             stdin_data = json.loads(raw_stdin)
             if not isinstance(stdin_data, dict):
-                raise SystemExit("database role provisioning failed: invalid stdin JSON")
+                raise SystemExit(
+                    "database role provisioning failed: invalid stdin JSON"
+                )
             for key, value in stdin_data.items():
                 if isinstance(key, str) and isinstance(value, str):
                     env[key] = value

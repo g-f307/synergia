@@ -335,6 +335,60 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
                     (v1["report_id"],),
                 )
 
+            # 6d. Notification projection journey under restricted runtime:
+            # report_events trigger projects internal notification and links
+            # notification_occurrences.notification_id (NULL -> NOT NULL only).
+            notif_rows = conn.execute(
+                """
+                SELECT id, notification_type, state, occurrence_count
+                FROM synergia.notifications
+                WHERE recipient_user_id = %s
+                ORDER BY created_at
+                """,
+                (user_uuid,),
+            ).fetchall()
+            assert len(notif_rows) == 2
+            for _, notif_type, notif_state, occurrence_count in notif_rows:
+                assert notif_type == "report.succeeded"
+                assert notif_state == "unread"
+                assert occurrence_count == 1
+            notif_id = notif_rows[0][0]
+
+            linked_occurrences = conn.execute(
+                """
+                SELECT count(*)
+                FROM synergia.notification_occurrences
+                WHERE recipient_user_id = %s AND notification_id IS NOT NULL
+                """,
+                (user_uuid,),
+            ).fetchone()[0]
+            assert linked_occurrences == 2
+
+            # Other columns remain protected by PostgreSQL column-level privilege
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(
+                    "UPDATE synergia.notification_occurrences "
+                    "SET projection_key = 'tampered' WHERE notification_id = %s",
+                    (notif_id,),
+                )
+            # Re-updating a linked notification_id is blocked by immutability trigger
+            with pytest.raises(
+                psycopg.errors.CheckViolation,
+                match="notification_occurrence_is_immutable",
+            ):
+                conn.execute(
+                    "UPDATE synergia.notification_occurrences "
+                    "SET notification_id = %s WHERE notification_id = %s",
+                    (uuid4(), notif_id),
+                )
+            # DELETE remains forbidden by table privilege
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(
+                    "DELETE FROM synergia.notification_occurrences "
+                    "WHERE notification_id = %s",
+                    (notif_id,),
+                )
+
         # 7. Candidate new migration by migrator + explicit grant-only update
         with psycopg.connect(migrator_url, autocommit=False) as conn:
             conn.execute(
