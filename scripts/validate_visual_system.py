@@ -107,6 +107,7 @@ def validate() -> None:
                 4.5,
             ),
             ("white/primary", "#ffffff", tokens["--syn-primary"], 4.5),
+            ("white/brand-surface", "#ffffff", tokens["--syn-brand-surface"], 4.5),
             (
                 "success/success-bg",
                 tokens["--syn-success"],

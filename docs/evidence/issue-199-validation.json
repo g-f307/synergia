@@ -1,7 +1,7 @@
 {
   "issue": 199,
   "title": "fix(a11y): corrigir contraste e foco no tema escuro com tokens compartilhados",
-  "validated_at": "2026-11-29T02:52:00-04:00",
+  "validated_at": "2026-11-29T03:00:30-04:00",
   "token_contrast_matrix": {
     "light": [
       {
@@ -54,6 +54,14 @@
       },
       {
         "pair": "white/primary",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#a50034",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/brand-surface",
         "foreground_hex": "#ffffff",
         "background_hex": "#a50034",
         "ratio": 7.93,
@@ -207,6 +215,14 @@
         "pass": true
       },
       {
+        "pair": "white/brand-surface",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#a50034",
+        "ratio": 7.93,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
         "pair": "success/success-bg",
         "foreground_hex": "#5eead4",
         "background_hex": "#052e16",
@@ -299,7 +315,7 @@
   "automated_checks": {
     "validate_visual_system": {
       "status": "passed",
-      "pairs_checked": 36
+      "pairs_checked": 38
     },
     "angular_karma_theme_and_shell": {
       "status": "passed",
