@@ -417,9 +417,18 @@ def test_missing_storage_volume_blocks_recovery_without_recreating_it(
 
 
 def test_postgres_port_change_is_blocked_before_build(recovery):
+    for name in ("backend", "config-check", "migrate", "email-worker"):
+        recovery.runner.config["services"][name]["environment"]["SYNERGIA_ENV"] = (
+            "development"
+        )
     recovery.apply(COMMIT)
     recovery.runner.config["services"]["postgres"]["ports"] = [
-        {"target": 5432, "published": "25432", "protocol": "tcp"}
+        {
+            "target": 5432,
+            "published": "25432",
+            "host_ip": "127.0.0.1",
+            "protocol": "tcp",
+        }
     ]
     count = len(recovery.runner.calls)
     with pytest.raises(DeploymentError, match="PostgreSQL published ports changed"):

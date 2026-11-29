@@ -45,10 +45,16 @@ class FlowRunner(FakeRunner):
         pg = self.config["services"]["postgres"]["environment"]
         pg.update({"POSTGRES_USER": "synergia", "POSTGRES_DB": "synergia"})
         for name in ("config-check", "migrate", "email-worker"):
+            env_copy = copy.deepcopy(self.config["services"]["backend"]["environment"])
+            if name == "migrate":
+                env_copy.update(
+                    {
+                        "PGUSER": "synergia_migrator",
+                        "PGPASSWORD": "synthetic-migrator-password",
+                    }
+                )
             self.config["services"][name] = {
-                "environment": copy.deepcopy(
-                    self.config["services"]["backend"]["environment"]
-                ),
+                "environment": env_copy,
                 "image": "synergia-backend:local",
             }
         for name in ("backend", "web"):
@@ -391,18 +397,22 @@ def test_frozen_config_preserves_dollars_in_secrets_without_public_exposure(
     flow_factory,
 ):
     flow = flow_factory()
-    password = "synthetic-$literal:${not_an_environment_variable}"
-    for name in ("backend", "migrate", "config-check"):
-        flow.runner.config["services"][name]["environment"]["PGPASSWORD"] = password
+    admin_pw = "synthetic-admin-$literal:${not_an_environment_variable}"
+    migrator_pw = "synthetic-migrator-$literal:${not_an_environment_variable}"
+    runtime_pw = "synthetic-runtime-$literal:${not_an_environment_variable}"
+    for name in ("backend", "config-check", "email-worker"):
+        flow.runner.config["services"][name]["environment"]["PGPASSWORD"] = runtime_pw
+    flow.runner.config["services"]["migrate"]["environment"]["PGPASSWORD"] = migrator_pw
     flow.runner.config["services"]["postgres"]["environment"]["POSTGRES_PASSWORD"] = (
-        password
+        admin_pw
     )
     manifest = flow.apply(COMMIT, initialize=True)
-    assert password not in json.dumps(manifest)
+    for secret in (admin_pw, migrator_pw, runtime_pw):
+        assert secret not in json.dumps(manifest)
     saved = private_json(flow.compose_file)
     assert saved["services"]["postgres"]["environment"][
         "POSTGRES_PASSWORD"
-    ] == password.replace("$", "$$")
+    ] == admin_pw.replace("$", "$$")
     assert compose_literals({"value": "$variable"}) == {"value": "$$variable"}
 
 
