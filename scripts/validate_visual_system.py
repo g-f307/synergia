@@ -108,6 +108,11 @@ def validate() -> None:
             ),
             ("white/primary", "#ffffff", tokens["--syn-primary"], 4.5),
             ("white/brand-surface", "#ffffff", tokens["--syn-brand-surface"], 4.5),
+            ("white/success-solid", "#ffffff", tokens["--syn-success-solid"], 4.5),
+            ("white/info-solid", "#ffffff", tokens["--syn-info-solid"], 4.5),
+            ("white/attention-solid", "#ffffff", tokens["--syn-attention-solid"], 4.5),
+            ("white/error-solid", "#ffffff", tokens["--syn-error-solid"], 4.5),
+            ("white/partial-solid", "#ffffff", tokens["--syn-partial-solid"], 4.5),
             (
                 "success/success-bg",
                 tokens["--syn-success"],

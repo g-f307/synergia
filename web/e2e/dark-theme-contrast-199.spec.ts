@@ -48,6 +48,7 @@ async function contracts(page: Page): Promise<void> {
           { key: 'business.read', organizations: [organization] },
           { key: 'pending.read', organizations: [organization] },
           { key: 'report.read', organizations: [organization] },
+          { key: 'notification.read', organizations: [organization] },
           { key: 'access.admin', organizations: null },
         ],
         version: 1,
@@ -291,7 +292,10 @@ for (const theme of ['light', 'dark'] as const) {
         await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
       }
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await page.waitForTimeout(150);
+      if (route.key === 'dashboard') {
+        await expect(page.locator('.notification-badge')).toBeVisible();
+      }
+      await page.evaluate(() => document.fonts.ready);
 
       // Verify computed CSS tokens meet WCAG thresholds
       const tokens = await page.evaluate(() => {
@@ -325,12 +329,49 @@ for (const width of [390, 768, 1440]) {
       await contracts(page);
       await page.setViewportSize({ width, height: 960 });
       await page.goto('/dashboard');
-      if (theme === 'dark') await page.locator('.theme-button').click();
+      const themeButton = page.locator('.theme-button');
+      await expect(themeButton).toBeVisible();
+      await expect(page.locator('.notification-badge')).toBeVisible();
+      await expect(page.locator('main')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+
+      if (theme === 'dark') await themeButton.click();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 
-      const themeButton = page.locator('.theme-button');
-      await themeButton.focus();
+      // Start from a neutral focus state and reach the shell control via keyboard Tab
+      await page.evaluate(() => {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body) active.blur();
+      });
+
+      let reachedThemeButton = false;
+      for (let step = 0; step < 30; step += 1) {
+        await page.keyboard.press('Tab');
+        const isThemeButton = await themeButton.evaluate(el => document.activeElement === el);
+        if (isThemeButton) {
+          reachedThemeButton = true;
+          break;
+        }
+      }
+      expect(reachedThemeButton).toBe(true);
       await expect(themeButton).toBeFocused();
+
+      const focusState = await themeButton.evaluate(el => {
+        const style = getComputedStyle(el);
+        const root = getComputedStyle(document.documentElement);
+        return {
+          focusVisible: el.matches(':focus-visible'),
+          outlineStyle: style.outlineStyle,
+          outlineWidth: parseFloat(style.outlineWidth),
+          outlineColor: style.outlineColor,
+          surfaceBg: root.getPropertyValue('--syn-bg').trim(),
+        };
+      });
+      expect(focusState.focusVisible).toBe(true);
+      expect(focusState.outlineStyle).not.toBe('none');
+      expect(focusState.outlineWidth).toBeGreaterThanOrEqual(2);
+      expect(await computeContrast(page, focusState.outlineColor, focusState.surfaceBg)).toBeGreaterThanOrEqual(3.0);
+
       await auditAndCapture(page, info, `focus-dashboard-${width}-${theme}`);
     });
   }
@@ -364,9 +405,12 @@ test('native zoom 250% preserves dark and light theme legibility without overflo
     await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(2.5);
     for (const theme of ['light', 'dark'] as const) {
       await page.goto(webOrigin + '/dashboard');
+      await expect(page.locator('.theme-button')).toBeVisible();
+      await expect(page.locator('.notification-badge')).toBeVisible();
       if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
         await page.locator('.theme-button').click();
       }
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await auditAndCapture(page, info, `dashboard-zoom250-${theme}`);
     }
   } finally {

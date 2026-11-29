@@ -1,7 +1,7 @@
 {
   "issue": 199,
   "title": "fix(a11y): corrigir contraste e foco no tema escuro com tokens compartilhados",
-  "validated_at": "2026-11-29T03:00:30-04:00",
+  "validated_at": "2026-11-29T03:11:45-04:00",
   "token_contrast_matrix": {
     "light": [
       {
@@ -65,6 +65,46 @@
         "foreground_hex": "#ffffff",
         "background_hex": "#a50034",
         "ratio": 7.93,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/success-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#087f62",
+        "ratio": 4.97,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/info-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#006d80",
+        "ratio": 6.0,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/attention-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#a64400",
+        "ratio": 6.09,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/error-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#b4232c",
+        "ratio": 6.53,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/partial-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#685a73",
+        "ratio": 6.37,
         "minimum_wcag_aa": 4.5,
         "pass": true
       },
@@ -223,6 +263,46 @@
         "pass": true
       },
       {
+        "pair": "white/success-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#087f62",
+        "ratio": 4.97,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/info-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#006d80",
+        "ratio": 6.0,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/attention-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#a64400",
+        "ratio": 6.09,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/error-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#b4232c",
+        "ratio": 6.53,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
+        "pair": "white/partial-solid",
+        "foreground_hex": "#ffffff",
+        "background_hex": "#685a73",
+        "ratio": 6.37,
+        "minimum_wcag_aa": 4.5,
+        "pass": true
+      },
+      {
         "pair": "success/success-bg",
         "foreground_hex": "#5eead4",
         "background_hex": "#052e16",
@@ -315,7 +395,7 @@
   "automated_checks": {
     "validate_visual_system": {
       "status": "passed",
-      "pairs_checked": 38
+      "pairs_checked": 48
     },
     "angular_karma_theme_and_shell": {
       "status": "passed",
@@ -352,7 +432,11 @@
         1440
       ],
       "native_zoom_percent": 250,
-      "axe_critical_or_serious_violations": 0
+      "axe_critical_or_serious_violations": 0,
+      "focus_repeat_check": {
+        "passed": 18,
+        "failed": 0
+      }
     }
   },
   "screenshots": [

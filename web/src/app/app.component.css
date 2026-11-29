@@ -5,7 +5,7 @@
 .shell.sidebar-collapsed{grid-template-columns:76px minmax(0,1fr)}.sidebar-collapse{background:var(--syn-bg-card);border:1px solid var(--syn-border);border-radius:50%;color:var(--syn-text-secondary);font-size:1.2rem;height:30px;min-height:30px;padding:0;position:absolute;right:-15px;top:31px;width:30px;z-index:3}.sidebar-collapse:hover{background:var(--syn-primary-light);color:var(--syn-link)}.sidebar-collapsed .brand{justify-content:center;padding-inline:10px}.sidebar-collapsed .brand-full{display:none}.sidebar-collapsed .brand img.brand-compact{display:block;height:42px;width:42px}.sidebar-collapsed .sidebar nav a{justify-content:center;padding-inline:10px}.sidebar-collapsed .sidebar nav a span,.sidebar-collapsed .account-copy,.sidebar-collapsed .account-chevron{display:none}.sidebar-collapsed .sidebar-account{justify-content:center;padding-inline:10px}
 .sidebar-collapse{right:10px}
 @media(max-width:1023px){.shell.sidebar-collapsed{display:block}.sidebar-collapse{display:none}}
-.notification-badge{align-items:center;background:var(--syn-error);border:2px solid var(--syn-bg-card);border-radius:999px;color:#fff;display:flex;font-size:10px;font-weight:800;height:20px;justify-content:center;min-width:20px;padding:0 4px;position:absolute;right:-3px;top:-3px}
+.notification-badge{align-items:center;background:var(--syn-error-solid);border:2px solid var(--syn-bg-card);border-radius:999px;color:#fff;display:flex;font-size:10px;font-weight:800;height:20px;justify-content:center;min-width:20px;padding:0 4px;position:absolute;right:-3px;top:-3px}
 .topbar>.account{margin-left:auto}
 
 :host{--workspace-gutter:clamp(18px,2vw,38px)}
