@@ -454,7 +454,9 @@ class PostgresUserRepository:
                         self._version_conflict()
                 if payload.emails is not None:
                     cursor.execute(
-                        "SELECT id, normalized_email, disabled_at "
+                        "SELECT id, normalized_email, disabled_at, "
+                        "verification_status, legacy_attested_at, "
+                        "verified_at, verification_provider "
                         "FROM synergia.user_emails WHERE user_id = %s FOR UPDATE",
                         (user_id,),
                     )
@@ -487,6 +489,14 @@ class PostgresUserRepository:
                                     (item.email, item.is_primary, prior["id"]),
                                 )
                             else:
+                                self._archive_email_verification(
+                                    cursor,
+                                    actor_id=actor_id,
+                                    subject_id=user_id,
+                                    prior=prior,
+                                    new_status="unverified",
+                                    transition="admin_reactivation",
+                                )
                                 cursor.execute(
                                     """
                                     UPDATE synergia.user_emails
@@ -540,6 +550,47 @@ class PostgresUserRepository:
         except errors.UniqueViolation as exc:
             self._raise_integrity_error(exc)
 
+    @classmethod
+    def _archive_email_verification(
+        cls,
+        cursor,
+        *,
+        actor_id: UUID,
+        subject_id: UUID,
+        prior: dict,
+        new_status: EmailVerificationStatus,
+        transition: Literal["admin_reactivation", "provider_verification"],
+    ) -> None:
+        if (
+            prior["verification_status"] == "unverified"
+            and prior["legacy_attested_at"] is None
+            and prior["verified_at"] is None
+        ):
+            return
+        cls._record_event(
+            cursor,
+            event_key="user.email_verification_archived",
+            actor_id=actor_id,
+            subject_id=subject_id,
+            payload={
+                "email_id": str(prior["id"]),
+                "previous_verification_status": prior["verification_status"],
+                "previous_legacy_attested_at": (
+                    prior["legacy_attested_at"].isoformat()
+                    if prior["legacy_attested_at"] is not None
+                    else None
+                ),
+                "previous_verified_at": (
+                    prior["verified_at"].isoformat()
+                    if prior["verified_at"] is not None
+                    else None
+                ),
+                "previous_verification_provider": prior["verification_provider"],
+                "new_verification_status": new_status,
+                "transition": transition,
+            },
+        )
+
     def record_provider_verification(
         self,
         *,
@@ -556,21 +607,39 @@ class PostgresUserRepository:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
+                SELECT id, verification_status, legacy_attested_at,
+                       verified_at, verification_provider
+                FROM synergia.user_emails
+                WHERE user_id = %s
+                  AND normalized_email = %s
+                  AND disabled_at IS NULL
+                FOR UPDATE
+                """,
+                (user_id, normalized_email),
+            )
+            prior = cursor.fetchone()
+            if prior is None:
+                self._not_found()
+            self._archive_email_verification(
+                cursor,
+                actor_id=user_id,
+                subject_id=user_id,
+                prior=prior,
+                new_status="verified_by_provider",
+                transition="provider_verification",
+            )
+            cursor.execute(
+                """
                 UPDATE synergia.user_emails
                 SET is_verified = true,
                     verified_at = COALESCE(%s, now()),
                     verification_status = 'verified_by_provider',
                     legacy_attested_at = NULL,
                     verification_provider = %s
-                WHERE user_id = %s
-                  AND normalized_email = %s
-                  AND disabled_at IS NULL
-                RETURNING id
+                WHERE id = %s
                 """,
-                (verified_at, normalized_provider, user_id, normalized_email),
+                (verified_at, normalized_provider, prior["id"]),
             )
-            if cursor.fetchone() is None:
-                self._not_found()
             self._record_event(
                 cursor,
                 event_key="user.email_verified_by_provider",

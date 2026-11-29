@@ -431,6 +431,31 @@ def test_email_verification_api_security_lifecycle_and_delivery(monkeypatch) -> 
             assert verified_user["emails"][0]["is_verified"] is True
             assert verified_user["emails"][0]["verified_at"] is not None
             assert verified_user["emails"][0]["legacy_attested_at"] is None
+            with psycopg.connect(url, row_factory=dict_row) as conn:
+                archived_upgrade = conn.execute(
+                    """SELECT payload FROM synergia.identity_access_events
+                    WHERE subject_user_id = %s
+                      AND event_key = 'user.email_verification_archived'
+                    ORDER BY id DESC LIMIT 1""",
+                    (subject_id,),
+                ).fetchone()
+            assert archived_upgrade is not None
+            assert archived_upgrade["payload"]["transition"] == "provider_verification"
+            assert (
+                archived_upgrade["payload"]["previous_verification_status"]
+                == "legacy_admin_attested"
+            )
+            assert (
+                datetime.fromisoformat(
+                    archived_upgrade["payload"]["previous_legacy_attested_at"]
+                )
+                == legacy_ts
+            )
+            assert (
+                archived_upgrade["payload"]["new_verification_status"]
+                == "verified_by_provider"
+            )
+            assert "subject198@example.invalid" not in str(archived_upgrade["payload"])
 
             # Delivery now accepts verified_by_provider
             with psycopg.connect(url) as conn:
@@ -487,5 +512,99 @@ def test_email_verification_api_security_lifecycle_and_delivery(monkeypatch) -> 
                     "legacy_attested_at": None,
                 }
             ]
+
+            # 9. Admin cycle: remove legacy email -> save -> re-add same email
+            # Current state becomes unverified, while prior attestation is archived
+            react_created = client.post(
+                "/admin/users",
+                headers=admin_headers,
+                json={
+                    "display_name": "Legacy Reactivate 198",
+                    "status": "active",
+                    "emails": [
+                        {
+                            "email": "reactivate198@example.invalid",
+                            "is_primary": True,
+                        }
+                    ],
+                    "reason": "setup reactivation test",
+                },
+            )
+            assert react_created.status_code == 201, react_created.text
+            react_user = react_created.json()
+            react_id = react_user["id"]
+            react_legacy_ts = datetime.now(UTC) + timedelta(seconds=2)
+            with psycopg.connect(url) as conn:
+                conn.execute(
+                    """UPDATE synergia.user_emails
+                    SET verification_status = 'legacy_admin_attested',
+                        legacy_attested_at = %s
+                    WHERE user_id = %s
+                      AND normalized_email = 'reactivate198@example.invalid'""",
+                    (react_legacy_ts, react_id),
+                )
+
+            removed_resp = client.patch(
+                f"/admin/users/{react_id}",
+                headers=admin_headers,
+                json={
+                    "version": react_user["version"],
+                    "emails": [
+                        {"email": "temp198@example.invalid", "is_primary": True}
+                    ],
+                    "reason": "temporarily remove legacy address",
+                },
+            )
+            assert removed_resp.status_code == 200, removed_resp.text
+            removed_user = removed_resp.json()
+
+            readded_resp = client.patch(
+                f"/admin/users/{react_id}",
+                headers=admin_headers,
+                json={
+                    "version": removed_user["version"],
+                    "emails": [
+                        {
+                            "email": "reactivate198@example.invalid",
+                            "is_primary": True,
+                        }
+                    ],
+                    "reason": "re-add previous address",
+                },
+            )
+            assert readded_resp.status_code == 200, readded_resp.text
+            readded_user = readded_resp.json()
+            assert readded_user["emails"] == [
+                {
+                    "email": "reactivate198@example.invalid",
+                    "is_primary": True,
+                    "is_verified": False,
+                    "verification_status": "unverified",
+                    "verified_at": None,
+                    "legacy_attested_at": None,
+                }
+            ]
+            with psycopg.connect(url, row_factory=dict_row) as conn:
+                archived_react = conn.execute(
+                    """SELECT payload FROM synergia.identity_access_events
+                    WHERE subject_user_id = %s
+                      AND event_key = 'user.email_verification_archived'
+                    ORDER BY id DESC LIMIT 1""",
+                    (react_id,),
+                ).fetchone()
+            assert archived_react is not None
+            assert archived_react["payload"]["transition"] == "admin_reactivation"
+            assert (
+                archived_react["payload"]["previous_verification_status"]
+                == "legacy_admin_attested"
+            )
+            assert (
+                datetime.fromisoformat(
+                    archived_react["payload"]["previous_legacy_attested_at"]
+                )
+                == react_legacy_ts
+            )
+            assert archived_react["payload"]["new_verification_status"] == "unverified"
+            assert "reactivate198@example.invalid" not in str(archived_react["payload"])
     finally:
         _drop_temp_db(base_url, db_name)
