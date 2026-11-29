@@ -124,9 +124,12 @@ docker compose up -d postgres
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev-py312.lock
+pip check
 uvicorn app.main:app --reload
 ```
+
+> Os arquivos `requirements*.txt` registram a intenção de dependências; em Linux/WSL Python 3.12 use `requirements-dev-py312.lock` com `--require-hashes` (detalhes por alvo e caminho Windows/PowerShell em [`docs/local-environment.md`](docs/local-environment.md) e [`docs/deployment/supply-chain-locking.md`](docs/deployment/supply-chain-locking.md)).
 
 A API ficará disponível em `http://localhost:8000`; as sondas são
 `GET /health/live`, `GET /health/ready` e `GET /health`. Uploads rastreáveis são feitos em `POST /imports` e consultados

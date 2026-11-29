@@ -77,12 +77,41 @@ def test_dockerfiles_and_ci_install_python_exclusively_with_require_hashes() -> 
         in ci_text
     )
     assert (
+        "pip-audit --no-deps --disable-pip -r backend/requirements-security-py312.lock"
+        in ci_text
+    )
+    assert "--output-name python-py312-security-dependency-report.json" in ci_text
+    assert (
         "python scripts/security_release.py sbom --backend-image synergia-backend:local"
         in ci_text
     )
     assert "npm audit --prefix web --omit=dev --json" in ci_text
     assert "npm audit --prefix web --json" in ci_text
     assert "--output-name node-dev-dependency-report.json" in ci_text
+
+
+def test_local_and_poc_docs_use_hashed_locks_and_preserve_windows_path() -> None:
+    for rel_path in (
+        "README.md",
+        "backend/README.md",
+        "docs/local-environment.md",
+        "docs/ai-poc-foundation.md",
+        "docs/ai-quality-explanation.md",
+    ):
+        text = (ROOT / rel_path).read_text(encoding="utf-8")
+        assert "--require-hashes" in text, f"{rel_path} must use --require-hashes"
+        assert "pip check" in text, f"{rel_path} must verify with pip check"
+        assert "pip install -r requirements-dev.txt" not in text
+        assert "pip install -r backend/requirements-dev.txt" not in text
+
+    local_env = (ROOT / "docs/local-environment.md").read_text(encoding="utf-8")
+    assert "requirements-dev-py312-win.lock" in local_env
+    assert "uvloop" in local_env
+    assert "pip-tools==7.7.0" in local_env
+
+    for poc_doc in ("docs/ai-poc-foundation.md", "docs/ai-quality-explanation.md"):
+        poc_text = (ROOT / poc_doc).read_text(encoding="utf-8")
+        assert "backend/requirements-ai-poc-py312.lock" in poc_text
 
 
 def test_lock_verifier_rejects_unpinned_missing_hash_and_warnings(
@@ -296,3 +325,40 @@ def test_sbom_image_inspection_rejects_divergent_packages(
     )
     with pytest.raises(ValueError, match="diverge from requirements-py314.lock"):
         security_release.inspect_backend_image_packages("synergia-backend:fake")
+
+
+def test_security_lock_audit_blocks_high_finding_without_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(security_release, "EVIDENCE", tmp_path)
+    raw_security_audit = tmp_path / "pip-audit-security.json"
+    raw_security_audit.write_text(
+        json.dumps(
+            {
+                "dependencies": [
+                    {
+                        "name": "cyclonedx-python-lib",
+                        "version": "11.13.0",
+                        "vulns": [{"id": "GHSA-SYNTHETIC-SEC-TOOL-202"}],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="GHSA-SYNTHETIC-SEC-TOOL-202"):
+        security_release.normalize_audit(
+            raw_security_audit,
+            "python",
+            scope="build",
+            target="py312-security",
+            output_name="python-py312-security-dependency-report.json",
+        )
+    published = json.loads(
+        (tmp_path / "python-py312-security-dependency-report.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert published["scope"] == "build"
+    assert published["target"] == "py312-security"
+    assert published["findings"][0]["component"] == "cyclonedx-python-lib"

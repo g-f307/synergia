@@ -99,33 +99,48 @@ docker compose exec -T postgres psql -U synergia -d synergia \
 
 ## 3. Backend
 
-PowerShell:
+Os arquivos `requirements.txt` e `requirements-dev.txt` mantêm apenas a intenção
+de dependências. A instalação reproduzível utiliza locks resolvidos com hashes
+(`--require-hashes`) e validação via `pip check`.
 
-```powershell
-Set-Location backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m ruff check .
-.\.venv\Scripts\python.exe -m pytest -q -m "not integration"
-.\.venv\Scripts\python.exe -m pytest -q -m "security and not integration"
-.\.venv\Scripts\python.exe -m pytest -q -m integration tests
-.\.venv\Scripts\python.exe -m compileall -q app
-Set-Location ..
-```
-
-Shell POSIX:
+Shell POSIX (Linux / WSL2 — Python 3.12):
 
 ```bash
 cd backend
 python -m venv .venv
 . .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev-py312.lock
+pip check
 ruff check .
 pytest -q -m "not integration"
 pytest -q -m "security and not integration"
 pytest -q -m integration tests
 python -m compileall -q app
 cd ..
+```
+
+PowerShell (Windows nativo):
+
+> `backend/requirements-dev-py312.lock` é compilado para Linux/WSL (inclui
+> `uvloop` sem marcador de plataforma) e não deve ser instalado diretamente no
+> Windows nativo. Para desenvolvimento reproduzível no Windows, prefira WSL2 ou
+> Docker (`requirements-py314.lock`). Se precisar executar nativamente em
+> PowerShell com Python 3.12, gere primeiro o lock local do alvo Windows com a
+> versão fixada de `pip-tools` (`7.7.0`) e instale com `--require-hashes`:
+
+```powershell
+Set-Location backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install pip-tools==7.7.0
+.\.venv\Scripts\pip-compile.exe --generate-hashes --no-emit-index-url --strip-extras -o requirements-dev-py312-win.lock requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev-py312-win.lock
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m pytest -q -m "not integration"
+.\.venv\Scripts\python.exe -m pytest -q -m "security and not integration"
+.\.venv\Scripts\python.exe -m pytest -q -m integration tests
+.\.venv\Scripts\python.exe -m compileall -q app
+Set-Location ..
 ```
 
 Os testes de integração usam `DATABASE_URL` e pressupõem migrations aplicadas.

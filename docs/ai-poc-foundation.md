@@ -7,7 +7,7 @@ valida a resposta contra JSON Schema 2020-12.
 
 ## Execução
 
-Instale as dependências do backend (`pip install -r backend/requirements-dev.txt`).
+Instale as dependências portáteis das PoCs com hashes verificados (`python -m pip install --require-hashes -r backend/requirements-ai-poc-py312.lock && python -m pip check`, compatível com Linux, macOS e Windows/PowerShell).
 O modelo não é baixado automaticamente. Para usar Ollama localmente, inicie-o
 manualmente e informe `SYNERGIA_POC_MODEL` (padrão: `qwen2.5:3b-instruct-q4_K_M`).
 `SYNERGIA_POC_MODEL_ENDPOINT` só aceita `localhost` ou `127.0.0.1`.

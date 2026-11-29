@@ -46,6 +46,7 @@ python scripts/compile_python_locks.py --verify
 4. Execute os scanners vigentes sobre os locks atualizados:
    - `pip-audit --no-deps --disable-pip -r backend/requirements-py314.lock --format=json`
    - `pip-audit --no-deps --disable-pip -r backend/requirements-dev-py312.lock --format=json`
+   - `pip-audit --no-deps --disable-pip -r backend/requirements-security-py312.lock --format=json`
    - `npm audit --prefix web --omit=dev --json` (runtime) e `npm audit --prefix web --json` (build/dev completo)
    - `trivy image --severity CRITICAL,HIGH --exit-code 1 synergia-backend:local`
    - `python scripts/security_release.py sbom --backend-image synergia-backend:local` (SBOM CycloneDX verificado diretamente contra os 31 pacotes da imagem final, separando ferramentas de dev/CI em `scope: optional`)
@@ -53,7 +54,7 @@ python scripts/compile_python_locks.py --verify
 
 ## Triagem de vulnerabilidades registrada (#202)
 
-- **Python (`requirements-py314.lock` runtime e `requirements-dev-py312.lock` dev)**: 0 vulnerabilidades conhecidas (`pip-audit`).
+- **Python (`requirements-py314.lock` runtime, `requirements-dev-py312.lock` dev e `requirements-security-py312.lock` ferramentas de segurança)**: 0 vulnerabilidades conhecidas (`pip-audit`).
 - **Imagem backend (`synergia-backend:local`, `python:3.14-alpine`)**: 0 achados `CRITICAL`/`HIGH` (`Trivy`).
 - **Node runtime (`npm audit --prefix web --omit=dev`)**: 0 vulnerabilidades após patch Angular `20.3.35`.
 - **Node build/dev (`npm audit --prefix web`)**: 0 achados `CRITICAL`/`HIGH`; 16 achados `moderate` exclusivamente em `devDependencies` sob `@angular/cli -> pacote -> cacache/npm-packlist -> glob/minimatch` (fora do bundle de produção; correção automática exigiria downgrade quebrado para `@angular/cli@17.3.17`, portanto registrados e acompanhados no relatório `node-dev-dependency-report.json` sem upgrade major forçado).
