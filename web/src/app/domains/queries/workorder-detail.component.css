@@ -11,9 +11,9 @@
 .status-summary>div{display:grid;gap:6px}
 .status-summary small,.metadata dt,.record-list small,.provenance time{color:var(--syn-text-secondary);font-size:.72rem}
 .status-pill,.coverage-pill,.record-state,.count{border:1px solid var(--line);border-radius:999px;font-size:.74rem;padding:5px 9px;width:max-content;max-width:100%}
-.status-pill[data-state=success],.coverage-pill[data-coverage=complete]{background:color-mix(in srgb,#39805f 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#39805f 30%,transparent);color:color-mix(in srgb,#39805f 76%,var(--syn-text))}
-.status-pill[data-state=error]{background:color-mix(in srgb,#b84242 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#b84242 28%,transparent);color:color-mix(in srgb,#b84242 76%,var(--syn-text))}
-.status-pill[data-state=pending],.coverage-pill[data-coverage=partial]{background:color-mix(in srgb,#b07828 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#b07828 28%,transparent);color:color-mix(in srgb,#b07828 78%,var(--syn-text))}
+.status-pill[data-state=success],.coverage-pill[data-coverage=complete]{background:var(--syn-success-bg);border-color:color-mix(in srgb,var(--syn-success) 35%,transparent);color:var(--syn-success)}
+.status-pill[data-state=error]{background:var(--syn-error-bg);border-color:color-mix(in srgb,var(--syn-error) 35%,transparent);color:var(--syn-error)}
+.status-pill[data-state=pending],.coverage-pill[data-coverage=partial]{background:var(--syn-attention-bg);border-color:color-mix(in srgb,var(--syn-attention) 35%,transparent);color:var(--syn-attention)}
 .coverage-pill[data-coverage=unknown]{background:var(--syn-bg);border-color:var(--line);color:var(--syn-text-secondary)}
 .metadata{display:grid;gap:22px;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
 .metadata div{display:grid;gap:5px;min-width:0}
@@ -46,7 +46,7 @@
 .related-columns>div{display:grid;gap:12px;min-width:0}
 .link-list{display:flex;flex-wrap:wrap;gap:8px}
 .entity-link{align-items:center;background:var(--syn-bg);border:1px solid var(--line);border-radius:999px;color:var(--syn-text);display:inline-flex;font-size:.76rem;gap:12px;padding:8px 11px;text-decoration:none}
-.entity-link:hover,.entity-link:focus-visible{border-color:var(--syn-primary);color:var(--syn-primary)}
+.entity-link:hover,.entity-link:focus-visible{border-color:var(--syn-primary);color: var(--syn-link)}
 .empty-copy{color:var(--syn-text-secondary);font-size:.8rem}
 .record-list{border:1px solid var(--line);border-radius:18px;display:grid}
 .record-list article{display:grid;gap:7px;padding:15px 18px}

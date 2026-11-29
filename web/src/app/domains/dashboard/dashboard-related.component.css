@@ -25,16 +25,16 @@
 .workorder-row:last-child{border-bottom:0;border-radius:0 0 17px 17px}
 .workorder-row:only-child{border-radius:17px}
 .workorder-row:hover{background:color-mix(in srgb,var(--syn-primary) 6%,var(--syn-bg-card));color:var(--syn-text)}
-.workorder-row:focus-visible{outline:3px solid color-mix(in srgb,var(--syn-primary) 34%,transparent);outline-offset:-3px}
+.workorder-row:focus-visible{outline: 3px solid var(--syn-focus);outline-offset:-3px}
 .workorder-identity{align-items:center;display:flex;gap:12px;min-width:0}
 .workorder-icon{border-radius:12px;flex:0 0 40px;height:40px}
 .workorder-identity>span:last-child,.status-column,.date-column{display:grid;gap:5px;min-width:0}
 .workorder-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workorder-row small,.workorder-row time{color:var(--syn-text-secondary);font-size:.74rem}
 .status-pill{border:1px solid var(--line);border-radius:999px;font-size:.75rem;padding:5px 9px;width:max-content}
-.status-pill[data-state=success]{background:color-mix(in srgb,#39805f 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#39805f 30%,transparent);color:color-mix(in srgb,#39805f 76%,var(--syn-text))}
-.status-pill[data-state=error]{background:color-mix(in srgb,#b84242 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#b84242 28%,transparent);color:color-mix(in srgb,#b84242 76%,var(--syn-text))}
-.status-pill[data-state=pending]{background:color-mix(in srgb,#b07828 13%,var(--syn-bg-card));border-color:color-mix(in srgb,#b07828 28%,transparent);color:color-mix(in srgb,#b07828 78%,var(--syn-text))}
+.status-pill[data-state=success]{background:var(--syn-success-bg);border-color:color-mix(in srgb,var(--syn-success) 35%,transparent);color:var(--syn-success)}
+.status-pill[data-state=error]{background:var(--syn-error-bg);border-color:color-mix(in srgb,var(--syn-error) 35%,transparent);color:var(--syn-error)}
+.status-pill[data-state=pending]{background:var(--syn-attention-bg);border-color:color-mix(in srgb,var(--syn-attention) 35%,transparent);color:var(--syn-attention)}
 .date-column strong{font-size:.75rem;font-weight:600}
 .row-chevron{color:var(--syn-text-secondary);font-size:1.5rem;text-align:right}
 syn-pagination{justify-self:end}

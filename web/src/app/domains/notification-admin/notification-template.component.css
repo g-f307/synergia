@@ -29,7 +29,7 @@
 .template-context h3 { font-size: .88rem; }
 .template-context-empty { margin-top: 1rem; font-size: .78rem; }
 .placeholder-list { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
-.placeholder-list code { display: inline-block; padding: .35rem .55rem; border: 1px solid var(--syn-border); border-radius: .5rem; color: var(--syn-primary); background: var(--syn-bg); font-size: .74rem; }
+.placeholder-list code { display: inline-block; padding: .35rem .55rem; border: 1px solid var(--syn-border); border-radius: .5rem; color: var(--syn-link); background: var(--syn-bg); font-size: .74rem; }
 .template-change-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.5rem; align-items: end; margin-top: 1.5rem; padding-top: 1.35rem; border-top: 1px solid var(--syn-border); }
 .template-reason { display: grid; grid-template-columns: minmax(12rem, .6fr) minmax(16rem, 1.4fr); gap: 1.25rem; align-items: start; min-width: 0; }
 .template-reason textarea { min-height: 4.75rem; }
