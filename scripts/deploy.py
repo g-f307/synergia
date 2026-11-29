@@ -29,12 +29,20 @@ from deploy_common import (  # noqa: E402
     parse_json,
 )
 
-from app.deployment_environment import validate_deployment_environment  # noqa: E402
+from app.deployment_environment import (  # noqa: E402
+    validate_database_role_separation,
+    validate_deployment_environment,
+)
 
 PROJECT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 SERVICES = (
-    "config-check", "postgres", "migrate", "backend", "email-worker",
-    "graylog-worker", "web",
+    "config-check",
+    "postgres",
+    "migrate",
+    "backend",
+    "email-worker",
+    "graylog-worker",
+    "web",
 )
 VOLUMES = ("synergia-postgres", "synergia-application-data")
 # Deliberately do not inherit COMPOSE_*, SYNERGIA_*, passwords or .env overrides.
@@ -184,19 +192,30 @@ class Deployment:
                 )
             environment = services["backend"]["environment"]
             selected = validate_deployment_environment(environment)
-            if not environment.get("PGPASSWORD", "").strip():
-                raise DeploymentError("POSTGRES_PASSWORD must be explicitly configured")
-            if (
-                services["postgres"]["environment"]["POSTGRES_PASSWORD"]
-                != environment["PGPASSWORD"]
-            ):
-                raise DeploymentError("PostgreSQL and backend passwords must agree")
+            runtime_envs = {
+                name: services[name].get("environment", {})
+                for name in ("backend", "email-worker", "graylog-worker")
+                if name in services
+            }
+            validate_database_role_separation(
+                selected=selected,
+                postgres_environment=services["postgres"].get("environment", {}),
+                migrate_environment=services["migrate"].get("environment", {}),
+                runtime_environments=runtime_envs,
+                postgres_ports=services["postgres"].get("ports"),
+            )
             volumes = {key: config["volumes"][key]["name"] for key in VOLUMES}
             if any(volumes[key] != f"{self.project}_{key}" for key in VOLUMES):
                 raise DeploymentError(
                     "unexpected volume identity; review project selection"
                 )
-            if environment.get("MIGRATION_BASELINE_THROUGH", "").strip():
+            if (
+                environment.get("MIGRATION_BASELINE_THROUGH", "").strip()
+                or services["migrate"]
+                .get("environment", {})
+                .get("MIGRATION_BASELINE_THROUGH", "")
+                .strip()
+            ):
                 raise DeploymentError(
                     "legacy migration adoption requires a separate controlled procedure"
                 )
@@ -209,7 +228,7 @@ class Deployment:
             # Only report a recognized field name, never the original exception.
             field = str(exc).partition(" ")[0]
             if not re.fullmatch(
-                r"(?:SYNERGIA_[A-Z_]+|AUTH_[A-Z_]+|PGPASSWORD|RATE_LIMIT_KEY_SECRET)",
+                r"(?:SYNERGIA_[A-Z_]+|AUTH_[A-Z_]+|PGPASSWORD|POSTGRES_[A-Z_]+|DB_[A-Z_]+|RATE_LIMIT_KEY_SECRET)",
                 field,
             ):
                 field = "environment profile"

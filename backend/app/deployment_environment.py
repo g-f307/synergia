@@ -225,3 +225,88 @@ def validate_deployment_environment(environment: Mapping[str, str]) -> str:
             raise ValueError("SYNERGIA_API_ORIGIN must use HTTPS in production")
 
     return selected
+
+
+FORBIDDEN_RUNTIME_DB_KEYS = frozenset(
+    {
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "DB_ADMIN_USER",
+        "DB_ADMIN_PASSWORD",
+        "DB_MIGRATOR_USER",
+        "DB_MIGRATOR_PASSWORD",
+    }
+)
+
+
+def validate_database_role_separation(
+    *,
+    selected: str,
+    postgres_environment: Mapping[str, str],
+    migrate_environment: Mapping[str, str],
+    runtime_environments: Mapping[str, Mapping[str, str]],
+    postgres_ports: object = None,
+) -> None:
+    """Enforce least-privilege DB credential separation and port isolation."""
+    for service_name, env in runtime_environments.items():
+        leaked = sorted(FORBIDDEN_RUNTIME_DB_KEYS & set(env))
+        if leaked:
+            raise ValueError(
+                f"{leaked[0]} must not be exposed to runtime service {service_name}"
+            )
+
+    admin_user = str(postgres_environment.get("POSTGRES_USER", "")).strip()
+    admin_password = str(postgres_environment.get("POSTGRES_PASSWORD", "")).strip()
+    if not admin_password:
+        raise ValueError("POSTGRES_PASSWORD must be explicitly configured")
+
+    if selected in {"development", "test"}:
+        return
+
+    if admin_password == LOCAL_DEFAULTS[
+        "PGPASSWORD"
+    ] or admin_password.upper().startswith("CHANGE_ME"):
+        raise ValueError("POSTGRES_PASSWORD must be configured outside development")
+
+    migrator_user = str(migrate_environment.get("PGUSER", "")).strip()
+    migrator_password = str(migrate_environment.get("PGPASSWORD", "")).strip()
+    if not migrator_user or migrator_user in {"postgres", admin_user}:
+        raise ValueError(
+            "DB_MIGRATOR_USER must be distinct from PostgreSQL admin user "
+            "outside development"
+        )
+    if (
+        not migrator_password
+        or migrator_password == LOCAL_DEFAULTS["PGPASSWORD"]
+        or migrator_password.upper().startswith("CHANGE_ME")
+        or migrator_password == admin_password
+    ):
+        raise ValueError(
+            "DB_MIGRATOR_PASSWORD must be distinct from POSTGRES_PASSWORD "
+            "outside development"
+        )
+
+    for service_name, env in runtime_environments.items():
+        runtime_user = str(env.get("PGUSER", "")).strip()
+        runtime_password = str(env.get("PGPASSWORD", "")).strip()
+        if not runtime_user or runtime_user in {"postgres", admin_user, migrator_user}:
+            raise ValueError(
+                f"DB_RUNTIME_USER for {service_name} must be distinct from "
+                "admin and migrator roles"
+            )
+        if (
+            not runtime_password
+            or runtime_password == LOCAL_DEFAULTS["PGPASSWORD"]
+            or runtime_password.upper().startswith("CHANGE_ME")
+            or runtime_password in {admin_password, migrator_password}
+        ):
+            raise ValueError(
+                f"DB_RUNTIME_PASSWORD for {service_name} must be distinct from "
+                "admin and migrator passwords"
+            )
+
+    if postgres_ports:
+        raise ValueError(
+            "POSTGRES_PORT must not be published on the host in "
+            "homologation or production"
+        )
