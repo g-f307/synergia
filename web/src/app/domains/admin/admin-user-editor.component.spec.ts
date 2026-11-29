@@ -107,6 +107,20 @@ describe('AdminUserEditorComponent', () => {
     expect(root.querySelector('.admin-email-attested-at')).toBeNull();
   });
 
+  it('never promotes legacy is_verified without verification_status to verified_by_provider', () => {
+    const { api, component, fixture } = setup(true);
+    const legacyWithoutOrigin: AdminUser = {
+      ...user(6),
+      emails: [{ email: 'legacy-fallback@example.invalid', is_primary: true, is_verified: true }]
+    };
+    api.user.and.returnValue(of(legacyWithoutOrigin));
+    component.reload();
+    fixture.detectChanges();
+    const badge = (fixture.nativeElement as HTMLElement).querySelector('.admin-email-verification');
+    expect(badge?.getAttribute('data-verification-status')).toBe('legacy_admin_attested');
+    expect(badge?.textContent?.trim()).toBe('Atestação administrativa legada');
+  });
+
   it('preserves current data after a 409 and reloads the server version', () => {
     const { api, component, fixture } = setup(true);
     api.updateUser.and.returnValue(throwError(() => conflict));

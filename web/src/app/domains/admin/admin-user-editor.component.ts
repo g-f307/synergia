@@ -130,7 +130,7 @@ export class AdminUserEditorComponent {
   verificationStatus(item: UserEmail): EmailVerificationStatus {
     const prior = this.originalEmails.get(item.email.trim().toLowerCase());
     if (!prior) return 'unverified';
-    return prior.verification_status ?? (prior.is_verified ? 'verified_by_provider' : 'unverified');
+    return prior.verification_status ?? (prior.is_verified ? 'legacy_admin_attested' : 'unverified');
   }
   legacyAttestedAt(item: UserEmail): string | null {
     const prior = this.originalEmails.get(item.email.trim().toLowerCase());

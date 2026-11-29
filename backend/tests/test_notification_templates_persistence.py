@@ -374,8 +374,12 @@ def test_rollback_preserves_new_templates_used_by_notification_and_delivery(
         )
         cursor.execute(
             """INSERT INTO synergia.user_emails (
-                   user_id, email, is_primary, is_verified, verified_at
-               ) VALUES (%s, %s, true, false, NULL)""",
+                   user_id, email, is_primary, is_verified, verified_at,
+                   verification_status, verification_provider
+               ) VALUES (
+                   %s, %s, true, true, now(),
+                   'verified_by_provider', 'corporate_idp'
+               )""",
             (actor_id, f"rollback-{suffix}@example.test"),
         )
         cursor.execute(

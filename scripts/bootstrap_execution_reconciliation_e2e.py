@@ -40,7 +40,7 @@ def bootstrap() -> None:
         connection.execute(
             "INSERT INTO synergia.user_emails "
             "(user_id,email,is_primary,is_verified,verified_at) "
-            "VALUES (%s,'reconciliation.e2e@example.invalid',true,true,now()) "
+            "VALUES (%s,'reconciliation.e2e@example.invalid',true,false,NULL) "
             "ON CONFLICT (normalized_email) DO NOTHING",
             (USER,),
         )
