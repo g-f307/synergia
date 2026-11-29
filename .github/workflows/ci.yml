@@ -86,8 +86,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+          cache-dependency-path: backend/requirements-dev-py312.lock
+      - run: |
+          pip install --require-hashes -r requirements-dev-py312.lock
+          pip check
+      - name: Validar integridade dos locks Python
+        run: python ../scripts/compile_python_locks.py --verify
       - name: Executar lint
         run: ruff check . ../scripts
       - name: Executar testes
@@ -151,8 +155,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements-dev.txt
-      - run: pip install "jsonschema>=4.25,<5" "openpyxl>=3.1,<4"
+          cache-dependency-path: backend/requirements-ai-poc-py312.lock
+      - run: |
+          pip install --require-hashes -r backend/requirements-ai-poc-py312.lock
+          pip check
       - name: Verificar hashes dos fixtures congelados
         run: >-
           python -c "from pathlib import Path;
@@ -191,14 +197,16 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements-dev.txt
+          cache-dependency-path: backend/requirements-dev-py312.lock
       - uses: actions/setup-node@v4
         with:
           node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Instalar dependências de persistência
-        run: pip install -r backend/requirements-dev.txt
+        run: |
+          pip install --require-hashes -r backend/requirements-dev-py312.lock
+          pip check
       - name: Usar ferramentas do serviço PostgreSQL 16
         env:
           POSTGRES_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
@@ -426,7 +434,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements-dev.txt
+          cache-dependency-path: backend/requirements-security-py312.lock
       - uses: actions/setup-node@v4
         with:
           node-version-file: web/.nvmrc
@@ -434,7 +442,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Instalar ferramentas com versões registradas
         run: |
-          pip install -r backend/requirements-dev.txt pip-audit==2.10.0
+          pip install --require-hashes -r backend/requirements-security-py312.lock
+          pip check
           npm ci --prefix web
           python --version
           pip-audit --version
@@ -464,11 +473,18 @@ jobs:
         shell: bash
         run: |
           set +e
-          pip-audit -r backend/requirements-dev.txt --format=json \
-            --output=reports/private/python-audit-raw.json
+          pip-audit --no-deps --disable-pip -r backend/requirements-py314.lock \
+            --format=json --output=reports/private/python-audit-py314-raw.json
+          pip-audit --no-deps --disable-pip -r backend/requirements-dev-py312.lock \
+            --format=json --output=reports/private/python-audit-py312-raw.json
           set -e
           python scripts/security_release.py audit --ecosystem python \
-            --input reports/private/python-audit-raw.json
+            --scope runtime --target py314-alpine \
+            --output-name python-py314-runtime-dependency-report.json \
+            --input reports/private/python-audit-py314-raw.json
+          python scripts/security_release.py audit --ecosystem python \
+            --scope dev --target py312 \
+            --input reports/private/python-audit-py312-raw.json
       - name: Auditar dependências Node
         id: node_audit
         continue-on-error: true

@@ -47,6 +47,7 @@ SOURCE_FILES = (
     "docker-compose.yml",
     "docker-compose.delivery.yml",
     "backend/Dockerfile",
+    "backend/requirements-py314.lock",
     "web/Dockerfile",
     "backend/app/db_roles.py",
     "backend/app/deployment_environment.py",

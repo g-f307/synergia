@@ -5,8 +5,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/opt/synergia/backend
 
 WORKDIR /opt/synergia/backend
-COPY requirements.txt requirements.txt
-RUN python -m pip install --no-cache-dir -r requirements.txt
+COPY requirements-py314.lock requirements-py314.lock
+RUN python -m pip install --no-cache-dir --require-hashes -r requirements-py314.lock \
+    && python -m pip check
 RUN groupadd --gid 10001 synergia \
     && useradd --uid 10001 --gid synergia --no-log-init \
         --home-dir /opt/synergia --no-create-home synergia
