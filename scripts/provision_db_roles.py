@@ -37,7 +37,8 @@ def _admin_conninfo(env: dict[str, str]) -> tuple[str, str, str]:
     )
     if not admin_password:
         raise ValueError(
-            "Admin PostgreSQL password is required via DB_ADMIN_PASSWORD, PGPASSWORD, or POSTGRES_PASSWORD"
+            "Admin PostgreSQL password is required via "
+            "DB_ADMIN_PASSWORD, PGPASSWORD, or POSTGRES_PASSWORD"
         )
     conninfo = make_conninfo(
         host=env.get("PGHOST", "127.0.0.1"),
@@ -60,7 +61,10 @@ def main() -> None:
     parser.add_argument(
         "--grant-only",
         action="store_true",
-        help="Reapply ownership and least-privilege grants without altering role passwords.",
+        help=(
+            "Reapply ownership and least-privilege grants without altering "
+            "role passwords."
+        ),
     )
     args = parser.parse_args()
 

@@ -160,3 +160,38 @@ def test_runtime_table_privilege_classification_forbids_truncate_and_audit() -> 
         assert privs == ("SELECT", "INSERT", "UPDATE", "DELETE")
         assert "TRUNCATE" not in privs
     assert table_privileges_for_runtime("executions") == ("SELECT", "INSERT", "UPDATE")
+
+
+def test_deploy_runner_includes_delivery_overlay_for_homologation_and_production(
+    tmp_path: Path,
+) -> None:
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import deploy
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (root / "docker-compose.delivery.yml").write_text(
+        "services:\n  postgres:\n    ports: !reset []\n", encoding="utf-8"
+    )
+    runner = deploy.CommandRunner(root=root)
+
+    for env_name, expect_delivery in (
+        ("homologation", True),
+        ("production", True),
+        ("development", False),
+        ("test", False),
+    ):
+        env_file = tmp_path / f"{env_name}.env"
+        env_file.write_text(f"SYNERGIA_ENV={env_name}\n", encoding="utf-8")
+        env_file.chmod(0o600)
+        deployment = deploy.Deployment(
+            project="synergia-test",
+            env_file=env_file,
+            state_dir=tmp_path / f"state-{env_name}",
+            runner=runner,
+        )
+        delivery_path = str(root / "docker-compose.delivery.yml")
+        assert (delivery_path in deployment.compose) is expect_delivery

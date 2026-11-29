@@ -216,6 +216,125 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
             )
             conn.commit()
 
+        # 6b. Indirect role inheritance regression: runtime -> group -> migrator
+        group_role = f"syn_grp_{suffix}"
+        with psycopg.connect(db_admin_url, autocommit=False) as conn:
+            conn.execute(
+                sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(group_role))
+            )
+            conn.execute(
+                sql.SQL("GRANT {} TO {}").format(
+                    sql.Identifier(migrator), sql.Identifier(group_role)
+                )
+            )
+            conn.execute(
+                sql.SQL("GRANT {} TO {}").format(
+                    sql.Identifier(group_role), sql.Identifier(runtime)
+                )
+            )
+            # Re-running provisioner must revoke the indirect inheritance chain
+            provision_database_roles(
+                conn,
+                dbname=dbname,
+                migrator_role=migrator,
+                migrator_password=None,
+                runtime_role=runtime,
+                runtime_password=None,
+                admin_role=admin_user,
+                grant_only=True,
+            )
+            conn.commit()
+            assert (
+                conn.execute(
+                    "SELECT pg_has_role(%s, %s, 'MEMBER')", (runtime, migrator)
+                ).fetchone()[0]
+                is False
+            )
+            assert (
+                conn.execute(
+                    "SELECT pg_has_role(%s, %s, 'MEMBER')", (runtime, group_role)
+                ).fetchone()[0]
+                is False
+            )
+            conn.execute(
+                sql.SQL("DROP ROLE {}").format(sql.Identifier(group_role))
+            )
+            conn.commit()
+
+        with psycopg.connect(runtime_url, autocommit=True) as conn:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute("CREATE TABLE synergia.indirect_ddl (id int)")
+
+        # 6c. Report v1 -> v2 generation under restricted runtime (no UPDATE on reports)
+        from datetime import UTC, datetime
+        from uuid import UUID
+
+        from app.authorization import ActorContext
+        from app.reports import CreateReportRequest, PostgresReportRepository
+
+        session_id = uuid4()
+        org_uuid = UUID(org_id)
+        user_uuid = UUID(user_id)
+        # Create active session and mark execution completed so report generation runs
+        completed_exec_id = f"exec-201-done-{suffix}"
+        with psycopg.connect(runtime_url, autocommit=False) as conn:
+            conn.execute(
+                "INSERT INTO synergia.identity_sessions "
+                "(id, user_id, authentication_method, idle_expires_at, "
+                "absolute_expires_at) "
+                "VALUES (%s, %s, 'local_password', "
+                "now() + interval '1 hour', now() + interval '4 hours')",
+                (session_id, user_uuid),
+            )
+            conn.execute(
+                "INSERT INTO synergia.executions "
+                "(id, organization_id, status, source, finished_at) "
+                "VALUES (%s, %s, 'completed', 'N-FP', now())",
+                (completed_exec_id, org_id),
+            )
+            conn.commit()
+
+        actor = ActorContext(
+            user_id=user_uuid,
+            session_id=session_id,
+            token_id=uuid4(),
+            permissions={
+                "report.generate": frozenset({org_uuid}),
+                "report.read": frozenset({org_uuid}),
+            },
+            correlation_id=uuid4(),
+        )
+        report_repo = PostgresReportRepository(runtime_url)
+        ref_time = datetime.now(UTC)
+        v1 = report_repo.generate(
+            CreateReportRequest(
+                report_type="workorder_consolidated",
+                organization_id=org_uuid,
+                execution_id=completed_exec_id,
+                reference_at=ref_time,
+            ),
+            actor,
+        )
+        assert v1["version"] == 1
+        v2 = report_repo.generate(
+            CreateReportRequest(
+                report_type="workorder_consolidated",
+                organization_id=org_uuid,
+                execution_id=completed_exec_id,
+                reference_at=ref_time,
+            ),
+            actor,
+            report_id=UUID(str(v1["report_id"])),
+        )
+        assert v2["version"] == 2
+        with psycopg.connect(runtime_url, autocommit=True) as conn:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(
+                    "UPDATE synergia.reports SET report_type = 'tampered' "
+                    "WHERE id = %s",
+                    (v1["report_id"],),
+                )
+
         # 7. Candidate new migration by migrator + explicit grant-only update
         with psycopg.connect(migrator_url, autocommit=False) as conn:
             conn.execute(

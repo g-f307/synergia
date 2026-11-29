@@ -311,9 +311,13 @@ class PostgresReportRepository:
                 version = 1
             else:
                 cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('synergia.reports'), hashtext(%s))",
+                    (str(report_id),),
+                )
+                cursor.execute(
                     """
                     SELECT report_type, organization_id FROM synergia.reports
-                    WHERE id = %s FOR UPDATE
+                    WHERE id = %s
                     """,
                     (report_id,),
                 )
@@ -703,7 +707,7 @@ class PostgresReportRepository:
                 FROM synergia.report_versions rv
                 JOIN synergia.reports r ON r.id = rv.report_id
                 WHERE rv.report_id = %s AND rv.version = %s{scope}
-                FOR UPDATE""",
+                FOR UPDATE OF rv""",
                 [report_id, version, *params],
             )
             row = cursor.fetchone()

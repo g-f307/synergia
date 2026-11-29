@@ -124,6 +124,21 @@ def external_path(path: Path, root: Path, *, configuration: bool = False) -> Pat
     return resolved
 
 
+def _configured_environment_name(env_file: Path) -> str:
+    try:
+        content = env_file.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        if key.strip() == "SYNERGIA_ENV":
+            return value.strip().strip("\"'").lower()
+    return ""
+
+
 class Deployment:
     def __init__(
         self,
@@ -149,6 +164,10 @@ class Deployment:
             "--file",
             str(self.runner.root / "docker-compose.yml"),
         ]
+        delivery_overlay = self.runner.root / "docker-compose.delivery.yml"
+        selected_env = _configured_environment_name(self.env_file)
+        if delivery_overlay.is_file() and selected_env not in {"development", "test"}:
+            self.compose.extend(["--file", str(delivery_overlay)])
 
     def command(self, *args: str, step: str) -> str:
         return self.runner.run([*self.compose, *args], step=step)

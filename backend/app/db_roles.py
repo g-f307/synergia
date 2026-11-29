@@ -81,28 +81,83 @@ def _ensure_role(connection: psycopg.Connection, role: str, password: str) -> No
         )
 
 
-def _revoke_role_memberships(
-    connection: psycopg.Connection, member: str, parents: Iterable[str]
-) -> None:
-    for parent in parents:
-        if not parent or parent == member or not _role_exists(connection, parent):
-            continue
-        is_member = connection.execute(
+def _revoke_all_role_memberships(connection: psycopg.Connection, member: str) -> None:
+    """Revoke every direct role membership held by member."""
+    parents = [
+        row[0]
+        for row in connection.execute(
             """
-            SELECT 1
+            SELECT r.rolname
             FROM pg_auth_members m
             JOIN pg_roles r ON r.oid = m.roleid
             JOIN pg_roles u ON u.oid = m.member
-            WHERE r.rolname = %s AND u.rolname = %s
+            WHERE u.rolname = %s
+            ORDER BY r.rolname
             """,
-            (parent, member),
-        ).fetchone()
-        if is_member is not None:
-            connection.execute(
-                sql.SQL("REVOKE {} FROM {}").format(
-                    sql.Identifier(parent), sql.Identifier(member)
-                )
+            (member,),
+        ).fetchall()
+    ]
+    for parent in parents:
+        connection.execute(
+            sql.SQL("REVOKE {} FROM {}").format(
+                sql.Identifier(parent), sql.Identifier(member)
             )
+        )
+
+
+def _assert_no_inherited_memberships(
+    connection: psycopg.Connection,
+    *,
+    runtime: str,
+    migrator: str,
+    reserved: Iterable[str],
+) -> None:
+    """Fail closed if any direct or indirect role inheritance path remains."""
+    runtime_inherited = [
+        row[0]
+        for row in connection.execute(
+            """
+            SELECT r.rolname
+            FROM pg_roles r
+            WHERE r.rolname <> %s
+              AND pg_has_role(%s, r.oid, 'MEMBER')
+            ORDER BY r.rolname
+            """,
+            (runtime, runtime),
+        ).fetchall()
+    ]
+    if runtime_inherited:
+        raise ValueError(
+            f"DB_RUNTIME_USER still inherits role memberships: {runtime_inherited}"
+        )
+
+    reserved_list = sorted(set(reserved))
+    migrator_privileged = [
+        row[0]
+        for row in connection.execute(
+            """
+            SELECT r.rolname
+            FROM pg_roles r
+            WHERE r.rolname <> %s
+              AND (
+                  r.rolsuper
+                  OR r.rolcreatedb
+                  OR r.rolcreaterole
+                  OR r.rolreplication
+                  OR r.rolbypassrls
+                  OR r.rolname = ANY(%s)
+              )
+              AND pg_has_role(%s, r.oid, 'MEMBER')
+            ORDER BY r.rolname
+            """,
+            (migrator, reserved_list, migrator),
+        ).fetchall()
+    ]
+    if migrator_privileged:
+        raise ValueError(
+            "DB_MIGRATOR_USER still inherits privileged role memberships: "
+            f"{migrator_privileged}"
+        )
 
 
 def table_privileges_for_runtime(table_name: str) -> tuple[str, ...]:
@@ -367,9 +422,16 @@ def provision_database_roles(
         _ensure_role(connection, migrator, migrator_password)
         _ensure_role(connection, runtime, runtime_password)
 
-    # Ensure neither role inherits superuser/admin/migrator privileges via membership.
-    _revoke_role_memberships(connection, runtime, [migrator, *reserved])
-    _revoke_role_memberships(connection, migrator, [*reserved])
+    # Ensure neither role inherits superuser/admin/migrator privileges directly
+    # or indirectly through any intermediate group role.
+    _revoke_all_role_memberships(connection, runtime)
+    _revoke_all_role_memberships(connection, migrator)
+    _assert_no_inherited_memberships(
+        connection,
+        runtime=runtime,
+        migrator=migrator,
+        reserved=reserved,
+    )
 
     counts = apply_runtime_grants(
         connection,
