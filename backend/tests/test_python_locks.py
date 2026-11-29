@@ -42,8 +42,20 @@ def test_all_target_python_lockfiles_are_valid_pinned_and_hashed() -> None:
     assert summary["requirements-py314.lock"] >= 25
     assert summary["requirements-py312.lock"] >= 25
     assert summary["requirements-dev-py312.lock"] >= 40
-    assert summary["requirements-ai-poc-py312.lock"] >= 6
+    assert summary["requirements-dev-py312-win.lock"] >= 40
+    assert summary["requirements-ai-poc-py312.lock"] >= 10
     assert summary["requirements-security-py312.lock"] >= 60
+
+    win_locked = compile_python_locks.parse_hashed_lockfile(
+        ROOT / "backend/requirements-dev-py312-win.lock"
+    )
+    assert "uvloop" not in win_locked
+    assert {"colorama", "tzdata", "fastapi", "pytest", "ruff"} <= set(win_locked)
+
+    poc_locked = compile_python_locks.parse_hashed_lockfile(
+        ROOT / "backend/requirements-ai-poc-py312.lock"
+    )
+    assert {"jsonschema", "openpyxl", "pydantic", "pydantic-core"} <= set(poc_locked)
 
 
 def test_dockerfiles_and_ci_install_python_exclusively_with_require_hashes() -> None:
@@ -77,10 +89,17 @@ def test_dockerfiles_and_ci_install_python_exclusively_with_require_hashes() -> 
         in ci_text
     )
     assert (
+        "pip-audit --no-deps --disable-pip -r backend/requirements-dev-py312-win.lock"
+        in ci_text
+    )
+    assert (
         "pip-audit --no-deps --disable-pip -r backend/requirements-security-py312.lock"
         in ci_text
     )
+    assert "--output-name python-py312-win-dependency-report.json" in ci_text
     assert "--output-name python-py312-security-dependency-report.json" in ci_text
+    assert "run_ai_quality_explanation.py --freeze" in ci_text
+    assert "requirements-dev-py312-win.lock" in ci_text
     assert (
         "python scripts/security_release.py sbom --backend-image synergia-backend:local"
         in ci_text
@@ -107,11 +126,51 @@ def test_local_and_poc_docs_use_hashed_locks_and_preserve_windows_path() -> None
     local_env = (ROOT / "docs/local-environment.md").read_text(encoding="utf-8")
     assert "requirements-dev-py312-win.lock" in local_env
     assert "uvloop" in local_env
-    assert "pip-tools==7.7.0" in local_env
+    assert "pip-compile" not in local_env
 
     for poc_doc in ("docs/ai-poc-foundation.md", "docs/ai-quality-explanation.md"):
         poc_text = (ROOT / poc_doc).read_text(encoding="utf-8")
         assert "backend/requirements-ai-poc-py312.lock" in poc_text
+
+
+def test_ai_poc_lock_covers_every_third_party_import_in_poc_scripts() -> None:
+    import ast
+
+    poc_locked = set(
+        compile_python_locks.parse_hashed_lockfile(
+            ROOT / "backend/requirements-ai-poc-py312.lock"
+        )
+    )
+    stdlib = set(sys.stdlib_module_names)
+    local_modules = {p.stem for p in (ROOT / "scripts").glob("*.py")} | {
+        "app",
+        "scripts",
+    }
+    scripts_to_check = (
+        "scripts/run_ai_poc.py",
+        "scripts/ai_poc_foundation.py",
+        "scripts/run_ai_quality_explanation.py",
+        "scripts/ai_quality_explanation.py",
+        "scripts/ai_quality_core.py",
+        "scripts/ai_quality_diagnosis.py",
+        "scripts/render_ai_quality_explanation.py",
+    )
+    missing: set[str] = set()
+    for rel_path in scripts_to_check:
+        tree = ast.parse((ROOT / rel_path).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name.split(".")[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                names = [node.module.split(".")[0]]
+            else:
+                continue
+            for mod in names:
+                if mod in stdlib or mod in local_modules:
+                    continue
+                if compile_python_locks.normalize_package_name(mod) not in poc_locked:
+                    missing.add(f"{rel_path}:{mod}")
+    assert not missing, f"AI PoC lock missing imported third-party modules: {missing}"
 
 
 def test_lock_verifier_rejects_unpinned_missing_hash_and_warnings(

@@ -119,20 +119,19 @@ python -m compileall -q app
 cd ..
 ```
 
-PowerShell (Windows nativo):
+PowerShell (Windows nativo — Python 3.12):
 
-> `backend/requirements-dev-py312.lock` é compilado para Linux/WSL (inclui
-> `uvloop` sem marcador de plataforma) e não deve ser instalado diretamente no
-> Windows nativo. Para desenvolvimento reproduzível no Windows, prefira WSL2 ou
-> Docker (`requirements-py314.lock`). Se precisar executar nativamente em
-> PowerShell com Python 3.12, gere primeiro o lock local do alvo Windows com a
-> versão fixada de `pip-tools` (`7.7.0`) e instale com `--require-hashes`:
+> `backend/requirements-dev-py312.lock` é resolvido para Linux/WSL (inclui
+> `uvloop` sem marcador de plataforma). No Windows nativo, consuma o lock
+> versionado dedicado `backend/requirements-dev-py312-win.lock` (que substitui
+> `uvloop` pelas dependências de plataforma Windows `colorama` e `tzdata`),
+> sempre com `--require-hashes` e `pip check`. A regeneração de locks é
+> procedimento separado de manutenção documentado em
+> [`docs/deployment/supply-chain-locking.md`](deployment/supply-chain-locking.md).
 
 ```powershell
 Set-Location backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install pip-tools==7.7.0
-.\.venv\Scripts\pip-compile.exe --generate-hashes --no-emit-index-url --strip-extras -o requirements-dev-py312-win.lock requirements-dev.txt
 .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev-py312-win.lock
 .\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -m ruff check .

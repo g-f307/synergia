@@ -167,6 +167,17 @@ jobs:
           assert not failures, failures"
       - name: Verificar dataset de diagnóstico v2
         run: python scripts/build_ai_quality_dataset.py --verify
+      - name: Validar jornada limpa dos scripts das PoCs (incluindo explicação)
+        run: |
+          python scripts/run_ai_quality_explanation.py --freeze "${{ runner.temp }}/ai-quality-freeze.json"
+          python -c "import sys; sys.path.insert(0, 'scripts'); import run_ai_poc, run_ai_quality_explanation, render_ai_quality_explanation"
+      - name: Validar instalação limpa do lock Windows (PowerShell)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\win-dev-venv"
+          & "$env:RUNNER_TEMP\win-dev-venv\Scripts\python.exe" -m pip install --no-cache-dir --require-hashes -r backend/requirements-dev-py312-win.lock
+          & "$env:RUNNER_TEMP\win-dev-venv\Scripts\python.exe" -m pip check
 
   project-data:
     name: Banco e dados sintéticos
@@ -479,6 +490,8 @@ jobs:
             --format=json --output=reports/private/python-audit-py314-raw.json
           pip-audit --no-deps --disable-pip -r backend/requirements-dev-py312.lock \
             --format=json --output=reports/private/python-audit-py312-raw.json
+          pip-audit --no-deps --disable-pip -r backend/requirements-dev-py312-win.lock \
+            --format=json --output=reports/private/python-audit-py312-win-raw.json
           pip-audit --no-deps --disable-pip -r backend/requirements-security-py312.lock \
             --format=json --output=reports/private/python-audit-security-py312-raw.json
           set -e
@@ -489,6 +502,10 @@ jobs:
           python scripts/security_release.py audit --ecosystem python \
             --scope dev --target py312 \
             --input reports/private/python-audit-py312-raw.json
+          python scripts/security_release.py audit --ecosystem python \
+            --scope dev --target py312-win \
+            --output-name python-py312-win-dependency-report.json \
+            --input reports/private/python-audit-py312-win-raw.json
           python scripts/security_release.py audit --ecosystem python \
             --scope build --target py312-security \
             --output-name python-py312-security-dependency-report.json \

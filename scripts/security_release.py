@@ -188,6 +188,7 @@ LOCK_PIN_RE = re.compile(
 BACKEND_RUNTIME_LOCK = ROOT / "backend/requirements-py314.lock"
 BACKEND_DEV_LOCKS = (
     ROOT / "backend/requirements-dev-py312.lock",
+    ROOT / "backend/requirements-dev-py312-win.lock",
     ROOT / "backend/requirements-security-py312.lock",
 )
 

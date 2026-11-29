@@ -61,6 +61,14 @@ LOCK_TARGETS: tuple[LockTarget, ...] = (
         scope="dev",
     ),
     LockTarget(
+        name="py312-dev-win",
+        image="docker.io/library/python:3.12-slim",
+        source="requirements-dev-win.txt",
+        lockfile="requirements-dev-py312-win.lock",
+        scope="dev",
+        cross_platform=True,
+    ),
+    LockTarget(
         name="py312-ai-poc",
         image="docker.io/library/python:3.12-slim",
         source="requirements-ai-poc.txt",

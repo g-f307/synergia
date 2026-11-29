@@ -10,8 +10,9 @@ Os arquivos `.txt` mantêm a **intenção de dependências** (faixas compatívei
 | --- | --- | --- | --- | --- |
 | `py314-alpine` | `backend/requirements.txt` | `backend/requirements-py314.lock` | `docker.io/library/python:3.14-alpine` | Runtime (containers `backend`, `migrate`, workers, performance) |
 | `py312-runtime` | `backend/requirements.txt` | `backend/requirements-py312.lock` | `docker.io/library/python:3.12-slim` | Runtime local Python 3.12 |
-| `py312-dev` | `backend/requirements-dev.txt` | `backend/requirements-dev-py312.lock` | `docker.io/library/python:3.12-slim` | CI (`backend`, `project-data`) e desenvolvimento |
-| `py312-ai-poc` | `backend/requirements-ai-poc.txt` | `backend/requirements-ai-poc-py312.lock` | Python 3.12 (Ubuntu e Windows) | CI portátil (`ai-poc-portability`, sem dependências Linux-only) |
+| `py312-dev` | `backend/requirements-dev.txt` | `backend/requirements-dev-py312.lock` | `docker.io/library/python:3.12-slim` | CI (`backend`, `project-data`) e desenvolvimento Linux/WSL |
+| `py312-dev-win` | `backend/requirements-dev-win.txt` | `backend/requirements-dev-py312-win.lock` | Windows nativo Python 3.12 | Desenvolvimento local PowerShell (sem `uvloop`; inclui `colorama` e `tzdata`) |
+| `py312-ai-poc` | `backend/requirements-ai-poc.txt` | `backend/requirements-ai-poc-py312.lock` | Python 3.12 (Ubuntu e Windows) | CI portátil e roteiros das PoCs (`jsonschema`, `openpyxl`, `pydantic`) |
 | `py312-security` | `backend/requirements-security.txt` | `backend/requirements-security-py312.lock` | `docker.io/library/python:3.12-slim` | CI (`security-release`, inclui `pip-audit==2.10.0` e `pip` com hashes) |
 
 ## Instalação reprodutível e verificação
