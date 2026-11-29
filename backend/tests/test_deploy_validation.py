@@ -110,7 +110,7 @@ def test_validation_cli_uses_only_the_python_standard_library():
     assert "--previous-revision" in result.stdout
 
 
-def test_initial_readiness_fault_executes_real_up_with_short_deadline(
+def test_initial_readiness_fault_waits_long_enough_to_observe_unhealthy_probe(
     tmp_path, monkeypatch
 ):
     calls = []
@@ -137,7 +137,7 @@ def test_initial_readiness_fault_executes_real_up_with_short_deadline(
             ],
             step="PostgreSQL readiness",
         )
-    assert calls[0][0][-2:] == ["1", "postgres"]
+    assert calls[0][0][-2:] == ["10", "postgres"]
     override = private_json(tmp_path / "fault-initial-readiness.json")
     probe = override["services"]["postgres"]["healthcheck"]
     assert probe["test"][0] == "CMD-SHELL"

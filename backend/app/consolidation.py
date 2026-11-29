@@ -620,3 +620,132 @@ def compare_with_reference(
         "difference_count": len(differences),
         "differences": differences,
     }
+
+
+EXPECTED_SOURCES_BY_PIPELINE_VERSION: dict[str, tuple[str, ...]] = {
+    "1.0.0": SOURCE_ORDER,
+}
+DIRECT_QUANTITY_FIELDS = (
+    "planned_quantity",
+    "produced_quantity",
+    "received_quantity",
+    "released_quantity",
+)
+WORKORDER_LINK_FIELDS = frozenset(
+    {"workorder_number", "demand_id", "serial_number", "lot_number"}
+)
+
+
+def resolve_expected_sources(
+    pipeline_version: str | None,
+) -> tuple[str, ...] | None:
+    """Resolve expected consolidation sources for a persisted execution contract."""
+    if not isinstance(pipeline_version, str):
+        return None
+    return EXPECTED_SOURCES_BY_PIPELINE_VERSION.get(pipeline_version.strip())
+
+
+def _has_sufficient_quantity_provenance(
+    workorder: Mapping[str, Any],
+    provenance_fields: set[str],
+) -> bool:
+    for field in DIRECT_QUANTITY_FIELDS:
+        if workorder.get(field) is not None and field not in provenance_fields:
+            return False
+    if workorder.get("pending_quantity") is not None and not (
+        "pending_quantity" in provenance_fields
+        or {"planned_quantity", "released_quantity"}.issubset(provenance_fields)
+    ):
+        return False
+    if workorder.get("retained_quantity") is not None and not (
+        "retained_quantity" in provenance_fields
+        or "serial_number" in provenance_fields
+    ):
+        return False
+    return True
+
+
+def derive_workorder_data_coverage(
+    workorder: Mapping[str, Any],
+    provenance_rows: Sequence[Mapping[str, Any]],
+    *,
+    pipeline_version: str | None = None,
+) -> dict[str, Any]:
+    """Derive workorder coverage from execution contract, quantities and provenance.
+
+    Returns ``unknown`` whenever the execution contract version is unknown or
+    persisted provenance is absent/incomplete for the observed workorder values.
+    Never infers a missing source from a NULL quantity and never promotes
+    legacy records to ``complete``.
+    """
+    quantity_fields_missing = [
+        field for field in QUANTITY_FIELDS if workorder.get(field) is None
+    ]
+    expected_sources = resolve_expected_sources(pipeline_version)
+    if expected_sources is None or not provenance_rows:
+        return {
+            "status": "unknown",
+            "missing_sources": [],
+            "quantity_fields_missing": quantity_fields_missing,
+        }
+
+    expected_set = set(expected_sources)
+    observed_sources: set[str] = set()
+    workorder_number_sources: set[str] = set()
+    linked_sources: set[str] = set()
+    provenance_fields: set[str] = set()
+    for row in provenance_rows:
+        if not isinstance(row, Mapping):
+            return {
+                "status": "unknown",
+                "missing_sources": [],
+                "quantity_fields_missing": quantity_fields_missing,
+            }
+        source = row.get("source")
+        field_name = row.get("field_name")
+        if (
+            not isinstance(source, str)
+            or not source.strip()
+            or not isinstance(field_name, str)
+            or not field_name.strip()
+        ):
+            return {
+                "status": "unknown",
+                "missing_sources": [],
+                "quantity_fields_missing": quantity_fields_missing,
+            }
+        source = source.strip()
+        field_name = field_name.strip()
+        if source not in expected_set:
+            return {
+                "status": "unknown",
+                "missing_sources": [],
+                "quantity_fields_missing": quantity_fields_missing,
+            }
+        observed_sources.add(source)
+        provenance_fields.add(field_name)
+        if field_name == "workorder_number":
+            workorder_number_sources.add(source)
+        if field_name in WORKORDER_LINK_FIELDS:
+            linked_sources.add(source)
+
+    if (
+        not workorder_number_sources
+        or not observed_sources.issubset(linked_sources)
+        or not _has_sufficient_quantity_provenance(workorder, provenance_fields)
+    ):
+        return {
+            "status": "unknown",
+            "missing_sources": [],
+            "quantity_fields_missing": quantity_fields_missing,
+        }
+
+    missing_sources = [
+        source for source in expected_sources if source not in observed_sources
+    ]
+    status = "partial" if (missing_sources or quantity_fields_missing) else "complete"
+    return {
+        "status": status,
+        "missing_sources": missing_sources,
+        "quantity_fields_missing": quantity_fields_missing,
+    }

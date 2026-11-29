@@ -45,6 +45,13 @@ checkout, e conferência dos hashes dos insumos. A referência
 
 ## API e OpenAPI
 
+A API `0.20.0` acrescenta o objeto aditivo `data_coverage` (`complete|partial|unknown`,
+`missing_sources` e `quantity_fields_missing`) a `GET /workorders/{workorder_number}`
+e `GET /workorders/{workorder_number}/consolidated-result` (#197), distinguindo
+estado técnico de processamento (`processing_status`) da cobertura verificável
+de fontes e quantidades da execução selecionada, sem reexecutar a consolidação
+nem alterar snapshots ou relatórios legados.
+
 A API `0.19.0` acrescenta `workorders_current` e `quantities_coverage` aos
 indicadores (#196). A cobertura usa a seleção atual por IAM/número da #195;
 `workorders` e `quantities` continuam históricos e preservam suas semânticas

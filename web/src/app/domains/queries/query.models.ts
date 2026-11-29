@@ -43,6 +43,14 @@ export interface OperationalSearchPage {
   generated_at: string;
 }
 
+export type WorkorderCoverageStatus = 'complete' | 'partial' | 'unknown';
+
+export interface WorkorderDataCoverage {
+  status: WorkorderCoverageStatus;
+  missing_sources: string[];
+  quantity_fields_missing: string[];
+}
+
 export interface Workorder {
   organization_id: string;
   organization_name: string | null;
@@ -51,6 +59,7 @@ export interface Workorder {
   workorder_number: string;
   organization_code: string | null;
   processing_status: string;
+  data_coverage?: WorkorderDataCoverage;
   planned_quantity: number | null;
   produced_quantity: number | null;
   received_quantity: number | null;
@@ -98,6 +107,7 @@ export interface Provenance {
 
 export interface ConsolidatedWorkorder {
   workorder: Workorder;
+  data_coverage?: WorkorderDataCoverage;
   classifications: Classification[];
   pending_items: PendingItem[];
   provenance: Provenance[];

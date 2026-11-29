@@ -24,6 +24,7 @@ from app.authorization import (
     require_permission,
 )
 from app.business_rules import RULE_CATALOG
+from app.consolidation import derive_workorder_data_coverage
 from app.errors import ApiError, ErrorResponse
 from app.execution import PIPELINE_VERSION, ExecutionState, reprocessing_fingerprint
 from app.execution_filters import (
@@ -137,6 +138,12 @@ class ExecutionResponse(ExecutionOutcomeResponse):
     counts: ExecutionCounts = Field(default_factory=ExecutionCounts)
 
 
+class WorkorderDataCoverageResponse(BaseModel):
+    status: Literal["complete", "partial", "unknown"]
+    missing_sources: list[str] = Field(default_factory=list)
+    quantity_fields_missing: list[str] = Field(default_factory=list)
+
+
 class WorkorderResponse(BaseModel):
     execution_id: str
     organization_id: UUID
@@ -145,6 +152,9 @@ class WorkorderResponse(BaseModel):
     workorder_number: str
     organization_code: str | None = None
     processing_status: str
+    data_coverage: WorkorderDataCoverageResponse = Field(
+        default_factory=lambda: WorkorderDataCoverageResponse(status="unknown")
+    )
     planned_quantity: int | None = None
     produced_quantity: int | None = None
     received_quantity: int | None = None
@@ -262,6 +272,9 @@ class OqcDecisionResponse(BaseModel):
 
 class ConsolidatedResultResponse(BaseModel):
     workorder: WorkorderResponse
+    data_coverage: WorkorderDataCoverageResponse = Field(
+        default_factory=lambda: WorkorderDataCoverageResponse(status="unknown")
+    )
     holds: list[HoldResponse]
     oqc_decisions: list[OqcDecisionResponse]
     pending_items: list[PendingItemResponse]
@@ -780,6 +793,27 @@ class PostgresQueryRepository:
                     (row["snapshot_id"],),
                 ).fetchall()
             ]
+            execution_row = connection.execute(
+                "SELECT pipeline_version FROM synergia.executions WHERE id = %s",
+                (row["execution_id"],),
+            ).fetchone()
+            provenance_rows = connection.execute(
+                """
+                SELECT DISTINCT field_name, source
+                FROM synergia.consolidated_field_provenance
+                WHERE workorder_id = %s AND execution_id = %s
+                """,
+                (row["snapshot_id"], row["execution_id"]),
+            ).fetchall()
+            result["data_coverage"] = derive_workorder_data_coverage(
+                result,
+                provenance_rows,
+                pipeline_version=(
+                    execution_row["pipeline_version"]
+                    if execution_row is not None
+                    else None
+                ),
+            )
             return result
 
     def get_lot(
@@ -1130,14 +1164,17 @@ class PostgresQueryRepository:
             sort="oldest",
             organization_ids=organization_ids,
         )
+        provenance_list = [dict(item) for item in provenance]
+        data_coverage = workorder["data_coverage"]
         return {
             "workorder": workorder,
+            "data_coverage": data_coverage,
             "holds": [dict(item) for item in holds],
             "oqc_decisions": [dict(item) for item in decisions],
             "pending_items": pending,
             "classifications": [dict(item) for item in classifications],
             "rule_evaluations": [dict(item) for item in evaluations],
-            "provenance": [dict(item) for item in provenance],
+            "provenance": provenance_list,
         }
 
     def request_reprocessing(

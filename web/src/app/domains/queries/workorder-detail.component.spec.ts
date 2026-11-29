@@ -130,6 +130,93 @@ describe('WorkorderDetailComponent', () => {
   });
 
   it('returns to the exact originating Workorders URL',()=>{fixture.componentInstance.back();expect(router.navigateByUrl).toHaveBeenCalledWith('/dashboard/related/workorders?page=2')});
+
+  it('displays separate processing and partial data coverage badges with grouped missing details', () => {
+    const partial = result();
+    partial.workorder = {
+      ...partial.workorder,
+      planned_quantity: 10,
+      produced_quantity: null,
+      received_quantity: 8,
+      released_quantity: null,
+      pending_quantity: null,
+      retained_quantity: null,
+      partially_released: null,
+      data_coverage: {
+        status: 'partial',
+        missing_sources: ['GMES/OQC', 'TMS'],
+        quantity_fields_missing: ['produced_quantity', 'released_quantity', 'pending_quantity', 'retained_quantity']
+      }
+    };
+    partial.data_coverage = partial.workorder.data_coverage;
+    response.next(partial); fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.status-pill')?.textContent?.trim()).toBe('Processamento consolidado');
+    expect(el.querySelector('.coverage-pill')?.getAttribute('data-coverage')).toBe('partial');
+    expect(el.querySelector('.coverage-pill')?.textContent?.trim()).toBe('Dados parciais');
+    expect(el.querySelector('[data-coverage-group="missing-sources"]')?.textContent).toContain('GMES/OQC');
+    expect(el.querySelector('[data-coverage-group="missing-sources"]')?.textContent).toContain('TMS');
+    expect(el.querySelector('[data-coverage-group="missing-quantities"]')?.textContent).toContain('Produzida');
+    expect(el.querySelector('[data-coverage-group="missing-quantities"]')?.textContent).toContain('Retida');
+    const details = el.querySelector('details.coverage-details') as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBeFalse();
+  });
+
+  it('shows unverifiable coverage without inventing missing sources when provenance is absent', () => {
+    const legacy = result();
+    legacy.provenance = [];
+    legacy.data_coverage = { status: 'unknown', missing_sources: [], quantity_fields_missing: ['planned_quantity'] };
+    legacy.workorder = { ...legacy.workorder, data_coverage: legacy.data_coverage };
+    response.next(legacy); fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.coverage-pill')?.getAttribute('data-coverage')).toBe('unknown');
+    expect(el.querySelector('.coverage-pill')?.textContent?.trim()).toBe('Cobertura não verificável');
+    expect(el.querySelector('[data-coverage-group="missing-sources"]')).toBeNull();
+    expect(el.querySelector('[data-coverage-group="missing-quantities"]')?.textContent).toContain('Planejada');
+    expect(el.textContent).toContain('evidência suficiente');
+    expect(el.textContent).not.toContain('não possui proveniência persistida');
+  });
+
+  it('shows neutral unknown coverage message even when persisted provenance exists', () => {
+    const unknownWithProv = result();
+    unknownWithProv.data_coverage = { status: 'unknown', missing_sources: [], quantity_fields_missing: [] };
+    unknownWithProv.workorder = {
+      ...unknownWithProv.workorder,
+      planned_quantity: 10,
+      data_coverage: unknownWithProv.data_coverage
+    };
+    response.next(unknownWithProv); fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.coverage-pill')?.getAttribute('data-coverage')).toBe('unknown');
+    expect(el.querySelector('.coverage-pill')?.textContent?.trim()).toBe('Cobertura não verificável');
+    expect(el.textContent).toContain('evidência suficiente');
+    expect(el.textContent).not.toContain('não possui proveniência persistida');
+    expect(el.querySelector('.provenance')?.textContent).toContain('OWM');
+  });
+
+  it('shows complete coverage with real zero quantities and omits missing groups', () => {
+    const complete = result();
+    complete.workorder = {
+      ...complete.workorder,
+      planned_quantity: 10,
+      produced_quantity: 0,
+      received_quantity: 0,
+      released_quantity: 0,
+      pending_quantity: 0,
+      retained_quantity: 0,
+      partially_released: false,
+      data_coverage: { status: 'complete', missing_sources: [], quantity_fields_missing: [] }
+    };
+    complete.data_coverage = complete.workorder.data_coverage;
+    response.next(complete); fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.status-pill')?.textContent?.trim()).toBe('Processamento consolidado');
+    expect(el.querySelector('.coverage-pill')?.getAttribute('data-coverage')).toBe('complete');
+    expect(el.querySelector('.coverage-pill')?.textContent?.trim()).toBe('Dados completos');
+    expect(el.querySelector('.coverage-groups')).toBeNull();
+    expect(el.querySelector('details.coverage-details')).toBeNull();
+  });
 });
 
 function result():ConsolidatedWorkorder{return{workorder:{organization_id:'19500000-0000-4000-8000-000000000001',organization_name:'Synthetic A',snapshot_id:17,execution_id:'exec-001',workorder_number:'WO-001',organization_code:'ORG-1',processing_status:'consolidated',planned_quantity:null,produced_quantity:0,received_quantity:8,released_quantity:6,pending_quantity:2,retained_quantity:1,partially_released:true,lots:['LOT-001'],serials:['SER-001'],updated_at:'2026-09-04T12:00:00Z'},classifications:[{classification_id:'c-1',rule_id:'partial_release',state:'active',entity_type:'workorder',entity_id:'WO-001',justification:'Synthetic',reason:null,data_quality:'partial'}],pending_items:[{id:7,execution_id:'exec-001',workorder_number:'WO-001',lot_number:'LOT-001',serial_number:'SER-001',category:'oqc_pending',reason:'Synthetic',status:'open',priority:'high',updated_at:'2026-09-04T12:00:00Z'}],provenance:[{field_name:'received_quantity',source:'OWM',observed_value:8,created_at:'2026-09-04T12:00:00Z'}]}}
