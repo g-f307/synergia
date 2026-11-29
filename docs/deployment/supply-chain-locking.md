@@ -1,0 +1,57 @@
+# Fixação de dependências Python e cadeia de entrega (#202)
+
+Este documento define o contrato de reprodutibilidade, verificação de hashes e manutenção das dependências Python e Node do SYNERGIA.
+
+## Inventário de intenção vs. locks resolvidos
+
+Os arquivos `.txt` mantêm a **intenção de dependências** (faixas compatíveis); os arquivos `.lock` registram todas as dependências diretas e transitivas com versões exatas (`==`) e digests `sha256`, gerados com **`pip-tools==7.7.0`** via [scripts/compile_python_locks.py](../../scripts/compile_python_locks.py).
+
+| Alvo | Intenção | Lock resolvido | Imagem / ambiente | Escopo |
+| --- | --- | --- | --- | --- |
+| `py314-alpine` | `backend/requirements.txt` | `backend/requirements-py314.lock` | `docker.io/library/python:3.14-alpine` | Runtime (containers `backend`, `migrate`, workers, performance) |
+| `py312-runtime` | `backend/requirements.txt` | `backend/requirements-py312.lock` | `docker.io/library/python:3.12-slim` | Runtime local Python 3.12 |
+| `py312-dev` | `backend/requirements-dev.txt` | `backend/requirements-dev-py312.lock` | `docker.io/library/python:3.12-slim` | CI (`backend`, `project-data`) e desenvolvimento |
+| `py312-ai-poc` | `backend/requirements-ai-poc.txt` | `backend/requirements-ai-poc-py312.lock` | Python 3.12 (Ubuntu e Windows) | CI portátil (`ai-poc-portability`, sem dependências Linux-only) |
+| `py312-security` | `backend/requirements-security.txt` | `backend/requirements-security-py312.lock` | `docker.io/library/python:3.12-slim` | CI (`security-release`, inclui `pip-audit==2.10.0` e `pip` com hashes) |
+
+## Instalação reprodutível e verificação
+
+Toda instalação em Docker e CI usa `--require-hashes` seguido de `pip check`:
+
+```bash
+# Container runtime (Python 3.14 Alpine)
+python -m pip install --no-cache-dir --require-hashes -r backend/requirements-py314.lock
+python -m pip check
+
+# CI / desenvolvimento Python 3.12
+python -m pip install --require-hashes -r backend/requirements-dev-py312.lock
+python -m pip check
+
+# Validação estrutural dos locks (sem rede)
+python scripts/compile_python_locks.py --verify
+```
+
+## Atualização de locks e revisão de hashes
+
+1. Edite apenas os arquivos de intenção (`backend/requirements*.txt`) com faixas mínimas e compatíveis.
+2. Regenere os locks deterministicamente com `pip-tools==7.7.0`:
+   ```bash
+   python scripts/compile_python_locks.py --compile
+   ```
+   (ou restrinja a um alvo com `--target py314-alpine`, etc.).
+3. Revise no diff do PR:
+   - versões alteradas e motivo (correção de CVE/bug ou nova capacidade);
+   - integridade de todos os digests `--hash=sha256:...`;
+   - ausência de avisos `# WARNING:` ou pacotes sem hash (`python scripts/compile_python_locks.py --verify`).
+4. Execute os scanners vigentes sobre os locks atualizados:
+   - `pip-audit --no-deps --disable-pip -r backend/requirements-py314.lock --format=json`
+   - `pip-audit --no-deps --disable-pip -r backend/requirements-dev-py312.lock --format=json`
+   - `npm audit --prefix web --omit=dev` e `npm audit --prefix web`
+   - `trivy image --severity CRITICAL,HIGH --exit-code 1 synergia-backend:local`
+   - `python scripts/security_release.py validate` (SBOM CycloneDX + scanner de segredos).
+
+## Política de tratamento de vulnerabilidades e exceções
+
+- **Achados `CRITICAL` ou `HIGH` em runtime ou imagem final bloqueiam a entrega**, conforme [docs/security-release-policy.json](../security-release-policy.json).
+- Atualizações devem ser mínimas e compatíveis com os contratos do sistema (sem `npm audit fix --force` cego e sem upgrade de major de framework).
+- Qualquer exceção temporária exige entrada formal em `docs/security-release-policy.json` com `id`, `owner`, `rationale`, `mitigation`, `expires_at` e teste compensatório revisado em PR.
