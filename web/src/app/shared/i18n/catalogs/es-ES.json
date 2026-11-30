@@ -39,7 +39,6 @@
   "feedback.apply": "Aplicar filtros",
   "feedback.empty": "No se encontraron comentarios",
   "feedback.emptyHelp": "Envíe un comentario o ajuste los filtros para consultar otros registros.",
-  "feedback.total": "{count} registro(s)",
   "feedback.back": "Volver a la lista",
   "feedback.refresh": "Recargar",
   "feedback.updateState": "Actualizar estado",
@@ -65,7 +64,7 @@
   "pagination.previous": "Anterior",
   "pagination.next": "Siguiente",
   "pagination.status": "Página {page} de {pages}",
-  "profile.locale.esES": "Español",
+  "profile.locale.esES": "Español (parcial — feedback)",
   "feedback.bugHelp": "Describa los pasos para reproducir el problema y su impacto.",
   "feedback.suggestionHelp": "Describa la mejora y cómo ayudaría en su trabajo.",
   "feedback.content": "Contenido de comentarios",
@@ -97,5 +96,12 @@
   "nfpSync.run": "Sincronizar ahora",
   "nfpSync.details": "Detalles de la recopilación",
   "nfpSync.failure": "No se pudo completar la solicitud. Compruebe permisos, hora y zona horaria. La cobertura no se marcó como completa.",
-  "nfpSync.noOrganizations": "Ningún destino interno disponible para seguimiento."
+  "nfpSync.noOrganizations": "Ningún destino interno disponible para seguimiento.",
+  "feedback.total.zero": "Ningún registro",
+  "feedback.total.one": "{count} registro",
+  "feedback.total.other": "{count} registros",
+  "feedback.charRange": "{min}–{max} caracteres",
+  "feedback.charCounter": "{current} / {max} caracteres",
+  "feedback.optionalMax": "Opcional · hasta {max} caracteres",
+  "profile.localePartialNotice": "La traducción al español cubre el flujo de comentarios; las demás pantallas operativas muestran portugués como respaldo."
 }

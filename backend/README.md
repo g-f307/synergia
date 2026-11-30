@@ -16,9 +16,12 @@ produção; configuração, contratos e exemplos estão em
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev-py312.lock
+pip check
 uvicorn app.main:app --reload
 ```
+
+> Para alvos distintos (Python 3.14 Alpine em container ou Windows/PowerShell), consulte [`../docs/deployment/supply-chain-locking.md`](../docs/deployment/supply-chain-locking.md).
 
 Execute os testes com `pytest`.
 

@@ -50,8 +50,9 @@ test('opens a scoped, responsive and accessible TV monitor', async ({ page }, te
   await expect.poll(() => page.locator('.tv-brand img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.locator('.tv-brand img').evaluate((image: HTMLImageElement) => image.decode());
   await page.evaluate(() => document.fonts.ready);
-  if (expectsImportedExecution) await expect(page.getByText(executionId)).toBeVisible();
-  else await expect(page.locator('.tv-execution-table tbody tr').first()).toBeVisible();
+  if (expectsImportedExecution) {
+    await expect(page.locator(`.tv-execution-table tbody tr[data-execution-id="${executionId}"]`)).toBeVisible();
+  } else await expect(page.locator('.tv-execution-table tbody tr').first()).toBeVisible();
   await expect(page.getByRole('button', { name: /sair do modo tv|exit tv mode/i })).toBeVisible();
 
   const accessibility = await new AxeBuilder({ page }).analyze();
@@ -91,8 +92,9 @@ test('opens a scoped, responsive and accessible TV monitor', async ({ page }, te
   expect(executionsDarkAccessibility.violations.filter((item) => ['critical', 'serious'].includes(item.impact ?? ''))).toEqual([]);
   await page.setViewportSize({ width: 768, height: 1024 });
   await expect(page.locator('.tv-monitor')).toBeVisible();
-  if (expectsImportedExecution) await expect(page.getByText(executionId)).toBeVisible();
-  else await expect(page.locator('.tv-execution-table tbody tr').first()).toBeVisible();
+  if (expectsImportedExecution) {
+    await expect(page.locator(`.tv-execution-table tbody tr[data-execution-id="${executionId}"]`)).toBeVisible();
+  } else await expect(page.locator('.tv-execution-table tbody tr').first()).toBeVisible();
   await testInfo.attach('tv-mode-compact', {
     body: await page.screenshot({ fullPage: true }),
     contentType: 'image/png',

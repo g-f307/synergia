@@ -4,6 +4,8 @@ import { finalize } from 'rxjs';
 
 import { SessionService } from '../../core/session.service';
 import { ApiFailure } from '../../shared/api/api-error';
+import { processingStatusLabel } from '../../shared/i18n/business-labels';
+import { DuplicateOriginContext, actorDisplayName } from '../../shared/i18n/display-context';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
 import { ImportSource, OrganizationOption, UploadPolicy, UploadState, importSources } from './import.models';
@@ -102,6 +104,15 @@ const REJECTION_KEYS: Record<string, TranslationKey> = {
           <h2>{{ stateTitle() }}</h2>
           <p>{{ stateMessage() }}</p>
           @if (rejectionReason()) { <p class="error"><strong>{{ rejectionReason() }}</strong></p> }
+          @if (state() === 'duplicate') {
+            @if (duplicateOrigin(); as origin) {
+              <dl class="duplicate-origin" [attr.aria-label]="i18n.t('imports.duplicate.originHeading')">
+                <div><dt>{{ i18n.t('imports.duplicate.submittedBy') }}</dt><dd>{{ duplicateActor(origin) }}</dd></div>
+                @if (origin.started_at) { <div><dt>{{ i18n.t('imports.duplicate.submittedAt') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(origin.started_at)">{{ i18n.formatDetailDateTime(origin.started_at) }}</time></dd></div> }
+                <div><dt>{{ i18n.t('imports.duplicate.outcome') }}</dt><dd>{{ duplicateOutcome(origin) }}</dd></div>
+              </dl>
+            }
+          }
           @if (state() === 'uploading') {
             <progress [attr.aria-label]="i18n.t('imports.progressLabel')" [value]="progress() ?? undefined" [max]="progress() === null ? undefined : 100">
               {{ progress() === null ? i18n.t('imports.progressUnknown') : progress() + '%' }}
@@ -117,7 +128,7 @@ const REJECTION_KEYS: Record<string, TranslationKey> = {
   `,
   styles: [`
     .nfp-entry{color:var(--syn-link)}.workspace-heading{flex-wrap:wrap;gap:var(--space-4);justify-content:space-between}
-    :host{display:block;height:100%;min-height:0}.imports-page{--line:color-mix(in srgb,var(--syn-text) 9%,transparent);background:var(--syn-bg-card);border:1px solid var(--line);border-radius:28px;display:flex;flex-direction:column;gap:16px;height:100%;min-height:0;overflow:hidden;padding:clamp(20px,2.5vw,34px)}.sr-only,.file-input{clip:rect(0,0,0,0);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;white-space:nowrap;width:1px}.import-workspace{display:grid;gap:24px;min-height:0;overflow-x:hidden;overflow-y:auto;padding-right:4px;scrollbar-gutter:stable;width:100%}.workspace-heading{align-items:center;display:flex}.workspace-heading h2,.workspace-heading p{margin:0}.workspace-heading h2{font-size:1.35rem;text-wrap:balance}.workspace-heading p{color:var(--syn-text-secondary);font-size:.88rem;margin-top:4px}.workflow-grid{display:grid;gap:18px;grid-template-columns:minmax(240px,.7fr) minmax(360px,1.3fr)}.workflow-step{border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;min-width:0;padding:20px}.workflow-step>header{align-items:flex-start;display:flex;gap:11px;margin-bottom:18px}.workflow-step>header>span{align-items:center;background:var(--syn-primary);border-radius:50%;color:#fff;display:flex;flex:0 0 28px;font-size:.78rem;font-weight:700;height:28px;justify-content:center}.workflow-step h3,.workflow-step p{margin:0}.workflow-step h3{font-size:.95rem}.workflow-step header p{color:var(--syn-text-secondary);font-size:.78rem;line-height:1.45;margin-top:3px}.field-label{font-size:.78rem;font-weight:600;margin-bottom:6px}.source-step select+.field-label{margin-top:16px}.source-step select{background-color:var(--syn-bg-card);color:var(--syn-text);min-height:46px}.file-step{background:color-mix(in srgb,var(--syn-bg) 55%,var(--syn-bg-card))}.file-control{display:flex;flex:1;min-height:150px}.file-picker{align-items:center;border:1px dashed color-mix(in srgb,var(--syn-primary) 38%,var(--syn-border));border-radius:16px;cursor:pointer;display:grid;gap:14px;grid-template-columns:auto minmax(0,1fr) auto;padding:24px;transition:background var(--syn-transition),border-color var(--syn-transition);width:100%}.file-picker:hover,.file-control:focus-within .file-picker{background:var(--syn-primary-light);border-color:var(--syn-primary)}.file-copy{display:grid;min-width:0}.file-copy strong{overflow-wrap:anywhere}.file-copy small{color:var(--syn-text-secondary);font-size:.78rem;margin-top:4px}.picker-action{background:var(--syn-bg-card);border:1px solid var(--syn-border);border-radius:999px;color:var(--syn-primary);font-size:.8rem;font-weight:700;padding:9px 14px;white-space:nowrap}.inline-error{font-size:.8rem;margin:10px 0 0}.form-actions{border-top:1px solid var(--line);display:flex;justify-content:flex-end;margin-top:18px;padding-top:18px}.form-actions button{border-radius:999px;min-width:160px}.trust-panel{background:var(--syn-bg);border-radius:16px;justify-self:center;max-width:58rem;padding:16px 18px;width:fit-content}.trust-panel>header{margin-bottom:13px}.trust-panel h2{font-size:.9rem;margin:0}.trust-grid{display:grid;gap:10px 28px;grid-template-columns:repeat(2,minmax(18rem,1fr))}.trust-item{color:var(--syn-text-secondary);font-size:.76rem;line-height:1.45;min-width:0}.policy-status,.result-panel{width:100%}.policy-status{color:var(--syn-text-secondary);font-size:.82rem;margin:0}.result-panel{background:var(--syn-bg-card);border:1px solid var(--syn-border);border-radius:16px;padding:18px}.result{border-left:4px solid var(--syn-info)}progress{accent-color:var(--syn-primary);inline-size:100%;min-height:1rem}.button-link{display:inline-block;font-weight:700;margin-top:var(--space-3)}
+    :host{display:block;height:100%;min-height:0}.imports-page{--line:color-mix(in srgb,var(--syn-text) 9%,transparent);background:var(--syn-bg-card);border:1px solid var(--line);border-radius:28px;display:flex;flex-direction:column;gap:16px;height:100%;min-height:0;overflow:hidden;padding:clamp(20px,2.5vw,34px)}.sr-only,.file-input{clip:rect(0,0,0,0);clip-path:inset(50%);height:1px;overflow:hidden;position:absolute;white-space:nowrap;width:1px}.import-workspace{display:grid;gap:24px;min-height:0;overflow-x:hidden;overflow-y:auto;padding-right:4px;scrollbar-gutter:stable;width:100%}.workspace-heading{align-items:center;display:flex}.workspace-heading h2,.workspace-heading p{margin:0}.workspace-heading h2{font-size:1.35rem;text-wrap:balance}.workspace-heading p{color:var(--syn-text-secondary);font-size:.88rem;margin-top:4px}.workflow-grid{display:grid;gap:18px;grid-template-columns:minmax(240px,.7fr) minmax(360px,1.3fr)}.workflow-step{border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;min-width:0;padding:20px}.workflow-step>header{align-items:flex-start;display:flex;gap:11px;margin-bottom:18px}.workflow-step>header>span{align-items:center;background:var(--syn-primary);border-radius:50%;color:#fff;display:flex;flex:0 0 28px;font-size:.78rem;font-weight:700;height:28px;justify-content:center}.workflow-step h3,.workflow-step p{margin:0}.workflow-step h3{font-size:.95rem}.workflow-step header p{color:var(--syn-text-secondary);font-size:.78rem;line-height:1.45;margin-top:3px}.field-label{font-size:.78rem;font-weight:600;margin-bottom:6px}.source-step select+.field-label{margin-top:16px}.source-step select{background-color:var(--syn-bg-card);color:var(--syn-text);min-height:46px}.file-step{background:color-mix(in srgb,var(--syn-bg) 55%,var(--syn-bg-card))}.file-control{display:flex;flex:1;min-height:150px}.file-picker{align-items:center;border:1px dashed color-mix(in srgb,var(--syn-primary) 38%,var(--syn-border));border-radius:16px;cursor:pointer;display:grid;gap:14px;grid-template-columns:auto minmax(0,1fr) auto;padding:24px;transition:background var(--syn-transition),border-color var(--syn-transition);width:100%}.file-picker:hover,.file-control:focus-within .file-picker{background:var(--syn-primary-light);border-color:var(--syn-primary)}.file-copy{display:grid;min-width:0}.file-copy strong{overflow-wrap:anywhere}.file-copy small{color:var(--syn-text-secondary);font-size:.78rem;margin-top:4px}.picker-action{background:var(--syn-bg-card);border:1px solid var(--syn-border);border-radius:999px;color: var(--syn-link);font-size:.8rem;font-weight:700;padding:9px 14px;white-space:nowrap}.inline-error{font-size:.8rem;margin:10px 0 0}.form-actions{border-top:1px solid var(--line);display:flex;justify-content:flex-end;margin-top:18px;padding-top:18px}.form-actions button{border-radius:999px;min-width:160px}.trust-panel{background:var(--syn-bg);border-radius:16px;justify-self:center;max-width:58rem;padding:16px 18px;width:fit-content}.trust-panel>header{margin-bottom:13px}.trust-panel h2{font-size:.9rem;margin:0}.trust-grid{display:grid;gap:10px 28px;grid-template-columns:repeat(2,minmax(18rem,1fr))}.trust-item{color:var(--syn-text-secondary);font-size:.76rem;line-height:1.45;min-width:0}.policy-status,.result-panel{width:100%}.policy-status{color:var(--syn-text-secondary);font-size:.82rem;margin:0}.result-panel{background:var(--syn-bg-card);border:1px solid var(--syn-border);border-radius:16px;padding:18px}.result{border-left:4px solid var(--syn-info)}progress{accent-color:var(--syn-primary);inline-size:100%;min-height:1rem}.button-link{display:inline-block;font-weight:700;margin-top:var(--space-3)}
     @media(max-width:54rem){.workflow-grid{grid-template-columns:1fr}.trust-grid{grid-template-columns:1fr}}
     @media(max-width:36rem){.imports-page{border-radius:20px;padding:18px}.trust-panel{width:100%}.trust-grid{grid-template-columns:1fr}.workflow-step{padding:16px}.file-picker{grid-template-columns:auto minmax(0,1fr);padding:18px}.picker-action{grid-column:1/-1;text-align:center}.form-actions button{width:100%}}
   `]
@@ -136,6 +147,7 @@ export class ImportCreateComponent implements OnInit {
   readonly correlationId = signal<string | null>(null);
   readonly rejectionReason = signal('');
   readonly targetExecutionId = signal<string | null>(null);
+  readonly duplicateOrigin = signal<DuplicateOriginContext | null>(null);
   readonly policies = signal<UploadPolicy[]>([]);
   readonly policyLoading = signal(true);
   readonly policyFailure = signal<ApiFailure | null>(null);
@@ -190,6 +202,7 @@ export class ImportCreateComponent implements OnInit {
     this.fileError.set(this.validate(selected));
     this.state.set('idle');
     this.targetExecutionId.set(null);
+    this.duplicateOrigin.set(null);
   }
 
   submit(event: Event): void {
@@ -200,6 +213,8 @@ export class ImportCreateComponent implements OnInit {
     this.progress.set(0);
     this.correlationId.set(null);
     this.rejectionReason.set('');
+    this.targetExecutionId.set(null);
+    this.duplicateOrigin.set(null);
     this.imports.upload(this.source(), file, this.organizationId()).pipe(finalize(() => {
       if (this.state() === 'uploading') this.state.set('inspecting');
     })).subscribe({
@@ -235,12 +250,18 @@ export class ImportCreateComponent implements OnInit {
     return '';
   }
 
+  duplicateActor(origin: DuplicateOriginContext): string { return actorDisplayName(this.i18n, origin.submitted_by_display_name); }
+  duplicateOutcome(origin: DuplicateOriginContext): string { return processingStatusLabel(this.i18n, origin.outcome || origin.status); }
+
   private handleFailure(failure: ApiFailure): void {
     this.correlationId.set(failure.correlationId);
     const inspectionRejection = failure.code in REJECTION_KEYS;
     this.rejectionReason.set(inspectionRejection ? this.i18n.t(REJECTION_KEYS[failure.code]) : '');
     const executionId = String(failure.details?.['execution_id'] ?? '');
     const duplicateId = String(failure.details?.['duplicate_of_execution_id'] ?? '');
+    const rawOrigin = failure.details?.['duplicate_of'];
+    const origin = rawOrigin && typeof rawOrigin === 'object' ? (rawOrigin as DuplicateOriginContext) : null;
+    this.duplicateOrigin.set(failure.kind === 'conflict' && failure.code === 'duplicate_file' ? origin : null);
     this.targetExecutionId.set(duplicateId || executionId || null);
     this.state.set(failure.kind === 'conflict' && failure.code === 'duplicate_file'
       ? 'duplicate'

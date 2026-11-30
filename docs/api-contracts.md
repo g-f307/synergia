@@ -30,6 +30,56 @@ escopo organizacional a todas as operações existentes será incremental.
 
 ## Recursos e códigos HTTP
 
+A API `0.22.0` acrescenta projeções opcionais de apresentação (#204):
+
+- Catálogo e detalhe de execuções expõem `display_context` com `source_code`,
+  `source_name`, `file_name`, `file_count` e `started_at`. O nome vem de
+  `source_files.file_name`, sanitizado e limitado a 180 caracteres; aparece
+  somente quando há um arquivo. Zero ou múltiplos arquivos retornam nome nulo.
+- Status/resumo de importação e conflitos `duplicate_file` acrescentam
+  `duplicate_of` com `execution_id`, `started_at`,
+  `submitted_by_display_name`, `status` e `outcome`. O original exige
+  `import.read` no seu escopo organizacional; sem autorização, seu ID e contexto
+  ficam nulos/ausentes. Nome de remetente inexistente ou inativo é nulo.
+- Catálogo, histórico e detalhe de relatórios acrescentam
+  `execution_display_context`. `requested_by_display_name` é nulo para usuário
+  inativo ou ausente. As projeções usam as autorizações das rotas existentes.
+- Downloads usam `<tipo>-<referência UTC YYYYMMDD-HHmmss>-v<versão>-<código curto>.<formato>`:
+  tipos conhecidos são `consolidado-workorders` e `sumario-oqc`; o código curto
+  contém os oito primeiros caracteres alfanuméricos do `report_id`.
+  `Content-Disposition` restringe o nome a `[a-zA-Z0-9._-]` e remove controles.
+
+IDs de auditoria, rotas, deduplicação, formatos de conteúdo e persistência
+permanecem compatíveis. Os campos novos aceitam ausência/nulo no cliente legado;
+nenhuma migration é necessária.
+
+A API `0.21.0` impede verificação manual de e-mail por administradores (#198) e
+acrescenta os campos somente leitura `verification_status`
+(`unverified|legacy_admin_attested|verified_by_provider`), `verified_at` e
+`legacy_attested_at` aos e-mails de `/admin/users` e `/me`. `POST /admin/users`
+e `PATCH /admin/users/{user_id}` mantêm temporariamente `is_verified` apenas
+quando `false` (ou ausente); `is_verified=true` retorna `422` com código
+`email_verification_read_only` antes de qualquer mutação, mesmo para
+`access.admin`. A migration `0042` converte marcações históricas para
+`legacy_admin_attested` preservando `legacy_attested_at` e removendo o sinal de
+prova (`is_verified=false`, `verified_at=NULL`). O canal de e-mail recusa
+atestação legada com `state=skipped` e `failure_code=legacy_attestation_not_verified`.
+
+A API `0.20.0` acrescenta o campo aditivo `data_coverage` (`status` em
+`complete|partial|unknown`, `missing_sources` e `quantity_fields_missing`) a
+`GET /workorders/{workorder_number}` e
+`GET /workorders/{workorder_number}/consolidated-result` (#197), preservando
+`processing_status` como estado técnico do processamento. O conjunto de fontes
+esperadas é resolvido a partir da `pipeline_version` persistida na execução
+selecionada (contrato `1.0.0`: `N-FP`, `GMES/OQC`, `OWM`, `TMS`), e
+`missing_sources` é derivado exclusivamente da proveniência persistida em
+`consolidated_field_provenance` para `(workorder_id, execution_id)`, sem inferir
+fonte ausente a partir de quantidades `NULL`; `quantity_fields_missing` lista os
+campos nulos entre as seis quantidades (`0` é valor informado). Execuções com
+versão de contrato desconhecida ou registros com proveniência ausente/incompleta
+retornam `status=unknown` com `missing_sources=[]`, sem promoção retroativa a
+`complete` nem acusação falsa de fontes ausentes.
+
 A API `0.19.0` acrescenta `workorders_current` e `quantities_coverage` a
 `GET /indicators` (#196), usando snapshots atuais sem misturar versões.
 Os campos legados `workorders` e `quantities` permanecem históricos e inalterados.

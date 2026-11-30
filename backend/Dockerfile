@@ -10,9 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /opt/synergia/backend
 
-COPY backend/requirements.txt requirements.txt
+COPY backend/requirements-py314.lock requirements-py314.lock
 RUN apk upgrade --no-cache \
-    && python -m pip install --no-cache-dir -r requirements.txt \
+    && python -m pip install --no-cache-dir --require-hashes -r requirements-py314.lock \
+    && python -m pip check \
     && python -m pip uninstall --yes pip
 
 RUN addgroup --gid 10001 --system synergia \
@@ -26,6 +27,7 @@ RUN addgroup --gid 10001 --system synergia \
 
 COPY --chown=synergia:synergia backend/app app
 COPY --chown=synergia:synergia scripts/apply_migrations.py scripts/apply_migrations.py
+COPY --chown=synergia:synergia scripts/provision_db_roles.py scripts/provision_db_roles.py
 COPY --chown=synergia:synergia scripts/container_entrypoint.py scripts/container_entrypoint.py
 COPY --chown=synergia:synergia scripts/smoke_containers.py scripts/smoke_containers.py
 COPY --chown=synergia:synergia scripts/process_email_notifications.py scripts/process_email_notifications.py

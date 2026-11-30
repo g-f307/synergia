@@ -10,6 +10,7 @@ DEFAULT_CATALOGS = ROOT / "web/src/app/shared/i18n/catalogs"
 DEFAULT_SOURCE = ROOT / "web/src/app"
 CATALOG_NAMES = ("pt-BR.json", "en-US.json")
 KEY_PATTERN = re.compile(r"['\"]([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+)['\"]")
+ARTIFICIAL_PLURAL_PATTERN = re.compile(r"\((?:s|es|ões|oes)\)")
 
 
 def load_catalog(path: Path) -> dict[str, str]:
@@ -20,6 +21,25 @@ def load_catalog(path: Path) -> dict[str, str]:
     ):
         raise ValueError(f"Catálogo inválido: {path}")
     return content
+
+
+def _validate_plural_pairs(
+    locale: str, catalog: dict[str, str], errors: list[str]
+) -> None:
+    keys = set(catalog)
+    for key in sorted(keys):
+        if key.endswith(".one"):
+            sibling = f"{key.removesuffix('.one')}.other"
+            if sibling not in keys:
+                errors.append(f"{locale}: chave plural '.other' ausente para {key}")
+        elif key.endswith(".other"):
+            sibling = f"{key.removesuffix('.other')}.one"
+            if sibling not in keys:
+                errors.append(f"{locale}: chave singular '.one' ausente para {key}")
+        elif key.endswith(".zero"):
+            base = key.removesuffix(".zero")
+            if f"{base}.one" not in keys or f"{base}.other" not in keys:
+                errors.append(f"{locale}: par '.one'/'.other' ausente para {key}")
 
 
 def validate(catalog_root: Path, source_root: Path) -> list[str]:
@@ -38,6 +58,9 @@ def validate(catalog_root: Path, source_root: Path) -> list[str]:
         for key, value in sorted(catalog.items()):
             if not value.strip():
                 errors.append(f"{locale}: valor vazio: {key}")
+            if ARTIFICIAL_PLURAL_PATTERN.search(value):
+                errors.append(f"{locale}: plural artificial com parênteses: {key}")
+        _validate_plural_pairs(locale, catalog, errors)
 
     spanish_path = catalog_root / "es-ES.json"
     if not spanish_path.exists() and any(
@@ -54,6 +77,9 @@ def validate(catalog_root: Path, source_root: Path) -> list[str]:
                 errors.append(f"es-ES: chave extra: {key}")
             if not value.strip():
                 errors.append(f"es-ES: valor vazio: {key}")
+            if ARTIFICIAL_PLURAL_PATTERN.search(value):
+                errors.append(f"es-ES: plural artificial com parênteses: {key}")
+        _validate_plural_pairs("es-ES", spanish, errors)
 
     referenced: set[str] = set()
     for path in source_root.rglob("*"):
@@ -79,7 +105,18 @@ def main() -> int:
         print("\n".join(errors))
         return 1
     key_count = len(load_catalog(args.catalog_root / "pt-BR.json"))
-    print(f"OK: {key_count} chaves em pt-BR e en-US, sem ausências ou órfãs.")
+    spanish_path = args.catalog_root / "es-ES.json"
+    spanish_count = len(load_catalog(spanish_path)) if spanish_path.exists() else 0
+    coverage = (
+        "integral"
+        if spanish_count == key_count
+        else f"parcial ({spanish_count}/{key_count} chaves — jornada de feedback)"
+    )
+    print(
+        f"OK: {key_count} chaves em pt-BR e en-US, "
+        "sem ausências, órfãs ou plurais artificiais; "
+        f"es-ES: {coverage}."
+    )
     return 0
 
 

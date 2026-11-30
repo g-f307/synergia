@@ -16,11 +16,11 @@
     @else if (result(); as result) {
       @if (result.items.length === 0) { <syn-state state="empty" [title]="i18n.t('feedback.empty')" [message]="i18n.t('feedback.emptyHelp')" /> }
       @else {
-        <p class="hint">{{ i18n.t('feedback.total', {count: result.pagination.total}) }}</p>
+        <p class="hint">{{ i18n.plural(result.pagination.total, { zero: 'feedback.total.zero', one: 'feedback.total.one', other: 'feedback.total.other' }) }}</p>
         <ul class="feedback-list">@for (item of result.items; track item.id) {
           <li><article><span class="badge">{{ i18n.t(item.kind === 'bug' ? 'feedback.bug' : 'feedback.suggestion') }}</span><span class="badge">{{ i18n.t(api.stateKey(item.state)) }}</span>
             <h2><a [routerLink]="[triage ? '/feedback/triage' : '/feedback', item.id]">{{ item.title }}</a></h2>
-            <p class="protocol">{{ item.protocol }}</p><time [attr.datetime]="item.created_at">{{ i18n.formatDate(item.created_at, {dateStyle: 'medium', timeStyle: 'short'}) }}</time>
+            <p class="protocol">{{ item.protocol }}</p><time [attr.datetime]="i18n.toIsoDateTime(item.created_at)">{{ i18n.formatTableDateTime(item.created_at) }}</time>
           </article></li>
         }</ul>
         <syn-pagination [page]="result.pagination.page" [pages]="result.pagination.pages" (pageChange)="navigate($event)" />

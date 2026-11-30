@@ -33,10 +33,10 @@ router = APIRouter(
 )
 
 ERROR_RESPONSES = {
-    403: {"model": ErrorResponse, "description": "Acao nao autorizada"},
-    404: {"model": ErrorResponse, "description": "Recurso nao encontrado"},
+    403: {"model": ErrorResponse, "description": "Ação não autorizada"},
+    404: {"model": ErrorResponse, "description": "Recurso não encontrado"},
     409: {"model": ErrorResponse, "description": "Conflito de integridade"},
-    422: {"model": ErrorResponse, "description": "Parametros invalidos"},
+    422: {"model": ErrorResponse, "description": "Parâmetros inválidos"},
     503: {"model": ErrorResponse, "description": "Identidade indisponivel"},
 }
 
@@ -285,7 +285,7 @@ class PostgresAccessRepository:
         with self._connect() as connection, connection.cursor() as cursor:
             if not is_global_admin(cursor, actor_id):
                 raise ApiError(
-                    403, "access_denied", "Acao administrativa nao autorizada"
+                    403, "access_denied", "Ação administrativa não autorizada"
                 )
 
     @staticmethod
@@ -383,7 +383,7 @@ class PostgresAccessRepository:
                 before = cursor.fetchone()
                 if before is None:
                     raise ApiError(
-                        404, "access_resource_not_found", "Recurso nao encontrado"
+                        404, "access_resource_not_found", "Recurso não encontrado"
                     )
                 cursor.execute(
                     """
@@ -427,9 +427,9 @@ class PostgresAccessRepository:
     def _version_or_not_found(cursor, table: str, entity_id: UUID) -> None:
         cursor.execute(f"SELECT 1 FROM synergia.{table} WHERE id = %s", (entity_id,))  # noqa: S608
         if cursor.fetchone() is None:
-            raise ApiError(404, "access_resource_not_found", "Recurso nao encontrado")
+            raise ApiError(404, "access_resource_not_found", "Recurso não encontrado")
         raise ApiError(
-            409, "access_version_conflict", "O recurso foi alterado por outra operacao"
+            409, "access_version_conflict", "O recurso foi alterado por outra operação"
         )
 
     def _active_admin_count(self, cursor) -> int:
@@ -450,7 +450,7 @@ class PostgresAccessRepository:
             before = cursor.fetchone()
             if before is None:
                 raise ApiError(
-                    404, "access_resource_not_found", "Recurso nao encontrado"
+                    404, "access_resource_not_found", "Recurso não encontrado"
                 )
             cursor.execute(
                 """
@@ -538,7 +538,7 @@ class PostgresAccessRepository:
             before = cursor.fetchone()
             if before is None:
                 raise ApiError(
-                    404, "access_resource_not_found", "Recurso nao encontrado"
+                    404, "access_resource_not_found", "Recurso não encontrado"
                 )
             cursor.execute(
                 """
@@ -579,7 +579,7 @@ class PostgresAccessRepository:
             before = cursor.fetchone()
             if before is None:
                 raise ApiError(
-                    404, "access_resource_not_found", "Recurso nao encontrado"
+                    404, "access_resource_not_found", "Recurso não encontrado"
                 )
             cursor.execute(
                 """
@@ -733,7 +733,7 @@ class PostgresAccessRepository:
                 raise ApiError(
                     409,
                     "invalid_organization_scope",
-                    "A organizacao informada nao e um escopo ativo",
+                    "A organização informada não é um escopo ativo",
                 )
 
     def grant(
@@ -984,7 +984,7 @@ class PostgresAccessRepository:
 def get_access_repository() -> Generator[AccessRepository, None, None]:
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
-        raise ApiError(500, "database_not_configured", "Banco de dados indisponivel")
+        raise ApiError(500, "database_not_configured", "Banco de dados indisponível")
     yield PostgresAccessRepository(database_url)
 
 
@@ -1038,7 +1038,7 @@ def get_group(group_id: UUID, repository: Repository, actor: CurrentActor) -> di
     _authorize(repository, actor)
     result = repository.get_group(group_id)
     if result is None:
-        raise ApiError(404, "access_resource_not_found", "Recurso nao encontrado")
+        raise ApiError(404, "access_resource_not_found", "Recurso não encontrado")
     return result
 
 
@@ -1112,7 +1112,7 @@ def get_role(role_id: UUID, repository: Repository, actor: CurrentActor) -> dict
     _authorize(repository, actor)
     result = repository.get_role(role_id)
     if result is None:
-        raise ApiError(404, "access_resource_not_found", "Recurso nao encontrado")
+        raise ApiError(404, "access_resource_not_found", "Recurso não encontrado")
     return result
 
 

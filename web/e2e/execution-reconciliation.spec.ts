@@ -83,8 +83,8 @@ test('reconciles 3/2/9 across the real dashboard, catalog, detail and TV, preser
   await assertCut(page);
   await assertCategories(page, '.outcome-totals div');
   await expect(page.locator('.execution-row')).toHaveCount(14);
-  await expect(page.locator('.execution-row').filter({ hasText: 'e2e193-b-' })).toHaveCount(0);
-  await page.locator('.execution-row').filter({ hasText: 'e2e193-a-13' }).click();
+  await expect(page.locator('.execution-row[data-execution-id^="e2e193-b-"]')).toHaveCount(0);
+  await page.locator('.execution-row[data-execution-id="e2e193-a-13"]').click();
   await expect(page.locator('.lifecycle-badge')).toHaveText('Ignoradas por duplicidade');
   await expect(page.locator('.persisted-state')).toHaveAttribute('title', 'duplicate');
   await page.getByRole('button', { name: /voltar ao monitor/i }).click();
@@ -107,7 +107,7 @@ test('reconciles 3/2/9 across the real dashboard, catalog, detail and TV, preser
 test('keeps complete totals beyond page 25 and filters by outcome without reinterpreting legacy links', async ({ page }) => {
   await login(page);
   await page.goto('/executions');
-  await expect(page.locator('.results-heading')).toContainText('30 resultado(s)');
+  await expect(page.locator('.results-heading')).toContainText('30 resultados');
   await expect(page.locator('.execution-row')).toHaveCount(20);
   await page.getByRole('link', { name: /abrir modo tv/i }).click();
   await expect(page.locator('.tv-kpi strong').first()).toHaveText('30');
@@ -117,7 +117,7 @@ test('keeps complete totals beyond page 25 and filters by outcome without reinte
   await expect(page.locator('.tv-source-card')).toHaveCount(3);
   await expect(page.locator('.tv-source-card')).toContainText(['N-FP', 'OWM', 'Fonte não informada']);
   await page.goto(`/executions?${cut}&outcome=skipped_duplicate`);
-  await expect(page.locator('.results-heading')).toContainText('9 resultado(s)');
+  await expect(page.locator('.results-heading')).toContainText('9 resultados');
   await page.getByRole('link', { name: /abrir modo tv/i }).click();
   await expect(page.locator('.tv-kpi[data-outcome="skipped_duplicate"] strong')).toHaveText('9');
   await expect(page.locator('.tv-kpi[data-outcome="completed"] strong')).toHaveText('0');
@@ -129,22 +129,22 @@ test('keeps complete totals beyond page 25 and filters by outcome without reinte
   expect((await (await legacyDashboardResponse).json()).execution_summary.filters.lifecycle).toBe('completed');
   await expect(page.locator('.indicator-value').first()).toHaveText('12');
   await page.goto(`/executions?${cut}&lifecycle=completed`);
-  await expect(page.locator('.results-heading')).toContainText('12 resultado(s)');
+  await expect(page.locator('.results-heading')).toContainText('12 resultados');
   await page.locator('.catalog-filters summary').click();
   const legacyCatalogResponse = api(page, '/executions/summary');
   await page.getByRole('button', { name: 'Aplicar filtros', exact: true }).click();
   expect((await (await legacyCatalogResponse).json()).filters.lifecycle).toBe('completed');
-  await expect(page.locator('.results-heading')).toContainText('12 resultado(s)');
+  await expect(page.locator('.results-heading')).toContainText('12 resultados');
   await page.locator('#execution-outcome').selectOption('partial');
   await page.getByRole('button', { name: 'Aplicar filtros', exact: true }).click();
-  await expect(page.locator('.results-heading')).toContainText('2 resultado(s)');
+  await expect(page.locator('.results-heading')).toContainText('2 resultados');
   await expect.poll(() => new URL(page.url()).searchParams.has('lifecycle')).toBe(false);
 });
 
 test('keeps a complete stale frame on refresh failure and clears it on authorization loss', async ({ page }) => {
   await login(page);
   await page.goto(`/executions?${cut}`);
-  await expect(page.locator('.results-heading')).toContainText('14 resultado(s)');
+  await expect(page.locator('.results-heading')).toContainText('14 resultados');
   await page.route(/\/executions\/summary(?:\?|$)/, route => route.fulfill({ status: 503, json: { error: { code: 'synthetic_unavailable', message: 'Unavailable', details: {} } } }));
   await page.locator('.catalog-filters summary').click();
   await page.locator('#execution-outcome').selectOption('completed');

@@ -1,16 +1,15 @@
 name: synergia
 
-x-backend-environment: &backend-environment
+x-common-backend-environment: &common-backend-environment
   PGHOST: postgres
   PGPORT: "5432"
   PGDATABASE: ${POSTGRES_DB:-synergia}
-  PGUSER: ${POSTGRES_USER:-synergia}
-  PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD explicitly}
   IMPORT_STORAGE_DIR: /var/lib/synergia/imports
   INGESTION_ALLOWED_SHEETS: ${INGESTION_ALLOWED_SHEETS:-}
   PROFILE_AVATAR_STORAGE_ROOT: /var/lib/synergia/avatars
   EMAIL_CAPTURE_PATH: /var/lib/synergia/email-capture/messages.jsonl
   SYNERGIA_ENV: ${SYNERGIA_ENV:?Set SYNERGIA_ENV explicitly}
+  SYNERGIA_API_DOCS_ENABLED: ${SYNERGIA_API_DOCS_ENABLED:-}
   SYNERGIA_LOCAL_AUTH_ENABLED: ${SYNERGIA_LOCAL_AUTH_ENABLED:-false}
   SYNERGIA_AI_ASSISTANCE_ENABLED: ${SYNERGIA_AI_ASSISTANCE_ENABLED:-false}
   SYNERGIA_AI_ASSISTANCE_GENERATION_ENABLED: ${SYNERGIA_AI_ASSISTANCE_GENERATION_ENABLED:-true}
@@ -42,6 +41,16 @@ x-backend-environment: &backend-environment
   SYNERGIA_API_ORIGIN: ${SYNERGIA_API_ORIGIN:-http://localhost:8000}
   RATE_LIMIT_KEY_SECRET: ${RATE_LIMIT_KEY_SECRET:-synergia-local-rate-limit-key-change-me}
   OBSERVABILITY_LOG_LEVEL: ${OBSERVABILITY_LOG_LEVEL:-INFO}
+
+# Runtime identity: least-privilege DML only; never receives admin or migrator secrets.
+x-runtime-db-environment: &runtime-db-environment
+  PGUSER: ${DB_RUNTIME_USER:-${POSTGRES_USER:-synergia}}
+  PGPASSWORD: ${DB_RUNTIME_PASSWORD:-${POSTGRES_PASSWORD:?Set DB_RUNTIME_PASSWORD or POSTGRES_PASSWORD explicitly}}
+
+# Migrator identity: DDL/migration ownership only; injected exclusively into migrate.
+x-migrator-db-environment: &migrator-db-environment
+  PGUSER: ${DB_MIGRATOR_USER:-${POSTGRES_USER:-synergia}}
+  PGPASSWORD: ${DB_MIGRATOR_PASSWORD:-${POSTGRES_PASSWORD:?Set DB_MIGRATOR_PASSWORD or POSTGRES_PASSWORD explicitly}}
   MIGRATION_BASELINE_THROUGH: ${MIGRATION_BASELINE_THROUGH:-}
 
 # Only backend and collector receive the N-FP credential, never web/migrations.
@@ -89,7 +98,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     command: ["python", "-c", "print('deployment configuration valid')"]
-    environment: *backend-environment
+    environment:
+      <<: [*common-backend-environment, *runtime-db-environment]
     restart: "no"
 
   postgres:
@@ -102,7 +112,7 @@ services:
       config-check:
         condition: service_completed_successfully
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - synergia-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -119,7 +129,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     command: ["python", "scripts/apply_migrations.py"]
-    environment: *backend-environment
+    environment:
+      <<: [*common-backend-environment, *migrator-db-environment]
     depends_on:
       postgres:
         condition: service_healthy
@@ -131,7 +142,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      <<: [*backend-environment, *email-environment, *nfp-environment]
+      <<: [*common-backend-environment, *runtime-db-environment, *email-environment, *nfp-environment]
       SYNERGIA_AI_QUALITY_MODEL_ENABLED: ${SYNERGIA_AI_QUALITY_MODEL_ENABLED:-false}
       SYNERGIA_AI_QUALITY_ENDPOINT: ${SYNERGIA_AI_QUALITY_ENDPOINT:-http://127.0.0.1:11434}
       RATE_LIMIT_AI_QUALITY_GENERATE_LIMIT: ${RATE_LIMIT_AI_QUALITY_GENERATE_LIMIT:-3}
@@ -165,7 +176,7 @@ services:
       dockerfile: backend/Dockerfile
     command: ["python", "-m", "app.nfp_worker"]
     environment:
-      <<: [*backend-environment, *nfp-environment]
+      <<: [*common-backend-environment, *runtime-db-environment, *nfp-environment]
     volumes:
       - synergia-application-data:/var/lib/synergia
     depends_on:
@@ -183,7 +194,7 @@ services:
       dockerfile: backend/Dockerfile
     command: ["python", "scripts/process_email_notifications.py"]
     environment:
-      <<: [*backend-environment, *email-environment, *email-secret-environment]
+      <<: [*common-backend-environment, *runtime-db-environment, *email-environment, *email-secret-environment]
     volumes:
       - synergia-application-data:/var/lib/synergia
     depends_on:
@@ -200,7 +211,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     command: ["python", "scripts/process_graylog.py", "--config", "/run/synergia-graylog/config.json", "run", "--allow-network"]
-    environment: *backend-environment
+    environment:
+      <<: [*common-backend-environment, *runtime-db-environment]
     volumes:
       - type: bind
         source: ${GRAYLOG_CONFIG_DIR:-/dev/null}

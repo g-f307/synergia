@@ -100,7 +100,7 @@ def bootstrap():
             connection.execute(
                 "INSERT INTO synergia.user_emails "
                 "(user_id,email,is_primary,is_verified,verified_at) "
-                "VALUES (%s,%s,true,true,now()) ON CONFLICT DO NOTHING",
+                "VALUES (%s,%s,true,false,NULL) ON CONFLICT DO NOTHING",
                 (user, f"coverage-{label}.e2e@example.invalid"),
             )
             connection.execute(

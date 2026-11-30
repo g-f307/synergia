@@ -374,8 +374,12 @@ def test_rollback_preserves_new_templates_used_by_notification_and_delivery(
         )
         cursor.execute(
             """INSERT INTO synergia.user_emails (
-                   user_id, email, is_primary, is_verified, verified_at
-               ) VALUES (%s, %s, true, true, now())""",
+                   user_id, email, is_primary, is_verified, verified_at,
+                   verification_status, verification_provider
+               ) VALUES (
+                   %s, %s, true, true, now(),
+                   'verified_by_provider', 'corporate_idp'
+               )""",
             (actor_id, f"rollback-{suffix}@example.test"),
         )
         cursor.execute(
@@ -463,7 +467,7 @@ def test_rollback_preserves_new_templates_used_by_notification_and_delivery(
         try:
             cursor.execute(
                 (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-                 "0043_create_nfp_synchronization.down.sql").read_text(),
+                 "0045_create_nfp_synchronization.down.sql").read_text(),
                 prepare=False,
             )
             cursor.execute(

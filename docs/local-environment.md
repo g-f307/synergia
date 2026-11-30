@@ -99,33 +99,47 @@ docker compose exec -T postgres psql -U synergia -d synergia \
 
 ## 3. Backend
 
-PowerShell:
+Os arquivos `requirements.txt` e `requirements-dev.txt` mantêm apenas a intenção
+de dependências. A instalação reproduzível utiliza locks resolvidos com hashes
+(`--require-hashes`) e validação via `pip check`.
 
-```powershell
-Set-Location backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m ruff check .
-.\.venv\Scripts\python.exe -m pytest -q -m "not integration"
-.\.venv\Scripts\python.exe -m pytest -q -m "security and not integration"
-.\.venv\Scripts\python.exe -m pytest -q -m integration tests
-.\.venv\Scripts\python.exe -m compileall -q app
-Set-Location ..
-```
-
-Shell POSIX:
+Shell POSIX (Linux / WSL2 — Python 3.12):
 
 ```bash
 cd backend
 python -m venv .venv
 . .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev-py312.lock
+pip check
 ruff check .
 pytest -q -m "not integration"
 pytest -q -m "security and not integration"
 pytest -q -m integration tests
 python -m compileall -q app
 cd ..
+```
+
+PowerShell (Windows nativo — Python 3.12):
+
+> `backend/requirements-dev-py312.lock` é resolvido para Linux/WSL (inclui
+> `uvloop` sem marcador de plataforma). No Windows nativo, consuma o lock
+> versionado dedicado `backend/requirements-dev-py312-win.lock` (que substitui
+> `uvloop` pelas dependências de plataforma Windows `colorama` e `tzdata`),
+> sempre com `--require-hashes` e `pip check`. A regeneração de locks é
+> procedimento separado de manutenção documentado em
+> [`docs/deployment/supply-chain-locking.md`](deployment/supply-chain-locking.md).
+
+```powershell
+Set-Location backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev-py312-win.lock
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m pytest -q -m "not integration"
+.\.venv\Scripts\python.exe -m pytest -q -m "security and not integration"
+.\.venv\Scripts\python.exe -m pytest -q -m integration tests
+.\.venv\Scripts\python.exe -m compileall -q app
+Set-Location ..
 ```
 
 Os testes de integração usam `DATABASE_URL` e pressupõem migrations aplicadas.

@@ -8,6 +8,10 @@ import psycopg
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.display_context import (
+    DuplicateOriginContext,
+    build_duplicate_origin_context,
+)
 from app.execution import TERMINAL_STATES, ExecutionState
 from app.execution_summary import start_execution_snapshot
 from app.ingestion_budget import LIMIT_GUIDANCE
@@ -73,6 +77,10 @@ class ImportResultSummary(BaseModel):
     inspection_reason_code: str | None = None
     duplicate_of_execution_id: str | None = Field(
         default=None, description="Referência somente se autorizada por import.read."
+    )
+    duplicate_of: DuplicateOriginContext | None = Field(
+        default=None,
+        description="Contexto do original quando autorizado por import.read.",
     )
 
 
@@ -140,6 +148,21 @@ def project_import_result(row: dict) -> ImportResultSummary:
             if row["failure_reason"] == "preparation_error"
             else ImportSummaryReason.UNAVAILABLE
         )
+    authorized_duplicate_id = (
+        row["authorized_duplicate_id"]
+        if reason == ImportSummaryReason.DUPLICATE
+        else None
+    )
+    duplicate_of = (
+        build_duplicate_origin_context(
+            execution_id=authorized_duplicate_id,
+            started_at=row.get("authorized_duplicate_started_at"),
+            submitted_by_display_name=row.get("authorized_duplicate_actor_name"),
+            status=row.get("authorized_duplicate_status") or "completed",
+        )
+        if authorized_duplicate_id is not None
+        else None
+    )
     return ImportResultSummary(
         execution_id=row["execution_id"],
         execution_status=status,
@@ -149,11 +172,8 @@ def project_import_result(row: dict) -> ImportResultSummary:
         generated_at=row["generated_at"].astimezone(UTC),
         reason_code=reason,
         inspection_reason_code=inspection_reason,
-        duplicate_of_execution_id=(
-            row["authorized_duplicate_id"]
-            if reason == ImportSummaryReason.DUPLICATE
-            else None
-        ),
+        duplicate_of_execution_id=authorized_duplicate_id,
+        duplicate_of=duplicate_of,
     )
 
 
@@ -179,6 +199,9 @@ def read_import_result_summary(
                       rejection.id AS rejected_inspection_id,
                       rejection.reason_code AS inspection_reason_code,
                       previous.id AS authorized_duplicate_id,
+                      previous.started_at AS authorized_duplicate_started_at,
+                      previous.status AS authorized_duplicate_status,
+                      prev_user.display_name AS authorized_duplicate_actor_name,
                       transaction_timestamp() AS generated_at
                FROM synergia.executions e
                CROSS JOIN (SELECT %s::uuid[] AS organization_ids) allowed
@@ -193,6 +216,9 @@ def read_import_result_summary(
                 AND previous.organization_id IS NOT NULL
                 AND (allowed.organization_ids IS NULL
                      OR previous.organization_id=ANY(allowed.organization_ids))
+               LEFT JOIN synergia.identity_users prev_user
+                 ON prev_user.id=previous.initiated_by_user_id
+                AND prev_user.status='active'
                WHERE e.id=%s AND e.organization_id IS NOT NULL
                  AND (allowed.organization_ids IS NULL
                       OR e.organization_id=ANY(allowed.organization_ids))""",

@@ -1,14 +1,16 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { catchError, forkJoin, map, of, switchMap, tap } from 'rxjs';
 
+import { RouteContextService } from '../../core/route-context.service';
 import { SessionService } from '../../core/session.service';
 import { ApiFailure } from '../../shared/api/api-error';
+import { freeTextDisplay, priorityLabel as businessPriorityLabel, processingStatusLabel, reportBucketDisplay, sortPriorityEntries } from '../../shared/i18n/business-labels';
+import { actorDisplayName, executionContextSummary } from '../../shared/i18n/display-context';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { BadgeComponent, ModalComponent, PaginationComponent, ResponsiveTableComponent, StateComponent, UiState } from '../../shared/ui/ui-kit';
-import { PENDING_PRIORITY_KEYS } from '../pending/pending-labels';
-import { REPORT_COMPLETENESS_KEYS, REPORT_DATA_STATE_KEYS, REPORT_STATE_KEYS, REPORT_TYPE_KEYS } from './report-labels';
+import { REPORT_COMPLETENESS_KEYS, REPORT_STATE_KEYS, REPORT_TYPE_KEYS } from './report-labels';
 import { OqcReportData, OqcReportRow, ReportCompleteness, ReportDetail, ReportExportFormat, ReportPage, ReportPolicy, ReportState, ReportType, ReportVersion, WorkorderReportData, WorkorderReportRow } from './report.models';
 import { ReportService } from './report.service';
 
@@ -26,6 +28,8 @@ export class ReportDetailComponent {
   readonly router = inject(Router);
   private readonly api = inject(ReportService);
   private readonly route = inject(ActivatedRoute);
+  private readonly routeContext = inject(RouteContextService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly reportId = this.route.snapshot.paramMap.get('reportId') ?? '';
   readonly loading = signal(true);
   readonly report = signal<ReportDetail | null>(null);
@@ -64,6 +68,7 @@ export class ReportDetailComponent {
       next: (value) => { this.policy.set(value); this.policyFailure.set(null); if (!value.export_formats.includes(this.selectedFormat())) this.selectedFormat.set(value.export_formats[0] ?? 'csv'); },
       error: (failure: ApiFailure) => this.policyFailure.set(failure)
     });
+    this.destroyRef.onDestroy(() => this.routeContext.clear());
     this.route.queryParamMap.pipe(
       tap((params) => { this.readParams(params); this.loading.set(true); this.failure.set(null); this.historyFailure.set(null); }),
       switchMap((params) => {
@@ -79,6 +84,7 @@ export class ReportDetailComponent {
       takeUntilDestroyed()
     ).subscribe(({ value, failure }) => {
       this.report.set(value?.report ?? null); this.history.set(value?.history.value ?? null);
+      if (value?.report) this.routeContext.setDetail(`${this.typeLabel(value.report.report_type)} v${value.report.version}`);
       this.historyFailure.set(value?.history.failure ?? null); this.failure.set(failure); this.loading.set(false);
     });
   }
@@ -117,10 +123,21 @@ export class ReportDetailComponent {
     });
   }
   typeLabel(value: ReportType): string { return this.i18n.t(REPORT_TYPE_KEYS[value]); }
+  executionContextLabel(item: ReportVersion): string {
+    return item.execution_display_context
+      ? executionContextSummary(this.i18n, { display_context: item.execution_display_context }, true)
+      : item.execution_id;
+  }
+  responsibleLabel(item: ReportVersion): string {
+    return actorDisplayName(this.i18n, item.requested_by_display_name);
+  }
   stateLabel(value: ReportState): string { return this.i18n.t(REPORT_STATE_KEYS[value]); }
   completenessLabel(value: ReportCompleteness | null): string { return value ? this.i18n.t(REPORT_COMPLETENESS_KEYS[value]) : this.i18n.t('common.notAvailable'); }
-  dataStateLabel(value: string): string { return this.i18n.t(REPORT_DATA_STATE_KEYS[value] ?? 'common.notAvailable'); }
-  priorityLabel(value: string | null): string { return value ? this.i18n.t(PENDING_PRIORITY_KEYS[value] ?? 'common.notAvailable') : this.i18n.t('common.notAvailable'); }
+  dataStateLabel(value: string): string { return processingStatusLabel(this.i18n, value); }
+  priorityLabel(value: string | null): string { return businessPriorityLabel(this.i18n, value); }
+  bucketLabel(value: string): string { return reportBucketDisplay(this.i18n, value); }
+  reasonLabel(value: string | null | undefined): string { return freeTextDisplay(this.i18n, value); }
+  priorityEntries(value: Record<string, number> | undefined): Array<[string, number]> { return sortPriorityEntries(value); }
   tone(item: ReportVersion): UiState { if (item.state === 'failed') return 'error'; if (item.completeness === 'partial') return 'partial'; if (this.isStale()) return 'stale'; if (item.state === 'cancelled') return 'unavailable'; return 'success'; }
   workorderData(): WorkorderReportData | null { const data = this.report()?.data; return data?.kind === 'workorder_consolidated' ? data : null; }
   oqcData(): OqcReportData | null { const data = this.report()?.data; return data?.kind === 'oqc_summary' ? data : null; }
@@ -136,7 +153,7 @@ export class ReportDetailComponent {
     return Object.entries(this.report()?.filters ?? {}).map(([key, value]) => {
       if (key === 'state') return [labels[key], this.dataStateLabel(String(value))];
       if (key === 'priority') return [labels[key], this.priorityLabel(String(value))];
-      if ((key === 'date_from' || key === 'date_to') && typeof value === 'string') return [labels[key], this.i18n.formatDate(`${value}T12:00:00Z`, { dateStyle: 'medium' })];
+      if ((key === 'date_from' || key === 'date_to') && typeof value === 'string') return [labels[key], this.i18n.formatDateOnly(`${value}T12:00:00Z`)];
       return [labels[key] ?? key, String(value)];
     });
   }

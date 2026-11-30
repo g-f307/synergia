@@ -428,7 +428,7 @@ def test_manual_rollback_preserves_receipts_and_canonical_audit(
         try:
             connection.execute(
                 (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-                 "0043_create_nfp_synchronization.down.sql").read_text(),
+                 "0045_create_nfp_synchronization.down.sql").read_text(),
                 prepare=False,
             )
             connection.execute(

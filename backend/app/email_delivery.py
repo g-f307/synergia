@@ -119,6 +119,9 @@ class EmailDeliveryRepository:
                          WHEN NOT COALESCE(
                            (u.notification_preferences->>'email')::boolean, true
                          ) THEN 'preference_disabled'
+                         WHEN address.normalized_email IS NULL
+                           AND legacy_address.has_legacy THEN
+                           'legacy_attestation_not_verified'
                          WHEN address.normalized_email IS NULL THEN 'unverified_address'
                          ELSE NULL
                        END,
@@ -132,9 +135,17 @@ class EmailDeliveryRepository:
                     FROM synergia.user_emails
                     WHERE user_id = u.id AND disabled_at IS NULL
                       AND is_verified AND verified_at IS NOT NULL
+                      AND verification_status = 'verified_by_provider'
                     ORDER BY is_primary DESC, id
                     LIMIT 1
                 ) address ON true
+                LEFT JOIN LATERAL (
+                    SELECT EXISTS (
+                        SELECT 1 FROM synergia.user_emails
+                        WHERE user_id = u.id AND disabled_at IS NULL
+                          AND verification_status = 'legacy_admin_attested'
+                    ) AS has_legacy
+                ) legacy_address ON true
                 LEFT JOIN LATERAL (
                     SELECT correlation_id
                     FROM synergia.notification_events
@@ -271,6 +282,7 @@ class EmailDeliveryRepository:
                         WHERE user_id = n.recipient_user_id
                           AND disabled_at IS NULL AND is_verified
                           AND verified_at IS NOT NULL
+                          AND verification_status = 'verified_by_provider'
                         ORDER BY is_primary DESC, id LIMIT 1
                     ) address ON true
                     JOIN synergia.identity_users u ON u.id = n.recipient_user_id

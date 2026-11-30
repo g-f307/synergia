@@ -9,10 +9,23 @@ export interface AdminPage<T> {
 
 export type UserStatus = 'pending' | 'active' | 'blocked' | 'inactive';
 
+export type EmailVerificationStatus =
+  | 'unverified'
+  | 'legacy_admin_attested'
+  | 'verified_by_provider';
+
 export interface UserEmail {
   email: string;
   is_primary: boolean;
   is_verified: boolean;
+  verification_status?: EmailVerificationStatus;
+  verified_at?: string | null;
+  legacy_attested_at?: string | null;
+}
+
+export interface UserEmailWrite {
+  email: string;
+  is_primary: boolean;
 }
 
 export interface AdminUser {

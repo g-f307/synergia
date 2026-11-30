@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, Page, test, TestInfo } from '@playwright/test';
 
-const api = `http://127.0.0.1:${process.env.E2E_API_PORT ?? '14235'}`;
-const web = `http://127.0.0.1:${process.env.E2E_WEB_PORT ?? '14234'}`;
+const apiPorts = new Set([process.env.E2E_API_PORT ?? '8000', '14235']);
+const defaultOrigin = `http://127.0.0.1:${process.env.E2E_WEB_PORT ?? '4200'}`;
 const org = '23400000-0000-4000-8000-000000000001';
 const id = '23400000-0000-4000-8000-000000000002';
 
@@ -10,9 +10,10 @@ async function contracts(page: Page, state = 'completed', locale = 'pt-BR') {
   let creates = 0;
   let enabled = false;
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route(`${api}/**`, async route => {
+  await page.route((url) => url.hostname === '127.0.0.1' && apiPorts.has(url.port), async route => {
     const request = route.request(), url = new URL(request.url());
-    const headers = { 'access-control-allow-origin': web, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization,content-type' };
+    const origin = request.headers()['origin'] ?? defaultOrigin;
+    const headers = { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'authorization,content-type' };
     const json = (body: unknown, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(body) });
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     if (url.pathname === '/auth/refresh') return json({ access_token: 'synthetic-token', token_type: 'Bearer', expires_in: 3600, session_id: id });

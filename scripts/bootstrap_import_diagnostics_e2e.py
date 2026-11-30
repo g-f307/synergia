@@ -101,7 +101,7 @@ def seed() -> None:
             connection.execute(
                 "INSERT INTO synergia.user_emails "
                 "(user_id,email,is_primary,is_verified,verified_at) "
-                "VALUES (%s,%s,true,true,now()) ON CONFLICT DO NOTHING",
+                "VALUES (%s,%s,true,false,NULL) ON CONFLICT DO NOTHING",
                 (user, f"imports-{label}.e2e@example.invalid"),
             )
             for key in (permission, *(["import.read"] if label == "creator" else [])):

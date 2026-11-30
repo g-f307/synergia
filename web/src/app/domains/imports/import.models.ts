@@ -1,3 +1,6 @@
+import type { DuplicateOriginContext } from '../../shared/i18n/display-context';
+export type { DuplicateOriginContext } from '../../shared/i18n/display-context';
+
 export const importSources = ['N-FP', 'OWM', 'GMES/OQC', 'TMS', 'WO Status', 'Total Decision'] as const;
 export type ImportSource = typeof importSources[number];
 
@@ -12,6 +15,7 @@ export interface ImportStatus {
   finished_at: string | null;
   failure_reason: string | null;
   duplicate_of_execution_id: string | null;
+  duplicate_of?: DuplicateOriginContext | null;
 }
 
 export interface FileInspection {
@@ -48,6 +52,7 @@ export interface ImportResultSummary {
   reason_code: string;
   inspection_reason_code: string | null;
   duplicate_of_execution_id: string | null;
+  duplicate_of?: DuplicateOriginContext | null;
   /** Response-header metadata, added by the client; absent from the JSON body. */
   correlationId?: string | null;
 }

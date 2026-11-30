@@ -546,7 +546,7 @@ class Laboratory:
             connection.execute(
                 """INSERT INTO synergia.user_emails
                 (user_id, email, is_primary, is_verified, verified_at)
-                VALUES (%s, %s, true, true, now())""",
+                VALUES (%s, %s, true, false, NULL)""",
                 (user_id, email),
             )
             connection.execute(

@@ -1,3 +1,6 @@
+import type { ExecutionDisplayContext } from '../../shared/i18n/display-context';
+export type { ExecutionDisplayContext } from '../../shared/i18n/display-context';
+
 export type ReportType = 'workorder_consolidated' | 'oqc_summary';
 export type ReportState = 'generating' | 'succeeded' | 'failed' | 'cancelled';
 export type ReportCompleteness = 'complete' | 'partial';
@@ -33,6 +36,7 @@ export interface ReportVersion {
   completeness: ReportCompleteness | null;
   organization_id: string;
   execution_id: string;
+  execution_display_context?: ExecutionDisplayContext | null;
   requested_by_user_id: string;
   requested_by_display_name: string | null;
   reference_at: string;

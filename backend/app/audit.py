@@ -269,7 +269,7 @@ def sanitize_event(row: dict) -> AuditEvent:
     if SENSITIVE.search(result.resource_type):
         result.resource_id = "[redacted]"
     if result.occurred_at.utcoffset() is None:
-        raise ApiError(500, "audit_invalid_event", "Evento sem fuso horario")
+        raise ApiError(500, "audit_invalid_event", "Evento sem fuso horário")
     result.occurred_at = result.occurred_at.astimezone(UTC)
     return result
 
@@ -382,7 +382,7 @@ class AuditRepository:
 def get_audit_repository() -> Generator[AuditRepository, None, None]:
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
-        raise ApiError(503, "database_not_configured", "Auditoria indisponivel")
+        raise ApiError(503, "database_not_configured", "Auditoria indisponível")
     yield AuditRepository(database_url)
 
 
@@ -400,7 +400,7 @@ def authorize_scope(
         # The requested organization is untrusted: logging it as a foreign key
         # would distinguish nonexistent organizations by failing with a 500.
         authorization.audit_denial(actor, permissions[-1], request)
-        raise ApiError(403, "access_denied", "Acao nao autorizada")
+        raise ApiError(403, "access_denied", "Ação não autorizada")
 
 
 def csv_cell(value: object) -> str:
@@ -453,7 +453,7 @@ def render_export(
             )
         content = output.getvalue().encode("utf-8")
     if len(content) > MAX_BYTES:
-        raise ApiError(413, "audit_size_limit", "Divida o periodo da exportacao")
+        raise ApiError(413, "audit_size_limit", "Divida o período da exportação")
     return content
 
 

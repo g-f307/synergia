@@ -8,7 +8,7 @@
         <article class="detail">
           <p class="protocol">{{ item.protocol }}</p><h1>{{ item.title }}</h1>
           <div class="actions"><span class="badge">{{ i18n.t(item.kind === 'bug' ? 'feedback.bug' : 'feedback.suggestion') }}</span><span class="badge">{{ i18n.t(api.stateKey(item.state)) }}</span></div>
-          <p class="hint">{{ item.source_route }} · <time [attr.datetime]="item.created_at">{{ i18n.formatDate(item.created_at, {dateStyle:'medium',timeStyle:'short'}) }}</time></p>
+          <p class="hint">{{ item.source_route }} · <time [attr.datetime]="i18n.toIsoDateTime(item.created_at)">{{ i18n.formatDetailDateTime(item.created_at) }}</time></p>
           <h2>{{ i18n.t('feedback.description') }}</h2><p class="plain">{{ item.description }}</p>
           @if (item.expected_result) { <h2>{{ i18n.t('feedback.expected') }}</h2><p class="plain">{{ item.expected_result }}</p> }
           @if (item.observed_result) { <h2>{{ i18n.t('feedback.observed') }}</h2><p class="plain">{{ item.observed_result }}</p> }
@@ -28,7 +28,7 @@
         @if (saved()) { <p role="status">{{ i18n.t('feedback.saved') }}</p> }
         <section class="history"><h2>{{ i18n.t('feedback.history') }}</h2>
           <ol>@for (event of item.history; track event.id) {
-            <li><strong>{{ i18n.t(api.stateKey(event.to_state)) }}</strong> · <time [attr.datetime]="event.occurred_at">{{ i18n.formatDate(event.occurred_at, {dateStyle:'medium',timeStyle:'short'}) }}</time>
+            <li><strong>{{ i18n.t(api.stateKey(event.to_state)) }}</strong> · <time [attr.datetime]="i18n.toIsoDateTime(event.occurred_at)">{{ i18n.formatDetailDateTime(event.occurred_at) }}</time>
               <p class="hint">{{ i18n.t('feedback.actor') }}: {{ event.actor_user_id }}</p>
               @if (event.from_state) { <p>{{ i18n.t('feedback.previous') }}: {{ i18n.t(api.stateKey(event.from_state)) }}</p> }
               @if (event.reason) { <p class="plain">{{ event.reason }}</p> }

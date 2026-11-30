@@ -87,23 +87,72 @@ describe('ExecutionSearchComponent', () => {
 
     const heading = fixture.nativeElement.querySelector('.results-heading') as HTMLElement;
     expect(heading.textContent).toContain('Execuções encontradas');
-    expect(heading.textContent).toContain('16 resultado(s)');
+    expect(heading.textContent).toContain('16 resultados');
     expect(heading.querySelector('time')?.getAttribute('datetime')).toBe('2026-10-19T07:40:00Z');
     expect(heading.querySelector('time')?.textContent).toContain('19/10/2026');
   });
 
   it('renders execution results as readable operational rows', () => {
     response.next({
-      items: [{ execution_id: 'exec-1', organization_id: 'org-1', status: 'completed', outcome: 'completed', lifecycle: 'completed', attempt: 1, source: 'N-FP', file_types: ['xlsx'], file_count: 1, rows_read: 240, error_count: 0, warning_count: 2, started_at: '2026-10-15T12:00:00Z', finished_at: '2026-10-15T12:02:00Z' }],
-      pagination: { page: 1, page_size: 20, total: 1, pages: 1 }, sort: 'newest', generated_at: '2026-10-19T07:40:00Z'
+      items: [
+        {
+          execution_id: 'exec-1',
+          organization_id: 'org-1',
+          status: 'completed',
+          outcome: 'completed',
+          lifecycle: 'completed',
+          attempt: 1,
+          source: 'N-FP',
+          file_types: ['xlsx'],
+          file_count: 1,
+          rows_read: 240,
+          error_count: 0,
+          warning_count: 2,
+          started_at: '2026-10-15T12:00:00Z',
+          finished_at: '2026-10-15T12:02:00Z',
+          display_context: {
+            source_code: 'N-FP',
+            source_name: 'N-FP',
+            file_name: 'n-fp_turno1.xlsx',
+            file_count: 1,
+            started_at: '2026-10-15T12:00:00Z'
+          }
+        },
+        {
+          execution_id: 'exec-2',
+          organization_id: 'org-1',
+          status: 'completed',
+          outcome: 'completed',
+          lifecycle: 'completed',
+          attempt: 1,
+          source: 'OWM',
+          file_types: ['csv'],
+          file_count: 3,
+          rows_read: 500,
+          error_count: 0,
+          warning_count: 0,
+          started_at: '2026-10-15T12:05:00Z',
+          finished_at: '2026-10-15T12:06:00Z',
+          display_context: {
+            source_code: 'OWM',
+            source_name: 'OWM',
+            file_name: null,
+            file_count: 3,
+            started_at: '2026-10-15T12:05:00Z'
+          }
+        }
+      ],
+      pagination: { page: 1, page_size: 20, total: 2, pages: 1 }, sort: 'newest', generated_at: '2026-10-19T07:40:00Z'
     });
     fixture.detectChanges();
-    const row = fixture.nativeElement.querySelector('.execution-row') as HTMLButtonElement;
+    const rows = fixture.nativeElement.querySelectorAll('.execution-row') as NodeListOf<HTMLButtonElement>;
 
-    expect(row).not.toBeNull();
-    expect(row.textContent).toContain('exec-1');
-    expect(row.querySelector('.status-pill')).not.toBeNull();
-    expect(getComputedStyle(row).color).not.toBe('rgb(255, 255, 255)');
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('Fonte N-FP • n-fp_turno1.xlsx');
+    expect(rows[0].textContent).not.toContain('exec-1');
+    expect(rows[0].querySelector('.status-pill')).not.toBeNull();
+    expect(getComputedStyle(rows[0]).color).not.toBe('rgb(255, 255, 255)');
+    expect(rows[1].textContent).toContain('Fonte OWM • 3 arquivos');
   });
 
   it('uses the aggregate categories instead of recounting the visible page', () => {

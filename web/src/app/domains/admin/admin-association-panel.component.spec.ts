@@ -57,7 +57,7 @@ describe('AdminAssociationPanelComponent', () => {
 
     const dialog = root.querySelector<HTMLElement>('.admin-lifecycle-dialog')!;
     expect(dialog).not.toBeNull();
-    expect(dialog.textContent).toContain('gestor');
+    expect(dialog.textContent).toContain('Gestor');
     expect(api.revoke).not.toHaveBeenCalled();
 
     const reason = dialog.querySelector<HTMLTextAreaElement>('textarea[name="revokeReason"]')!;

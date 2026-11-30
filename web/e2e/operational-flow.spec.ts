@@ -113,9 +113,10 @@ test.describe.serial('integrated operational journey', () => {
     expect(new URL((await filteredCatalogRequest).url()).searchParams.get('date_from'))
       .toBe('2026-09-01T12:30:00Z');
     await expect(page).toHaveURL(new RegExp(`/executions\\?.*execution_id=${executionId}`));
-    await page.locator('button.execution-row').filter({ hasText: executionId }).click();
+    await page.locator(`button.execution-row[data-execution-id="${executionId}"]`).click();
     await expect(page).toHaveURL(new RegExp(`/executions/${executionId}`));
-    await expect(page.getByText(executionId).first()).toBeVisible();
+    await page.locator('details.execution-technical-id > summary').click();
+    await expect(page.locator('details.execution-technical-id code.technical')).toHaveText(executionId);
     await page.getByRole('button', { name: /voltar ao monitor|back to monitor/i }).click();
     await expect(page).toHaveURL(new RegExp(`/executions\\?.*execution_id=${executionId}`));
     await testInfo.attach('execution-catalog-context-desktop', {
@@ -151,7 +152,7 @@ test.describe.serial('integrated operational journey', () => {
       await fileInput.setInputFiles(item.workbook);
       await page.getByRole('button', { name: /enviar|upload/i }).click();
       await expect(page).toHaveURL(/\/imports\/[0-9a-f-]+/, { timeout: 30_000 });
-      await expect(page.getByText(item.source, { exact: true })).toBeVisible();
+      await expect(page.getByText(`Fonte ${item.source}`, { exact: true })).toBeVisible();
       await expect(page.locator('.status-pill')).toContainText(/concluída com erros|completed with errors/i);
       const execution = page.url().split('/').pop() ?? '';
       const summary = page.locator('.summary');
@@ -161,7 +162,7 @@ test.describe.serial('integrated operational journey', () => {
 
       await page.getByTestId('related-execution').click();
       await expect(page).toHaveURL(new RegExp(`/executions/${execution}`));
-      await expect(page.getByText(item.source, { exact: true })).toBeVisible();
+      await expect(page.getByText(`Fonte ${item.source}`, { exact: true })).toBeVisible();
       await expect(page.locator('.persisted-state')).toHaveAttribute('title', 'completed_with_errors');
       await expect(page.locator('.persisted-state')).toContainText(/processamento com erros|processing with errors/i);
       await expect(page.locator('.lifecycle-badge')).toContainText(/com erros|with errors/i);
@@ -321,18 +322,40 @@ test.describe.serial('integrated operational journey', () => {
     execFileSync(process.env.E2E_PYTHON ?? 'python', ['../scripts/process_email_notifications.py'], {
       cwd: process.cwd(), env: deliveryEnvironment,
     });
+    // These accounts have no provider-backed possession proof. The journey
+    // must demonstrate refusal, not manufacture a verified provider fixture.
+    const refusals = () => JSON.parse(execFileSync(process.env.E2E_PYTHON ?? 'python', ['-c', `
+import json, os, sys
+import psycopg
+from psycopg.rows import dict_row
+with psycopg.connect(os.environ['DATABASE_URL'], row_factory=dict_row) as connection:
+    rows = connection.execute('''
+        SELECT d.id::text, d.state, d.failure_code, d.attempt_count
+        FROM synergia.email_deliveries d
+        JOIN synergia.notifications n ON n.id = d.notification_id
+        WHERE n.resource_id = %s ORDER BY d.id
+    ''', (sys.argv[1],)).fetchall()
+print(json.dumps(rows))
+`, executionId], {
+      cwd: process.cwd(), env: deliveryEnvironment, encoding: 'utf8',
+    })) as Array<{ id: string; state: string; failure_code: string; attempt_count: number }>;
+    const firstRefusals = refusals();
+    expect(firstRefusals.length).toBeGreaterThan(0);
+    for (const delivery of firstRefusals) {
+      expect(delivery.state).toBe('skipped');
+      expect(delivery.failure_code).toBe('unverified_address');
+      expect(delivery.attempt_count).toBe(0);
+    }
     execFileSync(process.env.E2E_PYTHON ?? 'python', ['../scripts/process_email_notifications.py'], {
       cwd: process.cwd(), env: deliveryEnvironment,
     });
-    const messages = await import('node:fs').then(({ readFileSync }) => readFileSync(capturePath, 'utf8')
-      .trim().split(/\r?\n/).map((line) => JSON.parse(line)));
-    expect(messages.length).toBeGreaterThan(0);
-    expect(new Set(messages.map((message) => message.delivery_id)).size).toBe(messages.length);
-    const captured = JSON.stringify(messages);
+    expect(refusals()).toEqual(firstRefusals);
+    expect(await import('node:fs').then(({ existsSync }) => existsSync(capturePath))).toBe(false);
+    const captured = JSON.stringify(firstRefusals);
     expect(captured).not.toMatch(/eyJ[A-Za-z0-9_-]+\.eyJ|local_password_hash|password|storage[_-]?path/i);
-    await testInfo.attach('stage-4-email-capture.jsonl', {
-      body: Buffer.from(messages.map((message) => JSON.stringify(message)).join('\n')),
-      contentType: 'application/x-ndjson',
+    await testInfo.attach('stage-4-email-refusals.json', {
+      body: Buffer.from(captured),
+      contentType: 'application/json',
     });
   });
 
@@ -397,7 +420,7 @@ test.describe.serial('integrated operational journey', () => {
     await page.locator('a[href="/search"]').click();
     await page.getByRole('searchbox', { name: /identifier|identificador/i }).fill('SYN-WO-000001');
     await page.getByRole('button', { name: /search|buscar|pesquisar/i }).click();
-    await expect(page.getByText(/nenhum resultado|no results/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /nenhum resultado|no results/i })).toBeVisible();
   });
 
   test('completes the administrative lifecycle with scoped associations', async ({ page }, testInfo) => {
@@ -434,10 +457,10 @@ test.describe.serial('integrated operational journey', () => {
     await page.locator('[data-section="associations"]').click();
     const rolePermissions = page.getByRole('region', { name: /permissões do papel|role permissions/i });
     await rolePermissions.locator('summary').click();
-    await rolePermissions.getByLabel(/destino|target/i).selectOption({ label: 'dashboard.read' });
+    await rolePermissions.getByLabel(/destino|target/i).selectOption({ label: 'Consultar indicadores' });
     await rolePermissions.getByLabel(/motivo da ação|reason for this action/i).fill('E2E approved role permission');
     await rolePermissions.getByRole('button', { name: /conceder associação|grant association/i }).click();
-    await expect(rolePermissions.locator('ul').getByText('dashboard.read', { exact: true })).toBeVisible();
+    await expect(rolePermissions.locator('ul').getByText('Consultar indicadores', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: /voltar à administração|back to administration/i }).click();
     await page.getByRole('link', { name: /voltar à administração|back to administration/i }).click();
@@ -468,7 +491,7 @@ test.describe.serial('integrated operational journey', () => {
     await page.locator('[data-section="associations"]').click();
     const effective = page.getByRole('region', { name: /permissões efetivas|effective permissions/i });
     await effective.locator('summary').click();
-    await expect(effective.getByText('dashboard.read')).toBeVisible();
+    await expect(effective.getByText('Consultar indicadores', { exact: true })).toBeVisible();
     await expect(effective.getByText(/via grupo|via group/i)).toBeVisible();
     await expectAccessible(page, testInfo, 'admin-detail-desktop');
 
@@ -511,7 +534,7 @@ test.describe.serial('integrated operational journey', () => {
     await expect(revokeDialog).toBeVisible();
     await revokeDialog.getByLabel(/motivo da ação|reason for this action/i).fill('E2E membership removal');
     await revokeDialog.getByRole('button', { name: /revogar|revoke/i }).click();
-    await expect(effective.getByText('dashboard.read')).toHaveCount(0);
+    await expect(effective.getByText('Consultar indicadores', { exact: true })).toHaveCount(0);
     const audit = execFileSync(
       process.env.E2E_PYTHON ?? 'python',
       ['../scripts/bootstrap_web_e2e.py', '--assert-admin-audit', userEmail],

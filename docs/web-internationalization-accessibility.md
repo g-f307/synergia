@@ -2,13 +2,14 @@
 
 ## Idiomas e preferência
 
-A aplicação oferece `pt-BR` e `en-US`. A jornada de feedback também oferece
-`es-ES`, selecionável no perfil, com fallback pt-BR nas telas antigas ainda
-não traduzidas. O idioma vem do perfil retornado por
-`/me` e é reaplicado após autenticação, renovação da sessão e atualização do
-perfil. Valores ausentes ou ainda não suportados usam `pt-BR` como fallback
-seguro. A escolha permanece no servidor; o navegador não mantém uma segunda
-fonte de verdade.
+A aplicação oferece `pt-BR` e `en-US` com cobertura integral. A jornada de
+feedback também oferece `es-ES` (cobertura parcial explícita no seletor de
+idioma e no validador `scripts/validate_i18n.py`), com fallback para `pt-BR`
+nas demais telas operacionais. O idioma vem do perfil retornado por `/me` e é
+reaplicado após autenticação, renovação da sessão e atualização do perfil.
+Valores ausentes ou ainda não suportados usam `pt-BR` como fallback seguro. A
+escolha permanece no servidor; o navegador não mantém uma segunda fonte de
+verdade.
 
 Antes da autenticação, a tela de login oferece um seletor de idioma em memória.
 Uma tentativa rejeitada preserva essa escolha para que o erro e uma nova
@@ -16,9 +17,14 @@ tentativa continuem no idioma selecionado. Após autenticação, o locale do
 perfil reassume a autoridade; logout e expiração retornam ao fallback, mantendo
 o seletor disponível para a próxima sessão anônima.
 
-`I18nService` atualiza o atributo `lang` do documento e centraliza textos e
-formatação. Datas e horas usam também o timezone do perfil. Números e
-quantidades usam `Intl`; valores ausentes continuam distintos de zero.
+`I18nService` atualiza o atributo `lang` do documento e centraliza textos,
+pluralização real (`plural` via `Intl.PluralRules`, sem `(s)`) e formatação
+padronizada de datas (`formatTableDateTime`, `formatDetailDateTime`,
+`formatDateOnly`, `formatTimeOnly` e `toIsoDateTime` para `[attr.datetime]`)
+no fuso do perfil. Rótulos de negócio (processamento, prioridades em ordem
+fixa de gravidade, regras/motivos, fontes neutras, permissões, papéis e códigos
+de erro da API) ficam centralizados em `web/src/app/shared/i18n/business-labels.ts`.
+Números e quantidades usam `Intl`; valores ausentes continuam distintos de zero.
 
 ## Catálogos e novas chaves
 

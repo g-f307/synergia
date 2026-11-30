@@ -639,7 +639,7 @@ def test_rollback_before_first_smtp_delivery_preserves_internal_notifications(sc
     with psycopg.connect(scene.database) as conn:
         conn.execute(
             (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-             "0043_create_nfp_synchronization.down.sql").read_text(),
+             "0045_create_nfp_synchronization.down.sql").read_text(),
             prepare=False,
         )
         conn.execute(

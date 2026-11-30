@@ -1,0 +1,92 @@
+{
+  "issue": 198,
+  "api_version": "0.21.0",
+  "migration": "database/migrations/0042_email_verification_origin.sql",
+  "observed_at_utc": "2026-11-29T01:30:22.172567+00:00",
+  "backend": {
+    "pytest_suite_passed": 72,
+    "files": [
+      "backend/tests/test_email_verification_198_persistence.py",
+      "backend/tests/test_user_persistence.py",
+      "backend/tests/test_profile.py",
+      "backend/tests/test_profile_persistence.py",
+      "backend/tests/test_email_delivery_persistence.py",
+      "backend/tests/test_execution_summary.py",
+      "backend/tests/test_import_result_summary.py"
+    ],
+    "ruff": "passed"
+  },
+  "frontend": {
+    "karma_admin_user_passed": 17,
+    "lint": "passed",
+    "build": "passed (admin.component.css unchanged at 7.99 kB)",
+    "i18n_keys_each": 1145
+  },
+  "browser": {
+    "stats": {
+      "startTime": "2026-11-29T01:29:40.336Z",
+      "duration": 12480.805,
+      "expected": 8,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "axe_violations": 0,
+    "horizontal_overflow": false,
+    "native_zoom_250": true,
+    "keyboard_save_without_is_verified": true,
+    "default_ports_aligned": true,
+    "scenarios": [
+      {
+        "scenario": "read-only email verification states at 390px light",
+        "status": "passed",
+        "duration_ms": 1406
+      },
+      {
+        "scenario": "read-only email verification states at 390px dark",
+        "status": "passed",
+        "duration_ms": 1223
+      },
+      {
+        "scenario": "read-only email verification states at 768px light",
+        "status": "passed",
+        "duration_ms": 1200
+      },
+      {
+        "scenario": "read-only email verification states at 768px dark",
+        "status": "passed",
+        "duration_ms": 1241
+      },
+      {
+        "scenario": "read-only email verification states at 1440px light",
+        "status": "passed",
+        "duration_ms": 1345
+      },
+      {
+        "scenario": "read-only email verification states at 1440px dark",
+        "status": "passed",
+        "duration_ms": 1374
+      },
+      {
+        "scenario": "English read-only email verification labels and address change reset",
+        "status": "passed",
+        "duration_ms": 497
+      },
+      {
+        "scenario": "native zoom 250% preserves read-only email verification editor in both themes",
+        "status": "passed",
+        "duration_ms": 3054
+      }
+    ],
+    "screenshots": [
+      "docs/evidence/issue-198/user-emails-1440-dark.png",
+      "docs/evidence/issue-198/user-emails-1440-light.png",
+      "docs/evidence/issue-198/user-emails-390-dark.png",
+      "docs/evidence/issue-198/user-emails-390-light.png",
+      "docs/evidence/issue-198/user-emails-768-dark.png",
+      "docs/evidence/issue-198/user-emails-768-light.png",
+      "docs/evidence/issue-198/user-emails-zoom250-dark.png",
+      "docs/evidence/issue-198/user-emails-zoom250-light.png"
+    ]
+  }
+}

@@ -38,7 +38,7 @@ describe('DashboardRelatedComponent', () => {
     expect(target.searchParams.get('execution_id')).toBe('execution-old');
     expect(target.searchParams.get('organization_id')).toBe('org-1');
     expect(target.searchParams.get('from')).toBe(sourceUrl);
-    expect(row.querySelector('.status-pill')?.textContent).toContain('Consolidada');
+    expect(row.querySelector('.status-pill')?.textContent).toContain('Processamento consolidado');
     expect(row.querySelector('.row-chevron')).not.toBeNull();
   });
 

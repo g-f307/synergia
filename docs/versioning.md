@@ -1,5 +1,26 @@
 # Convenções de versionamento
 
+A API `0.23.0` acrescenta coleta N-FP, sincronização mensal por gestor e leitura
+autorizada de buckets diários (#234). As migrations `0044` e `0045` são
+aditivas: fila durável, publicações idempotentes, buckets imutáveis, projeção
+numérica de auditoria e sincronização agendada com a permissão `nfp.manage`. O
+adaptador `nfp-api@1.0.0` é independente dos contratos Excel. `Qty` nunca altera
+automaticamente as quantidades planejadas/produzidas. Ver
+[contrato](nfp-api-integration.md).
+
+A API `0.22.0` acrescenta contexto legível opcional a execuções, duplicidades
+autorizadas e referências de relatórios (#204), além de nomes de exportação
+ASCII com referência UTC, versão e código curto. IDs, URLs, permissões e dados
+persistidos são preservados; não há migration. Consulte [api-contracts.md](api-contracts.md).
+
+A API `0.21.0` impede verificação manual de e-mail em `/admin/users` (`422`
+`email_verification_read_only` para `is_verified=true`) e adiciona os campos
+somente leitura `verification_status`, `verified_at` e `legacy_attested_at`
+(#198). A migration `0042_email_verification_origin.sql` preserva marcações
+manuais históricas como `legacy_admin_attested` (mantendo o timestamp em
+`legacy_attested_at`) sem usá-las como prova de posse; entregas de e-mail
+passam a recusar atestação legada com `legacy_attestation_not_verified`.
+
 A API `0.10.0` acrescenta `GET /audit/events` e
 `GET /audit/events/export` (#169), preservando `GET /history`.
 A migration `0034` publica a permissão `audit.export` no catálogo `1.4.0`.
@@ -45,11 +66,12 @@ checkout, e conferência dos hashes dos insumos. A referência
 
 ## API e OpenAPI
 
-A API `0.20.0` acrescenta coleta N-FP e leitura autorizada de buckets diários
-(#234). A migration `0042` é aditiva: fila durável, publicações idempotentes,
-buckets imutáveis e projeção numérica de auditoria. O adaptador `nfp-api@1.0.0`
-é independente dos contratos Excel. `Qty` nunca altera automaticamente as
-quantidades planejadas/produzidas. Ver [contrato](nfp-api-integration.md).
+A API `0.20.0` acrescenta o objeto aditivo `data_coverage` (`complete|partial|unknown`,
+`missing_sources` e `quantity_fields_missing`) a `GET /workorders/{workorder_number}`
+e `GET /workorders/{workorder_number}/consolidated-result` (#197), distinguindo
+estado técnico de processamento (`processing_status`) da cobertura verificável
+de fontes e quantidades da execução selecionada, sem reexecutar a consolidação
+nem alterar snapshots ou relatórios legados.
 
 A API `0.19.0` acrescenta `workorders_current` e `quantities_coverage` aos
 indicadores (#196). A cobertura usa a seleção atual por IAM/número da #195;

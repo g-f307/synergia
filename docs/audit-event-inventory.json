@@ -94,7 +94,7 @@
         "backend/app/approvals.py",
         "database/migrations/0035_create_product_feedback.sql",
         "backend/app/nfp_repository.py",
-        "database/migrations/0042_create_nfp_collections.sql"
+        "database/migrations/0044_create_nfp_collections.sql"
       ]
     },
     {

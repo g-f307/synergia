@@ -69,7 +69,7 @@ export class AdminUsersComponent {
   retry(): void { this.refreshRequested.next(); }
   statusLabel(status: UserStatus): string { return this.i18n.t(`userStatus.${status}`); }
   failureKey(): TranslationKey { return adminFailureKey(this.failure()); }
-  formatDate(value: string): string { return this.i18n.formatDate(value); }
+  formatDate(value: string): string { return this.i18n.formatTableDateTime(value); }
 
   openLifecycle(user: AdminUser): void {
     this.lifecycleTarget.set(user);

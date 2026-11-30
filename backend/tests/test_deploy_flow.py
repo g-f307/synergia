@@ -45,10 +45,16 @@ class FlowRunner(FakeRunner):
         pg = self.config["services"]["postgres"]["environment"]
         pg.update({"POSTGRES_USER": "synergia", "POSTGRES_DB": "synergia"})
         for name in ("config-check", "migrate", "email-worker"):
+            env_copy = copy.deepcopy(self.config["services"]["backend"]["environment"])
+            if name == "migrate":
+                env_copy.update(
+                    {
+                        "PGUSER": "synergia_migrator",
+                        "PGPASSWORD": "synthetic-migrator-password",
+                    }
+                )
             self.config["services"][name] = {
-                "environment": copy.deepcopy(
-                    self.config["services"]["backend"]["environment"]
-                ),
+                "environment": env_copy,
                 "image": "synergia-backend:local",
             }
         for name in ("backend", "web"):
@@ -71,6 +77,8 @@ class FlowRunner(FakeRunner):
         self.calls.append((args, step))
         if self.failure == step:
             raise DeploymentError(f"{step}: synthetic failure")
+        if step in {"provision database roles", "apply database runtime grants"}:
+            return "{}"
         if step == "Compose configuration":
             return json.dumps(compose_literals(self.config))
         if step == "installation inventory":
@@ -392,18 +400,22 @@ def test_frozen_config_preserves_dollars_in_secrets_without_public_exposure(
     flow_factory,
 ):
     flow = flow_factory()
-    password = "synthetic-$literal:${not_an_environment_variable}"
-    for name in ("backend", "migrate", "config-check"):
-        flow.runner.config["services"][name]["environment"]["PGPASSWORD"] = password
+    admin_pw = "synthetic-admin-$literal:${not_an_environment_variable}"
+    migrator_pw = "synthetic-migrator-$literal:${not_an_environment_variable}"
+    runtime_pw = "synthetic-runtime-$literal:${not_an_environment_variable}"
+    for name in ("backend", "config-check", "email-worker"):
+        flow.runner.config["services"][name]["environment"]["PGPASSWORD"] = runtime_pw
+    flow.runner.config["services"]["migrate"]["environment"]["PGPASSWORD"] = migrator_pw
     flow.runner.config["services"]["postgres"]["environment"]["POSTGRES_PASSWORD"] = (
-        password
+        admin_pw
     )
     manifest = flow.apply(COMMIT, initialize=True)
-    assert password not in json.dumps(manifest)
+    for secret in (admin_pw, migrator_pw, runtime_pw):
+        assert secret not in json.dumps(manifest)
     saved = private_json(flow.compose_file)
     assert saved["services"]["postgres"]["environment"][
         "POSTGRES_PASSWORD"
-    ] == password.replace("$", "$$")
+    ] == admin_pw.replace("$", "$$")
     assert compose_literals({"value": "$variable"}) == {"value": "$$variable"}
 
 
@@ -426,3 +438,43 @@ def test_unmanaged_stopped_postgres_is_ready_before_capturing_baseline(flow_fact
     order = steps(flow)
     assert order.index("PostgreSQL readiness") < order.index("inspect migration ledger")
     assert flow.verify_active()["verified"]
+
+
+def test_provision_database_roles_runs_before_and_after_migrations_via_stdin(
+    flow_factory,
+):
+    flow = flow_factory()
+    recorded: list[tuple[str, list[str], str | None]] = []
+    original = flow.runner.run
+
+    def run(args, *, step, timeout=60, input_text=None):
+        recorded.append((step, list(args), input_text))
+        return original(args, step=step, timeout=timeout, input_text=input_text)
+
+    flow.runner.run = run
+    flow.apply(COMMIT, initialize=True)
+
+    order = [step for step, _, _ in recorded]
+    assert order.index("provision database roles") < order.index("apply migrations")
+    assert order.index("apply migrations") < order.index(
+        "apply database runtime grants"
+    )
+    assert order.index("apply database runtime grants") < order.index(
+        "backend readiness"
+    )
+
+    pre = next(item for item in recorded if item[0] == "provision database roles")
+    post = next(item for item in recorded if item[0] == "apply database runtime grants")
+    assert "--stdin-json" in pre[1]
+    assert "--grant-only" not in pre[1]
+    assert "--stdin-json" in post[1]
+    assert "--grant-only" in post[1]
+
+    pre_payload = json.loads(pre[2] or "{}")
+    assert pre_payload["DB_ADMIN_USER"] == "synergia"
+    assert pre_payload["DB_MIGRATOR_USER"] == "synergia_migrator"
+    assert pre_payload["DB_RUNTIME_USER"] == "synergia_runtime"
+    assert pre_payload["DB_ADMIN_PASSWORD"] not in " ".join(pre[1])
+    assert pre_payload["DB_MIGRATOR_PASSWORD"] not in " ".join(pre[1])
+    assert pre_payload["DB_RUNTIME_PASSWORD"] not in " ".join(pre[1])
+

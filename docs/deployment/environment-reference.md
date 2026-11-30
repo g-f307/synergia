@@ -46,8 +46,12 @@ houver exigência específica, a opção é ajustável e usa o padrão da aplica
 | `WEB_PORT` | Compose, porta publicada | 8080 | Porta do host para web; ajustar origem CORS e acesso público. |
 | `POSTGRES_DB` | Compose / repassada conforme serviço | synergia | Nome PostgreSQL; padrão synergia; manter idêntico em toda a operação. |
 | `POSTGRES_USER` | Compose / repassada conforme serviço | synergia | Nome PostgreSQL; padrão synergia; manter idêntico em toda a operação. |
-| `POSTGRES_PASSWORD` | Compose / repassada conforme serviço | configuração privada | Obrigatória na interpolação. Segredo privado, distinto dos padrões locais fora de dev. Alterar o arquivo não altera senha de volume existente. |
-| `POSTGRES_PORT` | Compose / repassada conforme serviço | 5432 | Porta publicada no host; ajustar disponibilidade/rede. Não muda a porta interna. |
+| `POSTGRES_PASSWORD` | Compose / postgres (DBA) | configuração privada | Obrigatória na interpolação. Segredo administrativo/bootstrap, nunca repassado ao backend ou workers; distinto dos padrões locais fora de dev. Alterar o arquivo não altera senha de volume existente. |
+| `DB_MIGRATOR_USER` | Compose / migrate | synergia_migrator | Identidade exclusiva para DDL/migrações (owner do schema `synergia`, sem superuser); obrigatória e distinta do admin e do runtime fora de dev. |
+| `DB_MIGRATOR_PASSWORD` | Compose / migrate | configuração privada | Senha exclusiva do migrator; nunca repassada ao backend, email-worker, graylog-worker ou web; obrigatória e distinta fora de dev. |
+| `DB_RUNTIME_USER` | Compose / backend, workers | synergia_runtime | Identidade de menor privilégio (somente DML autorizado, sem DDL, sem TRUNCATE e sem mutação de auditoria); obrigatória e distinta fora de dev. |
+| `DB_RUNTIME_PASSWORD` | Compose / backend, workers | configuração privada | Senha exclusiva do runtime; obrigatória e distinta do admin e do migrator fora de dev. |
+| `POSTGRES_PORT` | Compose / loopback local | 5432 | Publicada somente em `127.0.0.1` no Compose base de desenvolvimento; removida pelo overlay `docker-compose.delivery.yml` em homologação/produção. |
 | `SYNERGIA_IMAGE_TAG` | Compose / repassada conforme serviço | local | Referência explícita fora de dev; apply gera tags únicas e fixa imagens por ID. Não sobrescrever tags anteriores nem usá-las para inferir o runtime confirmado. |
 | `MIGRATION_BASELINE_THROUGH` | Compose / repassada conforme serviço | vazio / opcional conforme regra | Vazia em bancos novos; uso único em legado, nome SQL exato comprovado; remover após adoção. |
 | `DATABASE_URL` | Host; exige overlay para container | conninfo privado, sem valor publicado | Obrigatória no processo Python do host. Nos containers, entrypoint gera conninfo por make_conninfo a partir de PG*, preservando caracteres especiais. |
@@ -84,6 +88,7 @@ A ativação operacional depende das entregas #186–#192.
 | Variável | Aplicação | Modelo / formato | Regra por perfil e exemplo seguro |
 | --- | --- | --- | --- |
 | `SYNERGIA_API_ORIGIN` | Compose / repassada conforme serviço | http://localhost:8000 | Origem pública absoluta esquema://host[:porta], sem barra final; chega ao backend, runtime-config.js e CSP connect-src do web. Exemplo: http://api.homolog.example.invalid:8000; HTTPS obrigatório em produção. |
+| `SYNERGIA_API_DOCS_ENABLED` | Compose / backend | true (dev/test) / false (homologação/produção) | Booleano estrito (`true` ou `false`). Padrão `true` apenas em `development`/`test` e `false` em `homologation`/`production`. `true` é recusado em `production`; em `homologation` é permitido apenas sob controle explícito de suporte (exemplos de entrega mantêm `false`). |
 | `SYNERGIA_LOCAL_AUTH_ENABLED` | Compose / repassada conforme serviço | false | false por padrão; homologação permite true temporário com expiração; produção exige false. |
 | `AUTH_LOCAL_LOGIN_EXPIRES_AT` | Compose / repassada conforme serviço | vazio / opcional conforme regra | Obrigatória se login local ativo em homologação: ISO 8601 com fuso, futura e até 90 dias; gerar data atual, não copiar data vencida. |
 | `AUTH_IDENTITY_PROVIDER` | Compose / repassada conforme serviço | local | local ou corporate; produção exige corporate, adaptador ainda condicionado à aprovação. |

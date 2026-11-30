@@ -17,7 +17,7 @@ from app.auth.config import AuthConfig
 from app.auth.security import AccessClaims, TokenCodec
 from app.errors import ApiError
 
-INVALID_SESSION = "Sessao invalida ou expirada"
+INVALID_SESSION = "Sessão inválida ou expirada"
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -247,7 +247,7 @@ class AuthorizationRepository:
 def get_authorization_repository() -> Generator[AuthorizationRepository, None, None]:
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
-        raise ApiError(503, "database_not_configured", "Autorizacao indisponivel")
+        raise ApiError(503, "database_not_configured", "Autorização indisponível")
     yield AuthorizationRepository(database_url)
 
 
@@ -315,7 +315,7 @@ def require_permission(permission: str) -> Callable:
     ) -> ActorContext:
         if not actor.scopes_for(permission):
             repository.audit_denial(actor, permission, request)
-            raise ApiError(403, "access_denied", "Acao nao autorizada")
+            raise ApiError(403, "access_denied", "Ação não autorizada")
         return actor
 
     return dependency
@@ -329,7 +329,7 @@ def require_global_permission(permission: str) -> Callable:
     ) -> ActorContext:
         if None not in actor.scopes_for(permission):
             repository.audit_denial(actor, permission, request)
-            raise ApiError(403, "access_denied", "Acao nao autorizada")
+            raise ApiError(403, "access_denied", "Ação não autorizada")
         return actor
 
     return dependency
@@ -348,13 +348,13 @@ def require_execution_permission(permission: str) -> Callable:
     ) -> ActorContext:
         if not actor.scopes_for(permission):
             repository.audit_denial(actor, permission, request)
-            raise ApiError(403, "access_denied", "Acao nao autorizada")
+            raise ApiError(403, "access_denied", "Ação não autorizada")
         organization_id = repository.execution_organization(execution_id)
         if organization_id is None or not actor.allows(permission, organization_id):
             repository.audit_denial(
                 actor, permission, request, organization_id=organization_id
             )
-            raise ApiError(404, "resource_not_found", "Recurso nao encontrado")
+            raise ApiError(404, "resource_not_found", "Recurso não encontrado")
         return actor
 
     return dependency
@@ -370,7 +370,7 @@ def require_resource_permission(
     ) -> ActorContext:
         if not actor.scopes_for(permission):
             repository.audit_denial(actor, permission, request)
-            raise ApiError(403, "access_denied", "Acao nao autorizada")
+            raise ApiError(403, "access_denied", "Ação não autorizada")
         identifier = str(request.path_params[path_parameter])
         execution_id = request.query_params.get("execution_id")
         organization_id = (
@@ -382,7 +382,7 @@ def require_resource_permission(
             repository.audit_denial(
                 actor, permission, request, organization_id=organization_id
             )
-            raise ApiError(404, "resource_not_found", "Recurso nao encontrado")
+            raise ApiError(404, "resource_not_found", "Recurso não encontrado")
         return actor
 
     return dependency
@@ -399,7 +399,7 @@ def require_lot_permission(permission: str) -> Callable:
     ) -> ActorContext:
         if not actor.scopes_for(permission):
             repository.audit_denial(actor, permission, request)
-            raise ApiError(403, "access_denied", "Acao nao autorizada")
+            raise ApiError(403, "access_denied", "Ação não autorizada")
         organization_id = (
             repository.execution_organization(execution_id)
             if execution_id

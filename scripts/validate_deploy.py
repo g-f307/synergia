@@ -45,11 +45,15 @@ FAULTS = {
 }
 SOURCE_FILES = (
     "docker-compose.yml",
+    "docker-compose.delivery.yml",
     "backend/Dockerfile",
+    "backend/requirements-py314.lock",
     "web/Dockerfile",
+    "backend/app/db_roles.py",
     "backend/app/deployment_environment.py",
     "backend/app/container_runtime.py",
     "scripts/container_entrypoint.py",
+    "scripts/provision_db_roles.py",
     "scripts/apply_migrations.py",
     "scripts/smoke_containers.py",
     "scripts/deploy.py",
@@ -121,7 +125,11 @@ class FaultRunner(CommandRunner):
             )
             position = args.index("up")
             args[position:position] = ["--file", str(override)]
-            args[args.index("--wait-timeout") + 1] = "1"
+            # Compose polls health once per second. A one-second deadline can
+            # expire before the first probe is observed and return success while
+            # the container is still starting. Let the gated probe become
+            # unhealthy before the deadline instead of racing that first poll.
+            args[args.index("--wait-timeout") + 1] = "10"
             try:
                 return super().run(
                     args, step=step, timeout=timeout, input_text=input_text
@@ -214,14 +222,22 @@ class Drill:
         directory = self.directory / project
         directory.mkdir(mode=0o700)
         password = f"synthetic-{secrets.token_hex(20)}-$literal:${{not_expanded}}"
+        migrator_password = f"synthetic-mig-{secrets.token_hex(20)}"
+        runtime_password = f"synthetic-run-{secrets.token_hex(20)}"
         signing = f"synthetic-{secrets.token_hex(32)}"
         rate = f"synthetic-{secrets.token_hex(32)}"
-        self.private_values.extend((password, signing, rate))
+        self.private_values.extend(
+            (password, migrator_password, runtime_password, signing, rate)
+        )
         env = directory / "homologation.env"
         content = "\n".join(
             (
                 "SYNERGIA_ENV=homologation",
                 f"POSTGRES_PASSWORD='{password}'",
+                "DB_MIGRATOR_USER=synergia_migrator",
+                f"DB_MIGRATOR_PASSWORD='{migrator_password}'",
+                "DB_RUNTIME_USER=synergia_runtime",
+                f"DB_RUNTIME_PASSWORD='{runtime_password}'",
                 f"AUTH_JWT_SIGNING_KEY={signing}",
                 f"RATE_LIMIT_KEY_SECRET={rate}",
                 "AUTH_ALLOWED_ORIGINS=http://web.internal.example",
@@ -491,7 +507,7 @@ class Drill:
             step="migration execution inventory",
         ).splitlines()
 
-    def legacy(self, previous_revision):
+    def legacy(self, previous_revision, *, provision_image):
         revision = self.runner.run(
             [
                 "git",
@@ -594,6 +610,49 @@ class Drill:
             step="previous database readiness",
             timeout=120,
         )
+        pg_env = flow.config["services"]["postgres"]["environment"]
+        mig_env = flow.config["services"]["migrate"]["environment"]
+        run_env = flow.config["services"]["backend"]["environment"]
+        role_payload = {
+            "PGHOST": "postgres",
+            "PGPORT": "5432",
+            "PGDATABASE": str(pg_env.get("POSTGRES_DB", "synergia")),
+            "DB_ADMIN_USER": str(pg_env.get("POSTGRES_USER", "synergia")),
+            "DB_ADMIN_PASSWORD": str(pg_env.get("POSTGRES_PASSWORD", "")),
+            "DB_MIGRATOR_USER": str(mig_env.get("PGUSER", "")),
+            "DB_MIGRATOR_PASSWORD": str(mig_env.get("PGPASSWORD", "")),
+            "DB_RUNTIME_USER": str(run_env.get("PGUSER", "")),
+            "DB_RUNTIME_PASSWORD": str(run_env.get("PGPASSWORD", "")),
+        }
+
+        def provision_previous_roles(*, grant_only: bool) -> None:
+            cmd = [
+                "docker",
+                "run",
+                "--rm",
+                "-i",
+                "--network",
+                f"{flow.deployment.project}_default",
+                "--entrypoint",
+                "python",
+                provision_image,
+                "scripts/provision_db_roles.py",
+                "--stdin-json",
+            ]
+            if grant_only:
+                cmd.append("--grant-only")
+            self.runner.run(
+                cmd,
+                step=(
+                    "previous database grants"
+                    if grant_only
+                    else "previous database roles"
+                ),
+                timeout=120,
+                input_text=json.dumps(role_payload),
+            )
+
+        provision_previous_roles(grant_only=False)
         flow.compose(
             "run",
             "--rm",
@@ -605,6 +664,7 @@ class Drill:
             step="previous migrations",
             timeout=600,
         )
+        provision_previous_roles(grant_only=True)
         for name in ("backend", "web"):
             flow.compose(
                 "up",
@@ -869,28 +929,29 @@ def main(argv=None):
                 "repeat update must preserve ledger dates, user, file and PostgreSQL",
             )
         with drill.case("postgres_port_change_blocked"):
-            config = flow.deployment.env_file
-            original = config.read_text()
+            flow.inventory()
+            pg_ports = flow.runtime(flow.containers["postgres"]).get("ports") or {}
+            require(
+                not pg_ports,
+                "PostgreSQL must not publish host ports in homologation",
+            )
+            original_compose = list(flow.deployment.compose)
             active = flow.read_active()
             runtime = drill.runtime_snapshot(flow)
             try:
-                config.write_text(
-                    re.sub(
-                        r"(?m)^POSTGRES_PORT=.*$",
-                        f"POSTGRES_PORT={available_port()}",
-                        original,
-                    )
-                )
+                # Dropping the delivery overlay would expose 127.0.0.1:POSTGRES_PORT
+                # and must be blocked before build or shutdown.
+                flow.deployment.compose = original_compose[:-2]
                 drill.expect_block(
-                    lambda: flow.apply(drill.revision), "database port drift"
-                )
-                require(
-                    flow.read_active() == active
-                    and drill.runtime_snapshot(flow) == runtime,
-                    "database port drift must precede build and shutdown",
+                    lambda: flow.apply(drill.revision), "database port publication"
                 )
             finally:
-                config.write_text(original)
+                flow.deployment.compose = original_compose
+            require(
+                flow.read_active() == active
+                and drill.runtime_snapshot(flow) == runtime,
+                "database port drift must precede build and shutdown",
+            )
             flow.verify_active()
         with drill.case("diagnosis_read_only_running"):
             history = drill.history_snapshot(flow)
@@ -972,7 +1033,10 @@ def main(argv=None):
             finally:
                 path.write_bytes(original)
         with drill.case("legacy_previous_version"):
-            previous, outcome = drill.legacy(args.previous_revision)
+            previous, outcome = drill.legacy(
+                args.previous_revision,
+                provision_image=flow.read_active()["images"]["backend"],
+            )
             result["previous_revision"] = previous
             result["previous_version_outcome"] = outcome
         with drill.case("private_artifact_and_journal_hygiene"):

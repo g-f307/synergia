@@ -17,8 +17,9 @@ python scripts/validate_project_assets.py
 
 ## Entidades e decisões
 
-A migration `0042` acrescenta `nfp_collections`, `nfp_collection_units`,
-`nfp_publications` e `nfp_plan_buckets`. A solicitação preserva IAM e versões;
+A migration `0044` acrescenta `nfp_collections`, `nfp_collection_units`,
+`nfp_publications` e `nfp_plan_buckets`, e a migration `0045` acrescenta
+`nfp_sync_settings`, `nfp_sync_runs` e `nfp_sync_day`. A solicitação preserva IAM e versões;
 unidades guardam progresso/tentativas e referências privadas; publicação e
 pipeline são atômicos; buckets decimais e proveniências são imutáveis e não
 alimentam automaticamente indicadores de produção.

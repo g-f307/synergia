@@ -31,7 +31,7 @@ describe('AdminService', () => {
   });
 
   it('sends only allowed user fields and the optimistic version', () => {
-    service.updateUser('user-1', { version: 4, display_name: 'Ana', emails: [{ email: 'ana@example.invalid', is_primary: true, is_verified: false }], reason: 'name correction' }).subscribe();
+    service.updateUser('user-1', { version: 4, display_name: 'Ana', emails: [{ email: 'ana@example.invalid', is_primary: true }], reason: 'name correction' }).subscribe();
     const request = http.expectOne(`${base}/users/user-1`);
     expect(request.request.method).toBe('PATCH');
     expect(Object.keys(request.request.body).sort()).toEqual(['display_name', 'emails', 'reason', 'version']);

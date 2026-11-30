@@ -2,12 +2,12 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiFailure } from '../../shared/api/api-error';
+import { businessRuleLabel, freeTextDisplay, priorityLabel as businessPriorityLabel, processingStatusLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
 import { StateComponent, UiState } from '../../shared/ui/ui-kit';
 import { ApprovalRequest, PendingItem } from './pending.models';
 import { SessionService } from '../../core/session.service';
-import { PENDING_PRIORITY_KEYS, PENDING_STATUS_KEYS } from './pending-labels';
 import { PendingService } from './pending.service';
 import { pendingKind } from './pending-state';
 
@@ -44,16 +44,17 @@ const APPROVAL_EVENT_KEYS: Record<string, TranslationKey> = {
               <div><dt>{{ i18n.t('pending.status') }}</dt><dd><span class="status-pill" [attr.data-status]="current.status">{{ statusLabel(current.status) }}</span></dd></div>
               <div><dt>{{ i18n.t('pending.priority') }}</dt><dd>{{ priorityLabel(current.priority) }} <span class="score">{{ current.priority_score }}</span></dd></div>
               <div><dt>{{ i18n.t('pending.area') }}</dt><dd>{{ current.responsible_area || i18n.t('common.notAvailable') }}</dd></div>
-              <div><dt>{{ i18n.t('queries.updatedAt') }}</dt><dd><time [attr.datetime]="current.updated_at">{{ i18n.formatDate(current.updated_at,{dateStyle:'medium',timeStyle:'short'}) }}</time></dd></div>
+              <div><dt>{{ i18n.t('queries.updatedAt') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(current.updated_at)">{{ i18n.formatDetailDateTime(current.updated_at) }}</time></dd></div>
             </dl>
           </section>
 
           <section class="detail-section rule-section">
             <header><h2>{{ i18n.t('pending.rule') }}</h2></header>
             <dl class="rule-grid">
+              <div><dt>{{ i18n.t('pending.category') }}</dt><dd>{{ categoryLabel(current.rule_id || current.category) }}</dd></div>
               <div><dt>{{ i18n.t('pending.ruleCode') }}</dt><dd class="technical">{{ current.rule_id || current.category }}</dd></div>
               <div><dt>{{ i18n.t('pending.ruleVersion') }}</dt><dd class="technical">{{ current.rule_catalog_version || i18n.t('common.notAvailable') }}</dd></div>
-              <div class="reason"><dt>{{ i18n.t('pending.reason') }}</dt><dd>{{ current.reason || i18n.t('pending.reasonMissing') }}</dd></div>
+              <div class="reason"><dt>{{ i18n.t('pending.reason') }}</dt><dd>{{ reasonLabel(current.reason) }}</dd></div>
             </dl>
           </section>
 
@@ -79,7 +80,7 @@ const APPROVAL_EVENT_KEYS: Record<string, TranslationKey> = {
               @if(session.hasPermission('approval.assign')&&(request.state==='submitted'||request.state==='in_review')){<div class="decision-form"><label>{{ i18n.t('approval.assignee') }}<input #assignee type="text"></label><label>{{ i18n.t('approval.justification') }}<textarea #assignmentReason></textarea></label><button type="button" (click)="assign(request,assignee.value,assignmentReason.value)">{{ i18n.t('approval.assign') }}</button></div>}
               @if(session.hasPermission('approval.decide')&&request.state==='in_review'&&request.assignee_user_id===session.profile()?.id){<div class="decision-form"><label>{{ i18n.t('approval.justification') }}<textarea #decisionReason></textarea></label><label class="consent"><input #consent type="checkbox">{{ i18n.t('approval.consent') }}</label><div class="actions"><button type="button" (click)="decide(request,'approve',decisionReason.value,consent.checked)">{{ i18n.t('approval.approve') }}</button><button class="secondary" type="button" (click)="decide(request,'reject',decisionReason.value)">{{ i18n.t('approval.reject') }}</button><button class="secondary" type="button" (click)="decide(request,'return',decisionReason.value)">{{ i18n.t('approval.return') }}</button></div></div>}
               @if(session.hasPermission('approval.submit')&&request.state==='returned'&&request.requester_user_id===session.profile()?.id){<div class="decision-form"><label>{{ i18n.t('approval.justification') }}<textarea #resubmitReason></textarea></label><button type="button" (click)="resubmit(request,resubmitReason.value)">{{ i18n.t('approval.resubmit') }}</button></div>}
-              <h3>{{ i18n.t('approval.history') }}</h3><ol class="timeline">@for(event of request.history;track event.id){<li><strong>{{ approvalLabel('event',event.event_type) }}</strong><span>{{ i18n.formatDate(event.occurred_at,{dateStyle:'medium',timeStyle:'short'}) }}</span><span class="technical">{{ event.actor_user_id }}</span>@if(event.justification){<p>{{ event.justification }}</p>}</li>}</ol>
+              <h3>{{ i18n.t('approval.history') }}</h3><ol class="timeline">@for(event of request.history;track event.id){<li><strong>{{ approvalLabel('event',event.event_type) }}</strong><time [attr.datetime]="i18n.toIsoDateTime(event.occurred_at)">{{ i18n.formatDetailDateTime(event.occurred_at) }}</time><span class="technical">{{ event.actor_user_id }}</span>@if(event.justification){<p>{{ event.justification }}</p>}</li>}</ol>
             }@else if(session.hasPermission('approval.submit')){<div class="decision-form"><label>{{ i18n.t('approval.justification') }}<textarea #submitReason></textarea></label><button type="button" (click)="submit(current.id,submitReason.value)">{{ i18n.t('approval.submit') }}</button></div>}@else{<p class="empty-copy">{{ i18n.t('approval.none') }}</p>}
             @if(actionError()){<p class="error" role="alert">{{ actionError() }}</p>}
           </section>
@@ -102,7 +103,9 @@ export class PendingDetailComponent implements OnInit {
   approvalLabel(kind:'state'|'event',value:string):string{const key=(kind==='state'?APPROVAL_STATE_KEYS:APPROVAL_EVENT_KEYS)[value];return key?this.i18n.t(key):value}
   back():void{void this.router.navigateByUrl(this.returnUrl())}returnUrl():string{const from=this.route.snapshot.queryParamMap.get('from');return from?.startsWith('/pending-items?')||from==='/pending-items'?from:'/pending-items'}
   kind(item:PendingItem){return pendingKind(item)}kindLabel(item:PendingItem):string{const kind=pendingKind(item);if(kind==='pre-release')return this.i18n.t('pending.kind.preRelease');if(kind==='post-release')return this.i18n.t('pending.kind.postRelease');if(kind==='technical')return this.i18n.t('pending.kind.technical');if(kind==='partial')return this.i18n.t('pending.kind.partial');return this.i18n.t('pending.kind.operational')}
-  priorityLabel(priority:string):string{return this.i18n.t(PENDING_PRIORITY_KEYS[priority]??'pending.priority.normal')}statusLabel(status:string):string{return this.i18n.t(PENDING_STATUS_KEYS[status]??'pending.status.open')}
+  categoryLabel(code:string|null|undefined):string{return businessRuleLabel(this.i18n,code)}
+  reasonLabel(reason:string|null|undefined):string{return freeTextDisplay(this.i18n,reason,'pending.reasonMissing')}
+  priorityLabel(priority:string):string{return businessPriorityLabel(this.i18n,priority)}statusLabel(status:string):string{return processingStatusLabel(this.i18n,status)}
   hasEvidence(item:PendingItem):boolean{return Object.keys(item.evidence).length>0}evidence(item:PendingItem):string{return JSON.stringify(item.evidence,null,2)}
   failureTitle():string{return this.i18n.t(this.failure()?.kind==='not-found'?'pending.notFoundTitle':this.failure()?.kind==='forbidden'?'pending.forbiddenTitle':this.failure()?.kind==='unavailable'?'pending.unavailableTitle':'pending.errorTitle')}
   failureMessage():string{return this.i18n.t(this.failure()?.kind==='not-found'?'pending.notFound':this.failure()?.kind==='forbidden'?'pending.forbidden':this.failure()?.kind==='unavailable'?'pending.unavailable':'pending.error')}

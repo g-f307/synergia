@@ -4,6 +4,7 @@ import hashlib
 import os
 import secrets
 from collections.abc import Generator
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
@@ -104,6 +105,11 @@ class ProfileEmail(BaseModel):
     email: str
     is_primary: bool
     is_verified: bool
+    verification_status: Literal[
+        "unverified", "legacy_admin_attested", "verified_by_provider"
+    ] = "unverified"
+    verified_at: datetime | None = None
+    legacy_attested_at: datetime | None = None
 
 
 class EffectivePermission(BaseModel):
@@ -204,7 +210,8 @@ class PostgresProfileRepository:
             return None
         cursor.execute(
             """
-            SELECT normalized_email AS email, is_primary, is_verified
+            SELECT normalized_email AS email, is_primary, is_verified,
+                   verification_status, verified_at, legacy_attested_at
             FROM synergia.user_emails
             WHERE user_id = %s AND disabled_at IS NULL
             ORDER BY is_primary DESC, normalized_email, id

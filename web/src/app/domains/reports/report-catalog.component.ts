@@ -5,6 +5,7 @@ import { combineLatest, catchError, map, of, startWith, Subject, switchMap, tap 
 
 import { SessionService } from '../../core/session.service';
 import { ApiFailure } from '../../shared/api/api-error';
+import { executionContextSummary } from '../../shared/i18n/display-context';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { BadgeComponent, ModalComponent, PaginationComponent, StateComponent, UiState } from '../../shared/ui/ui-kit';
 import { REPORT_COMPLETENESS_KEYS, REPORT_DATA_STATE_KEYS, REPORT_STATE_KEYS, REPORT_TYPE_KEYS } from './report-labels';
@@ -143,6 +144,11 @@ export class ReportCatalogComponent {
     });
   }
   typeLabel(value: ReportType): string { return this.i18n.t(REPORT_TYPE_KEYS[value]); }
+  executionContextLabel(item: ReportVersion): string {
+    return item.execution_display_context
+      ? executionContextSummary(this.i18n, { display_context: item.execution_display_context }, true)
+      : item.execution_id;
+  }
   stateLabel(value: ReportState): string { return this.i18n.t(REPORT_STATE_KEYS[value]); }
   completenessLabel(value: ReportCompleteness | null): string { return value ? this.i18n.t(REPORT_COMPLETENESS_KEYS[value]) : this.i18n.t('common.notAvailable'); }
   dataStateLabel(value: string): string { return this.i18n.t(REPORT_DATA_STATE_KEYS[value] ?? 'common.notAvailable'); }

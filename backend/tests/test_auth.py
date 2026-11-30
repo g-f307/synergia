@@ -209,7 +209,7 @@ def test_login_is_uniform_for_unknown_wrong_password_and_inactive_user() -> None
         with pytest.raises(Exception) as captured:
             service(repository).login("user@example.invalid", password, "127.0.0.1")
         assert captured.value.code == "invalid_credentials"
-        assert captured.value.message == "E-mail ou credencial invalidos"
+        assert captured.value.message == "E-mail ou credencial inválidos"
         assert repository.failed
 
 

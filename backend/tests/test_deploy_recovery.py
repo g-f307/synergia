@@ -114,6 +114,27 @@ def test_rollback_restores_actual_unmanaged_baseline_without_sql_or_build(recove
     assert all(not {"down", "rm", "--volumes"}.intersection(args) for args, _ in recent)
 
 
+def test_rollback_uses_smoke_shipped_with_restored_image(recovery):
+    recovery.apply(COMMIT)
+    commands = []
+    original_run = recovery.runner.run
+
+    def run(args, *, step, timeout=60, input_text=None):
+        if step == "application smoke":
+            commands.append((args, input_text))
+        return original_run(args, step=step, timeout=timeout, input_text=input_text)
+
+    recovery.runner.run = run
+    recovery.rollback()
+
+    assert len(commands) == 1
+    args, injected_code = commands[0]
+    assert args[:2] == ["docker", "exec"]
+    assert args[3:5] == ["python", "scripts/smoke_containers.py"]
+    assert "--expect-api-docs" not in args
+    assert injected_code is None
+
+
 @pytest.mark.parametrize("invalid", ["schema", "image", "configuration", "lock"])
 def test_incompatible_or_missing_recovery_artifacts_block_before_shutdown(
     recovery, invalid
@@ -396,9 +417,18 @@ def test_missing_storage_volume_blocks_recovery_without_recreating_it(
 
 
 def test_postgres_port_change_is_blocked_before_build(recovery):
+    for name in ("backend", "config-check", "migrate", "email-worker"):
+        recovery.runner.config["services"][name]["environment"]["SYNERGIA_ENV"] = (
+            "development"
+        )
     recovery.apply(COMMIT)
     recovery.runner.config["services"]["postgres"]["ports"] = [
-        {"target": 5432, "published": "25432", "protocol": "tcp"}
+        {
+            "target": 5432,
+            "published": "25432",
+            "host_ip": "127.0.0.1",
+            "protocol": "tcp",
+        }
     ]
     count = len(recovery.runner.calls)
     with pytest.raises(DeploymentError, match="PostgreSQL published ports changed"):

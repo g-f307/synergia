@@ -35,7 +35,7 @@ def test_rollback_preserves_history_and_disables_permissions():
     with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
         connection.execute(
             (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-             "0043_create_nfp_synchronization.down.sql").read_text(),
+             "0045_create_nfp_synchronization.down.sql").read_text(),
             prepare=False,
         )
         connection.execute(

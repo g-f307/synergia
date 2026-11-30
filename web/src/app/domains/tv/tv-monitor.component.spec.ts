@@ -45,7 +45,8 @@ describe('TvMonitorComponent', () => {
     );
     expect(element.querySelector('.tv-brand')?.textContent).toContain('Monitor de execuções');
     expect([...element.querySelectorAll('.tv-kpi strong')].map((node) => node.textContent?.trim())).toEqual(['4', '1', '1', '1', '0', '1', '0', '0']);
-    expect(element.querySelector('.tv-execution-table')?.textContent).toContain('exec-active');
+    expect(element.querySelector('.tv-execution-table')?.textContent).toContain('Fonte N-FP • lote-ativo.xlsx');
+    expect(element.querySelector('.tv-execution-table')?.textContent).not.toContain('exec-active');
     expect(element.querySelector('.tv-execution-table')?.textContent).toContain('N-FP');
     expect(element.querySelector('.tv-execution-table')?.textContent).toContain('1.200');
     expect(element.querySelector('[aria-live="polite"]')?.textContent).toContain('Atualizado');
@@ -106,7 +107,7 @@ describe('TvMonitorComponent', () => {
     expect(panel.textContent).toContain('N-FP');
     expect(panel.textContent).toContain('Execuções desta fonte no período exibido');
     const nfpCard = [...panel.querySelectorAll<HTMLElement>('.tv-source-card')]
-      .find((card) => card.querySelector('h3')?.textContent?.trim() === 'N-FP');
+      .find((card) => card.querySelector('h3')?.textContent?.trim() === 'Fonte N-FP');
     expect(nfpCard?.getAttribute('data-density')).toBe('display');
     expect((nfpCard?.querySelector('.tv-volume-bar span') as HTMLElement).style.width).toBe('50%');
     expect(nfpCard?.querySelector('.tv-attention-ring')?.textContent).toContain('0 de 2');
@@ -137,11 +138,11 @@ describe('TvMonitorComponent', () => {
     currentResponse = next;
 
     tick(30_000);
-    next.next(executionPage('exec-refreshed'));
+    next.next(executionPage('exec-refreshed', 'lote-atualizado.xlsx'));
     fixture!.detectChanges();
 
-    expect(fixture!.nativeElement.textContent).toContain('exec-refreshed');
-    expect(fixture!.nativeElement.textContent).not.toContain('exec-active');
+    expect(fixture!.nativeElement.textContent).toContain('lote-atualizado.xlsx');
+    expect(fixture!.nativeElement.textContent).not.toContain('lote-ativo.xlsx');
   }));
 
   it('keeps the last snapshot visible when a later refresh fails', () => {
@@ -156,7 +157,7 @@ describe('TvMonitorComponent', () => {
     next.error(new Error('offline'));
     fixture!.detectChanges();
 
-    expect(fixture!.nativeElement.textContent).toContain('exec-active');
+    expect(fixture!.nativeElement.textContent).toContain('lote-ativo.xlsx');
     expect(fixture!.nativeElement.querySelector('[role="status"]')?.textContent).toContain('desatualizados');
     expect(refresh.disabled).toBeFalse();
   });
@@ -176,7 +177,7 @@ describe('TvMonitorComponent', () => {
     fixture!.detectChanges();
 
     expect(fixture!.componentInstance.result()).toBeNull();
-    expect(fixture!.nativeElement.textContent).not.toContain('exec-active');
+    expect(fixture!.nativeElement.textContent).not.toContain('lote-ativo.xlsx');
     expect(fixture!.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('Acesso negado');
   });
 
@@ -231,14 +232,14 @@ describe('TvMonitorComponent', () => {
   }
 });
 
-function executionPage(firstId = 'exec-active'): ExecutionCatalogPage {
+function executionPage(firstId = 'exec-active', firstFile = 'lote-ativo.xlsx'): ExecutionCatalogPage {
   return {
     generated_at: '2026-10-27T03:00:00Z',
     items: [
-      item(firstId, 'active', 'N-FP', 1200, '2026-10-27T02:59:00Z'),
-      item('exec-completed', 'completed', 'N-FP', 800, '2026-10-27T02:50:00Z'),
-      item('exec-partial', 'partial', 'WO Status', 500, '2026-10-27T02:40:00Z'),
-      item('exec-failed', 'failed', null, 0, '2026-10-27T02:30:00Z')
+      item(firstId, 'active', 'N-FP', 1200, '2026-10-27T02:59:00Z', firstFile),
+      item('exec-completed', 'completed', 'N-FP', 800, '2026-10-27T02:50:00Z', 'lote-concluido.xlsx'),
+      item('exec-partial', 'partial', 'WO Status', 500, '2026-10-27T02:40:00Z', 'wo-status-turno.xlsx'),
+      item('exec-failed', 'failed', null, 0, '2026-10-27T02:30:00Z', null)
     ],
     pagination: { page: 1, page_size: 25, total: 4, pages: 1 },
     sort: 'newest'
@@ -250,7 +251,8 @@ function item(
   lifecycle: 'active' | 'completed' | 'partial' | 'failed',
   source: string | null,
   rowsRead: number,
-  startedAt: string
+  startedAt: string,
+  fileName: string | null = null
 ) {
   return {
     execution_id: executionId,
@@ -261,12 +263,19 @@ function item(
     attempt: 1,
     source,
     file_types: ['xlsx'],
-    file_count: 1,
+    file_count: fileName ? 1 : 0,
     rows_read: rowsRead,
     error_count: lifecycle === 'failed' ? 1 : 0,
     warning_count: lifecycle === 'partial' ? 1 : 0,
     started_at: startedAt,
-    finished_at: lifecycle === 'active' ? null : '2026-10-27T03:00:00Z'
+    finished_at: lifecycle === 'active' ? null : '2026-10-27T03:00:00Z',
+    display_context: {
+      source_code: source,
+      source_name: source,
+      file_name: fileName,
+      file_count: fileName ? 1 : 0,
+      started_at: startedAt
+    }
   };
 }
 

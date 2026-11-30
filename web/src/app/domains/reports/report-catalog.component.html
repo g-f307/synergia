@@ -44,7 +44,7 @@
   </section>
 
   <header class="recent-heading">
-    <div class="catalog-intro"><h2 id="recent-title">{{ i18n.t('reports.recent') }}</h2>@if(result();as current){<p>{{ i18n.t('queries.total',{count:i18n.formatNumber(current.pagination.total)}) }}</p>}@else{<p>{{ i18n.t('reports.subtitle') }}</p>}</div>
+    <div class="catalog-intro"><h2 id="recent-title">{{ i18n.t('reports.recent') }}</h2>@if(result();as current){<p>{{ i18n.plural(current.pagination.total, { zero: 'queries.total.zero', one: 'queries.total.one', other: 'queries.total.other' }) }}</p>}@else{<p>{{ i18n.t('reports.subtitle') }}</p>}</div>
   </header>
 
   @if(policyFailure()){<syn-state [state]="policyFailureState()" [title]="policyFailureTitle()" [message]="policyFailureMessage()">@if(policyFailure()?.correlationId){<p class="technical">{{ i18n.t('reports.correlation') }}: {{ policyFailure()?.correlationId }}</p>}</syn-state>}
@@ -58,9 +58,9 @@
       @else {
         <div class="report-list">@for(item of current.items;track item.report_id){
           <article class="report-row">
-            <div class="report-identity"><span class="report-icon" aria-hidden="true"><img src="/assets/icons/report.svg" alt=""></span><div><h3><a [routerLink]="['/reports',item.report_id]" [queryParams]="{version:item.version,from:router.url}">{{ typeLabel(item.report_type) }}</a></h3><small>{{ i18n.formatDate(item.created_at,{dateStyle:'short',timeStyle:'short'}) }}</small></div></div>
+            <div class="report-identity"><span class="report-icon" aria-hidden="true"><img src="/assets/icons/report.svg" alt=""></span><div><h3><a [routerLink]="['/reports',item.report_id]" [queryParams]="{version:item.version,from:router.url}">{{ typeLabel(item.report_type) }}</a></h3><small>{{ i18n.t('reports.createdAt') }}: <time [attr.datetime]="i18n.toIsoDateTime(item.created_at)">{{ i18n.formatTableDateTime(item.created_at) }}</time></small></div></div>
             <div class="report-version"><span>{{ i18n.t('reports.version') }}</span><strong class="technical">v{{ item.version }}</strong><small>{{ completenessLabel(item.completeness) }}</small></div>
-            <div class="report-execution"><span>{{ i18n.t('reports.execution') }}</span><a class="technical" [routerLink]="['/executions',item.execution_id]" [queryParams]="{from:router.url}">{{ item.execution_id }}</a><small>{{ i18n.t('reports.reference') }}: {{ i18n.formatDate(item.reference_at,{dateStyle:'short',timeStyle:'short'}) }}</small></div>
+            <div class="report-execution"><span>{{ i18n.t('reports.execution') }}</span><a [class.technical]="!item.execution_display_context" [routerLink]="['/executions',item.execution_id]" [queryParams]="{from:router.url}">{{ executionContextLabel(item) }}</a><small>{{ i18n.t('reports.reference') }}: <time [attr.datetime]="i18n.toIsoDateTime(item.reference_at)">{{ i18n.formatTableDateTime(item.reference_at) }}</time></small></div>
             <div class="report-state"><span>{{ i18n.t('reports.status') }}</span><syn-badge [tone]="tone(item)">{{ stateLabel(item.state) }}</syn-badge></div>
             <div class="row-actions">@if(canExport()){<button type="button" class="secondary export-action" (click)="export(item)" [disabled]="item.state !== 'succeeded'">{{ i18n.t('reports.exportCsv') }}</button>}<a class="detail-action" [routerLink]="['/reports',item.report_id]" [queryParams]="{version:item.version,from:router.url}"><span>{{ i18n.t('reports.view') }}</span><span aria-hidden="true">›</span></a></div>
           </article>

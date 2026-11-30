@@ -21,15 +21,15 @@
           <p>{{ i18n.t('feedback.organization') }}: <strong>{{ policy.organization?.display_name }}</strong></p>
           <label for="kind">{{ i18n.t('feedback.kind') }}</label>
           <select id="kind" name="kind" [(ngModel)]="kind" required><option value="bug">{{ i18n.t('feedback.bug') }}</option><option value="suggestion">{{ i18n.t('feedback.suggestion') }}</option></select>
-          <label for="title">{{ i18n.t('feedback.title') }} <small>5–160</small></label>
+          <label for="title">{{ i18n.t('feedback.title') }} <small>{{ i18n.t('feedback.charRange', { min: 5, max: 160 }) }} · {{ i18n.t('feedback.charCounter', { current: i18n.formatNumber(title.length), max: i18n.formatNumber(160) }) }}</small></label>
           <input id="title" name="title" [(ngModel)]="title" #titleField="ngModel" required minlength="5" maxlength="160" [attr.aria-invalid]="titleField.invalid && titleField.touched" aria-describedby="field-help" autocomplete="off">
           <p class="hint" id="kind-help">{{ i18n.t(kind === 'bug' ? 'feedback.bugHelp' : 'feedback.suggestionHelp') }}</p>
-          <label for="description">{{ i18n.t('feedback.description') }} <small>10–4000</small></label>
+          <label for="description">{{ i18n.t('feedback.description') }} <small>{{ i18n.t('feedback.charRange', { min: 10, max: 4000 }) }} · {{ i18n.t('feedback.charCounter', { current: i18n.formatNumber(description.length), max: i18n.formatNumber(4000) }) }}</small></label>
           <textarea id="description" name="description" [(ngModel)]="description" #descriptionField="ngModel" required minlength="10" maxlength="4000" rows="5" [attr.aria-invalid]="descriptionField.invalid && descriptionField.touched" aria-describedby="field-help privacy kind-help"></textarea>
           @if (kind === 'bug') {
-            <label for="expected">{{ i18n.t('feedback.expected') }} <small>{{ i18n.t('feedback.optional') }} · 2000</small></label>
+            <label for="expected">{{ i18n.t('feedback.expected') }} <small>{{ i18n.t('feedback.optionalMax', { max: i18n.formatNumber(2000) }) }} · {{ i18n.t('feedback.charCounter', { current: i18n.formatNumber(expected.length), max: i18n.formatNumber(2000) }) }}</small></label>
             <textarea id="expected" name="expected" [(ngModel)]="expected" maxlength="2000" rows="3"></textarea>
-            <label for="observed">{{ i18n.t('feedback.observed') }} <small>{{ i18n.t('feedback.optional') }} · 2000</small></label>
+            <label for="observed">{{ i18n.t('feedback.observed') }} <small>{{ i18n.t('feedback.optionalMax', { max: i18n.formatNumber(2000) }) }} · {{ i18n.t('feedback.charCounter', { current: i18n.formatNumber(observed.length), max: i18n.formatNumber(2000) }) }}</small></label>
             <textarea id="observed" name="observed" [(ngModel)]="observed" maxlength="2000" rows="3"></textarea>
           }
           <label for="source">{{ i18n.t('feedback.source') }}</label>

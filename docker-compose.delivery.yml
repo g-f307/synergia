@@ -1,0 +1,6 @@
+# Delivery overlay for homologation and production:
+# removes PostgreSQL host port publication so the database is reachable only
+# over the private Compose network by migrator and runtime services.
+services:
+  postgres:
+    ports: !reset []

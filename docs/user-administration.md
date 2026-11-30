@@ -63,13 +63,22 @@ Authorization: Bearer {{accessToken}}
   "emails": [
     {
       "email": "usuario@example.invalid",
-      "is_primary": true,
-      "is_verified": false
+      "is_primary": true
     }
   ],
   "reason": "provisionamento administrativo"
 }
 ```
+
+> **Verificação de e-mail (#198):** o estado de verificação é somente leitura.
+> `POST /admin/users` e `PATCH /admin/users/{user_id}` aceitam temporariamente
+> `is_verified: false` por compatibilidade, mas recusam `is_verified: true` com
+> HTTP `422` (`email_verification_read_only`) antes de qualquer mutação. A
+> leitura expõe `verification_status` (`unverified`, `legacy_admin_attested`,
+> `verified_by_provider`), `verified_at` e `legacy_attested_at`. Alterar um
+> endereço remove o estado anterior e cria o novo endereço como `unverified`.
+> Consumidores que exigem prova de posse (como o envio de notificações por
+> e-mail) recusam `legacy_admin_attested` com `failure_code=legacy_attestation_not_verified`.
 
 Atualizacao com concorrencia otimista:
 

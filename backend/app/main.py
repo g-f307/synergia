@@ -14,6 +14,7 @@ from app.approvals import router as approvals_router
 from app.audit import router as audit_router
 from app.auth.config import configured_allowed_origins
 from app.auth.routes import router as auth_router
+from app.deployment_environment import resolve_api_docs_enabled
 from app.errors import install_error_handlers
 from app.execution_monitoring import router as monitoring_router
 from app.feedback import router as feedback_router
@@ -33,17 +34,21 @@ from app.users import router as users_router
 
 
 def create_app() -> FastAPI:
+    api_docs_enabled = resolve_api_docs_enabled(os.environ, default_env="development")
     AiAssistanceConfig.from_environment(os.environ)
     configure_logging()
     initialize_assistance_telemetry()
     application = FastAPI(
         title="SYNERGIA API",
-        version="0.20.0",
+        version="0.23.0",
         description=(
             "Contratos estáveis para importação, acompanhamento, consultas, "
             "pendências, relatórios, notificações, reprocessamento, identidade "
             "e perfil do SYNERGIA."
         ),
+        docs_url="/docs" if api_docs_enabled else None,
+        redoc_url="/redoc" if api_docs_enabled else None,
+        openapi_url="/openapi.json" if api_docs_enabled else None,
     )
     application.add_middleware(RateLimitMiddleware)
     application.add_middleware(
