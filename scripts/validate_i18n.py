@@ -23,7 +23,9 @@ def load_catalog(path: Path) -> dict[str, str]:
     return content
 
 
-def _validate_plural_pairs(locale: str, catalog: dict[str, str], errors: list[str]) -> None:
+def _validate_plural_pairs(
+    locale: str, catalog: dict[str, str], errors: list[str]
+) -> None:
     keys = set(catalog)
     for key in sorted(keys):
         if key.endswith(".one"):
@@ -105,9 +107,14 @@ def main() -> int:
     key_count = len(load_catalog(args.catalog_root / "pt-BR.json"))
     spanish_path = args.catalog_root / "es-ES.json"
     spanish_count = len(load_catalog(spanish_path)) if spanish_path.exists() else 0
-    coverage = "integral" if spanish_count == key_count else f"parcial ({spanish_count}/{key_count} chaves — jornada de feedback)"
+    coverage = (
+        "integral"
+        if spanish_count == key_count
+        else f"parcial ({spanish_count}/{key_count} chaves — jornada de feedback)"
+    )
     print(
-        f"OK: {key_count} chaves em pt-BR e en-US, sem ausências, órfãs ou plurais artificiais; "
+        f"OK: {key_count} chaves em pt-BR e en-US, "
+        "sem ausências, órfãs ou plurais artificiais; "
         f"es-ES: {coverage}."
     )
     return 0

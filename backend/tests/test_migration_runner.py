@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import uuid
@@ -103,6 +104,71 @@ def test_adopts_completely_legacy_database(migration_database: str) -> None:
     run_migrations(migration_database, MIGRATIONS[-1].name)
 
     assert migration_count(migration_database) == len(MIGRATIONS)
+
+
+ACCENT_MIGRATION = next(p for p in MIGRATIONS if p.name.startswith("0043_"))
+LEGACY_DESCRIPTIONS = re.findall(
+    r"UPDATE synergia\.(roles|permissions).*?"
+    r"WHERE normalized_key = '([^']+)'\s+AND description = '([^']+)'",
+    ACCENT_MIGRATION.read_text(encoding="utf-8"),
+    flags=re.DOTALL,
+)
+assert len(LEGACY_DESCRIPTIONS) == 14
+
+
+@pytest.mark.parametrize("table,key,description", LEGACY_DESCRIPTIONS)
+def test_accent_baseline_refuses_each_unmodified_legacy_default(
+    migration_database: str, table: str, key: str, description: str
+) -> None:
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    with psycopg.connect("", dbname=migration_database) as connection:
+        connection.execute(
+            sql.SQL("UPDATE synergia.{} SET description=%s WHERE normalized_key=%s")
+            .format(sql.Identifier(table)),
+            (description, key),
+        )
+
+    result = run_migrations(migration_database, ACCENT_MIGRATION.name, check=False)
+
+    assert result.returncode != 0
+    assert ACCENT_MIGRATION.name in result.stderr
+    assert "partial or incompatible" in result.stderr
+    assert migration_count(migration_database) == 0
+    with psycopg.connect("", dbname=migration_database) as connection:
+        assert connection.execute(
+            sql.SQL("SELECT description FROM synergia.{} WHERE normalized_key=%s")
+            .format(sql.Identifier(table)),
+            (key,),
+        ).fetchone()[0] == description
+
+
+def test_accent_baseline_accepts_and_preserves_custom_descriptions(
+    migration_database: str,
+) -> None:
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    custom = "Descricao livre definida pelo cliente"
+    with psycopg.connect("", dbname=migration_database) as connection:
+        connection.execute(
+            "UPDATE synergia.roles SET description=%s WHERE normalized_key='admin'",
+            (custom,),
+        )
+        connection.execute(
+            "UPDATE synergia.permissions SET description=%s "
+            "WHERE normalized_key='import.create'",
+            (custom,),
+        )
+
+    run_migrations(migration_database, ACCENT_MIGRATION.name)
+
+    assert migration_count(migration_database) == len(MIGRATIONS)
+    with psycopg.connect("", dbname=migration_database) as connection:
+        assert connection.execute(
+            "SELECT description FROM synergia.roles WHERE normalized_key='admin'"
+        ).fetchone()[0] == custom
+        assert connection.execute(
+            "SELECT description FROM synergia.permissions "
+            "WHERE normalized_key='import.create'"
+        ).fetchone()[0] == custom
 
 
 @pytest.mark.parametrize(

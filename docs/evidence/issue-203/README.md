@@ -83,6 +83,41 @@ O primeiro grupo foi também executado com `E2E_NATIVE_ZOOM=true` durante a vali
 
 ## Reprodução
 
+### Correção da CI em 30/11/2026
+
+O run `46345884963` identificou dois problemas que a validação local inicial
+não cobriu: o lint da CI também inclui `scripts/`, e a suíte completa de
+persistência testa a adoção de bases legadas até a última migration.
+
+- O comando `ruff check . ../scripts`, executado em `backend/`, agora passa.
+  Foram ajustadas somente as quebras de linha em `validate_i18n.py`.
+- O executor registra a verificação de adoção da migration 0043. Como ela
+  altera dados, a verificação recusa cada descrição sistêmica antiga que ainda
+  corresponde ao default exato. Descrições personalizadas são aceitas e não são
+  alteradas durante a verificação.
+- Foram acrescentados 14 casos para os defaults antigos e um caso de adoção
+  com descrições personalizadas. Os cenários existentes de adoção legada,
+  upgrade, checksums e concorrência permanecem na suíte do executor.
+- `pytest -q tests/test_i18n_validator_and_migration_0043.py`: 3 aprovados.
+- `python scripts/compile_python_locks.py --verify`: seis locks aprovados.
+- `pytest -q -m integration tests/test_migration_runner.py
+  tests/test_i18n_migration_0043_persistence.py`: 74 aprovados em PostgreSQL 16.
+- A revisão dos E2E executados pelo job de banco encontrou seis expectativas
+  antigas de `resultado(s)` na reconciliação de execuções; foram atualizadas
+  para `resultados`, preservando as contagens e os recortes verificados.
+- `npx playwright test execution-reconciliation.spec.ts --grep 'reconciles|keeps'
+  --reporter=line`: 3 cenários aprovados; `npm run lint` aprovado.
+
+```bash
+# Em backend/, com PGHOST/PGPORT/PGUSER/PGPASSWORD e DATABASE_URL apontando
+# para PostgreSQL 16 descartável:
+.venv/bin/ruff check . ../scripts
+.venv/bin/pytest -q -m integration tests/test_migration_runner.py \
+  tests/test_i18n_migration_0043_persistence.py
+```
+
+### Preparação e comandos gerais
+
 Use um PostgreSQL 16 descartável com `DATABASE_URL` e configure Node 22 no `PATH` e o Python de `backend/.venv`. Aplique `scripts/apply_migrations.py` e execute `scripts/bootstrap_web_e2e.py` nesse banco sintético. Nunca aponte esses comandos para dados reais.
 
 ```bash

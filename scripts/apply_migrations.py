@@ -11,6 +11,7 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
+    "0043": ("accented_system_descriptions", "synergia", ""),
     "0042": ("email_verification_origin", "synergia", ""),
     "0041": ("ai_assistance_triage_findings", "synergia", ""),
     "0040": ("ai_assistance_observability", "synergia", ""),
@@ -81,6 +82,44 @@ BASELINE_PROBES = {
 def object_exists(
     connection: psycopg.Connection, kind: str, parent: str, name: str
 ) -> bool:
+    if kind == "accented_system_descriptions":
+        if not all(
+            object_exists(connection, "table", "synergia", table)
+            for table in ("roles", "permissions")
+        ):
+            return False
+        # 0043 changes only exact legacy defaults. Customized descriptions are
+        # valid, but an unchanged legacy default means adoption would skip work.
+        return connection.execute(
+            """SELECT 1 WHERE NOT EXISTS (
+                SELECT 1 FROM synergia.roles r
+                JOIN (VALUES
+                    ('admin', 'Administracao de identidade e acesso'),
+                    ('gestor', 'Supervisao operacional'),
+                    ('analista', 'Investigacao e auditoria operacional'),
+                    ('operador', 'Importacao e acompanhamento operacional')
+                ) AS legacy(key, description)
+                ON r.normalized_key = legacy.key
+                   AND r.description = legacy.description
+            ) AND NOT EXISTS (
+                SELECT 1 FROM synergia.permissions p
+                JOIN (VALUES
+                    ('execution.read', 'Consultar execucoes'),
+                    ('pending.read', 'Consultar pendencias'),
+                    ('import.create', 'Iniciar importacao'),
+                    ('import.read', 'Acompanhar importacao'),
+                    ('artifact.export', 'Baixar evidencias'),
+                    ('report.export', 'Exportar relatorios'),
+                    ('session.revoke.any', 'Revogar sessoes de terceiros'),
+                    ('session.revoke.own', 'Revogar a propria sessao'),
+                    ('ai.assistance.read', 'Ler assistencia informativa de IA'),
+                    ('ai.assistance.generate',
+                     'Solicitar assistencia informativa de IA')
+                ) AS legacy(key, description)
+                ON p.normalized_key = legacy.key
+                   AND p.description = legacy.description
+            )"""
+        ).fetchone() is not None
     if kind == "email_verification_origin":
         return (
             connection.execute(
