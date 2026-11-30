@@ -51,7 +51,7 @@
     },
     {
       "id": "operational_records",
-      "purpose": "execuções, consolidação, proveniência e decisões de qualidade",
+      "purpose": "execuções, consolidação, proveniência, decisões de qualidade e controle/buckets de coletas N-FP",
       "sensitivity": "confidential",
       "stores": ["postgresql"],
       "retention": "5 anos, proposta sujeita ao responsável de negócio",
@@ -62,7 +62,7 @@
     },
     {
       "id": "accepted_uploads",
-      "purpose": "evidência original e reprocessamento",
+      "purpose": "evidência original, respostas N-FP minimizadas e reprocessamento/reprodução",
       "sensitivity": "confidential",
       "stores": ["import_storage"],
       "retention": "365 dias, proposta sujeita ao responsável de negócio",

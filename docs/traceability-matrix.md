@@ -70,6 +70,11 @@ deliberadamente deixada para issue posterior.
 
 ## Estados usados
 
+Integração #234: coleta N-FP por API implementada na branch com fila durável,
+reconciliação, pipeline e jornada Angular. Evidências: `test_nfp_*`, E2E
+`nfp.spec.ts` e [contrato/limites](nfp-api-integration.md). A campanha corporativa
+LG permanece pendente; testes sintéticos não encerram esse critério da issue.
+
 | Fundação web compartilhada | Tipo | Regra ou decisão relacionada | Issue | Implementação principal | Evidência automatizada | Estado |
 | --- | --- | --- | --- | --- | --- | --- |
 | Design system, shell responsivo, ativos e cliente HTTP tipado | F/NF | tokens semânticos; permissão efetiva; token somente em memória; protótipo sem dependência de runtime | [#56](https://github.com/g-f307/synergia/issues/56) | `web/src/styles.css`, `app.component.*`, `shared/api/`, `shared/ui/`, `web/public/assets/` | testes Angular; `validate_web_assets.py`; lint e build | Atendido |

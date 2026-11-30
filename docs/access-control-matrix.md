@@ -45,6 +45,7 @@ Não há herança implícita nem papel `superuser`.
 | `pending.read` | fila e detalhe de pendências | — | ✓ | ✓ | ✓ | ✓ |
 | `import.create` | arquivo de entrada | — | ✓ | — | ✓ | — |
 | `import.read` | estado, inspeção e resumo do pipeline | — | ✓ | ✓ | ✓ | — |
+| `nfp.manage` | delegação e configuração da sincronização N-FP | — | ✓ | — | — | — |
 | `artifact.read` | validação, normalizado, divergência e evidência | — | ✓ | ✓ | ✓ | — |
 | `execution.reprocess` | execução | — | ✓ | — | — | — |
 | `audit.read` | histórico auditável | ✓ | ✓ | ✓ | — | — |
@@ -81,6 +82,28 @@ entrar no inventário antes do merge.
 - `consulta`: vê indicadores e resultados operacionais já consolidados.
 
 ## Inventário das rotas privadas atuais
+
+| Operação | Permissão | Recurso | Escopo | Papéis autorizados |
+| --- | --- | --- | --- | --- |
+| `GET /integrations/nfp/configuration` | `import.create` | disponibilidade e destinos | `org` | gestor, operador |
+| `GET /integrations/nfp/synchronizations/organizations` | `import.read` | destinos para sincronização | `org` | gestor, operador, analista |
+| `GET /integrations/nfp/source-organizations` | `import.read` | catálogo de organizações externas LG; exige destino interno ativo autorizado, sem conceder acesso aos registros de outras organizações IAM | `org` | gestor, operador, analista |
+| `GET /integrations/nfp/synchronizations/{organization_id}` | `import.read` | cobertura mensal | `org` | gestor, operador, analista |
+| `PUT /integrations/nfp/synchronizations/{organization_id}` | `nfp.manage + import.create + import.read` | configuração de sincronização | `org` | gestor |
+| `POST /integrations/nfp/synchronizations/{organization_id}/run` | `nfp.manage + import.create + import.read` | sincronização imediata | `org` | gestor |
+| `POST /integrations/nfp/collections` | `import.create` | coleta | `org` | gestor, operador |
+| `GET /integrations/nfp/collections` | `import.read` | coletas | `org` | gestor, analista, operador |
+| `GET /integrations/nfp/collections/{collection_id}` | `import.read` | coleta | `org` | gestor, analista, operador |
+| `POST /integrations/nfp/collections/{collection_id}/resume` | `import.create` | coleta | `org` | gestor, operador |
+| `POST /integrations/nfp/collections/{collection_id}/replay` | `execution.reprocess + import.create` | reprodução | `org` | gestor |
+| `GET /integrations/nfp/collections/{collection_id}/buckets` | `business.read` | buckets diários | `org` | gestor, analista, operador, consulta |
+
+N-FP exige destino IAM explícito e ativo antes da reserva durável (202), sem
+retornar token ou URL externa. A listagem é paginada e restrita ao escopo;
+recursos fora do escopo retornam 404. Retomada mantém o destino e consulta
+somente unidades faltantes. Reprodução exige ambas as permissões no mesmo
+IAM e usa artefatos persistidos, sem nova chamada externa. Buckets expõem
+decimais exatos, nunca chaves internas de armazenamento.
 
 Todas as operações OpenAPI atuais, exceto as três sondas públicas, login,
 refresh, `GET /metrics` e `GET /operations/ai-assistance/health`, são privadas por

@@ -115,6 +115,24 @@ export const routes: Routes = [
     loadComponent: () => import('./domains/imports/import-create.component').then((value) => value.ImportCreateComponent)
   },
   {
+    path: 'imports/nfp/new',
+    redirectTo: 'integrations/nfp', pathMatch: 'full'
+  },
+  {
+    path: 'imports/nfp/:collectionId',
+    redirectTo: 'integrations/nfp/collections/:collectionId', pathMatch: 'full'
+  },
+  {
+    path: 'integrations/nfp',
+    canActivate: [authenticatedGuard, permissionGuard('import.read')],
+    loadComponent: () => import('./domains/imports/nfp-sync.component').then((value) => value.NfpSyncComponent)
+  },
+  {
+    path: 'integrations/nfp/collections/:collectionId',
+    canActivate: [authenticatedGuard, permissionGuard('import.read')],
+    loadComponent: () => import('./domains/imports/nfp-collection.component').then((value) => value.NfpCollectionComponent)
+  },
+  {
     path: 'imports/:executionId',
     canActivate: [authenticatedGuard, permissionGuard('import.read')],
     loadComponent: () => import('./domains/imports/import-detail.component').then((value) => value.ImportDetailComponent)

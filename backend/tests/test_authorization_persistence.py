@@ -27,6 +27,7 @@ KEY = "authorization-test-signing-key-with-at-least-32-bytes"
 ROLE_PERMISSIONS = {
     "admin": {"audit.read", "access.admin", "session.revoke.any", "session.revoke.own"},
     "gestor": {
+        "nfp.manage",
         "ai.assistance.read",
         "ai.assistance.generate",
         "dashboard.read",

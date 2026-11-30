@@ -358,6 +358,30 @@ def _file_inventory(
                         "sha256": _sha256(path),
                         "size_bytes": path.stat().st_size,
                     }
+    # Captures must also survive backup before an execution can be published.
+    # Use the existing accepted-input archive kind to preserve bundle format 1.0.
+    has_nfp = connection.execute(
+        "SELECT to_regclass('synergia.nfp_collection_units') IS NOT NULL"
+    ).fetchone()[0]
+    if has_nfp:
+        responses = connection.execute(
+            "SELECT DISTINCT artifact_key,artifact_sha256,size_bytes "
+            "FROM synergia.nfp_collection_units WHERE state='done' "
+            "ORDER BY artifact_key"
+        ).fetchall()
+        for storage_key, digest, size in responses:
+            if not re.fullmatch(
+                r"accepted/N-FP/[0-9a-f-]{36}/[0-9a-f]{64}\.json", storage_key
+            ):
+                raise DataOperationError(
+                    "storage_key_invalid", "N-FP capture key is outside its area"
+                )
+            files[("accepted_upload", storage_key)] = {
+                "kind": "accepted_upload",
+                "relative_path": storage_key,
+                "sha256": digest,
+                "size_bytes": size,
+            }
     avatars = connection.execute(
         """
         SELECT avatar_storage_key, avatar_sha256, avatar_size_bytes

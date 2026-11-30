@@ -1,5 +1,13 @@
 # Convenções de versionamento
 
+A API `0.23.0` acrescenta coleta N-FP, sincronização mensal por gestor e leitura
+autorizada de buckets diários (#234). As migrations `0044` e `0045` são
+aditivas: fila durável, publicações idempotentes, buckets imutáveis, projeção
+numérica de auditoria e sincronização agendada com a permissão `nfp.manage`. O
+adaptador `nfp-api@1.0.0` é independente dos contratos Excel. `Qty` nunca altera
+automaticamente as quantidades planejadas/produzidas. Ver
+[contrato](nfp-api-integration.md).
+
 A API `0.22.0` acrescenta contexto legível opcional a execuções, duplicidades
 autorizadas e referências de relatórios (#204), além de nomes de exportação
 ASCII com referência UTC, versão e código curto. IDs, URLs, permissões e dados

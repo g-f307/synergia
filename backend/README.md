@@ -1,7 +1,8 @@
 # SYNERGIA API
 
-Backend FastAPI inicial. A implementação começa sem RPA e utilizará arquivos
-manuais e dados sintéticos como fontes de entrada.
+Backend FastAPI com importação manual e integração N-FP opcional. O coletor
+N-FP usa fila PostgreSQL e processo `python -m app.nfp_worker`, sem RPA ou
+credenciais no frontend. Consulte o [contrato operacional](../docs/nfp-api-integration.md).
 
 ## Autenticação
 
