@@ -113,9 +113,10 @@ test.describe.serial('integrated operational journey', () => {
     expect(new URL((await filteredCatalogRequest).url()).searchParams.get('date_from'))
       .toBe('2026-09-01T12:30:00Z');
     await expect(page).toHaveURL(new RegExp(`/executions\\?.*execution_id=${executionId}`));
-    await page.locator('button.execution-row').filter({ hasText: executionId }).click();
+    await page.locator(`button.execution-row[data-execution-id="${executionId}"]`).click();
     await expect(page).toHaveURL(new RegExp(`/executions/${executionId}`));
-    await expect(page.getByText(executionId).first()).toBeVisible();
+    await page.locator('details.execution-technical-id > summary').click();
+    await expect(page.locator('details.execution-technical-id code.technical')).toHaveText(executionId);
     await page.getByRole('button', { name: /voltar ao monitor|back to monitor/i }).click();
     await expect(page).toHaveURL(new RegExp(`/executions\\?.*execution_id=${executionId}`));
     await testInfo.attach('execution-catalog-context-desktop', {

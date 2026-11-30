@@ -1233,5 +1233,17 @@
   "imports.issueReason.invalid_value": "Valor inválido no campo indicado.",
   "executions.technicalDetails": "Detalhes técnicos",
   "business.classificationState.active": "Ativa",
-  "business.classificationState.closed": "Encerrada"
+  "business.classificationState.closed": "Encerrada",
+  "displayContext.fileUnavailable": "Arquivo não disponível",
+  "displayContext.filesCount.one": "{count} arquivo",
+  "displayContext.filesCount.other": "{count} arquivos",
+  "displayContext.userUnavailable": "Usuário não disponível",
+  "displayContext.copyId": "Copiar identificador técnico",
+  "displayContext.copiedId": "Identificador copiado",
+  "displayContext.copyFailed": "Não foi possível copiar o identificador. Selecione o código para copiar manualmente.",
+  "displayContext.technicalId": "Identificador técnico",
+  "imports.duplicate.originHeading": "Envio anterior",
+  "imports.duplicate.submittedBy": "Enviado por",
+  "imports.duplicate.submittedAt": "Data do envio",
+  "imports.duplicate.outcome": "Situação"
 }

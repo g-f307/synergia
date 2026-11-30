@@ -1,5 +1,10 @@
 # Convenções de versionamento
 
+A API `0.22.0` acrescenta contexto legível opcional a execuções, duplicidades
+autorizadas e referências de relatórios (#204), além de nomes de exportação
+ASCII com referência UTC, versão e código curto. IDs, URLs, permissões e dados
+persistidos são preservados; não há migration. Consulte [api-contracts.md](api-contracts.md).
+
 A API `0.21.0` impede verificação manual de e-mail em `/admin/users` (`422`
 `email_verification_read_only` para `is_verified=true`) e adiciona os campos
 somente leitura `verification_status`, `verified_at` e `legacy_attested_at`

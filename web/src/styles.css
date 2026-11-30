@@ -76,3 +76,4 @@ html[data-font-scale=small]{font-size:87.5%}html[data-font-scale=large]{font-siz
 syn-execution-assistance .state[data-state=error]{color:var(--syn-text)}
 .sidebar-collapsed .sidebar-account .account-copy{border:0;clip:rect(0,0,0,0);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;white-space:nowrap;width:1px}
 @media(max-width:1365px) and (min-width:1024px){.sidebar-account .account-copy{border:0;clip:rect(0,0,0,0);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;white-space:nowrap;width:1px}}
+.execution-context-summary{font-weight:600;grid-column:1/-1;margin:0;overflow-wrap:anywhere}.execution-technical-id{grid-column:1/-1}.technical-id-row{align-items:center;display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:8px}.technical-id-row code{overflow-wrap:anywhere}.copy-feedback{color:var(--syn-error);font-size:.82rem;font-weight:600}

@@ -193,6 +193,53 @@ describe('ImportCreateComponent', () => {
     expect(upload).toHaveBeenCalledTimes(1);
   });
 
+  it('clears duplicate origin metadata on file selection and during the next upload', () => {
+    const duplicateFailure: ApiFailure = {
+      kind: 'conflict',
+      status: 409,
+      code: 'duplicate_file',
+      message: 'safe',
+      correlationId: 'corr-dup',
+      fields: [],
+      details: {
+        execution_id: 'dup-exec',
+        duplicate_of_execution_id: 'orig-exec',
+        duplicate_of: {
+          execution_id: 'orig-exec',
+          started_at: '2026-11-29T15:00:00Z',
+          submitted_by_display_name: 'Maria Operadora',
+          outcome: 'completed'
+        }
+      }
+    };
+    const nextUpload = new Subject<UploadUpdate>();
+    upload.and.returnValues(throwError(() => duplicateFailure), nextUpload.asObservable());
+    const fixture = TestBed.createComponent(ImportCreateComponent);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    // First upload triggers duplicate with origin metadata
+    component.selectFile({ target: { files: [new File(['id\n1'], 'lote-a.csv')] } } as unknown as Event);
+    component.submit(new Event('submit'));
+    fixture.detectChanges();
+    expect(component.state()).toBe('duplicate');
+    expect(component.duplicateOrigin()?.submitted_by_display_name).toBe('Maria Operadora');
+    expect(fixture.nativeElement.querySelector('.duplicate-origin')?.textContent).toContain('Maria Operadora');
+
+    // Selecting a new file clears duplicateOrigin immediately
+    component.selectFile({ target: { files: [new File(['id\n2'], 'lote-b.csv')] } } as unknown as Event);
+    fixture.detectChanges();
+    expect(component.duplicateOrigin()).toBeNull();
+    expect(fixture.nativeElement.querySelector('.duplicate-origin')).toBeNull();
+
+    // Starting the next upload must never show stale duplicate metadata while uploading
+    component.submit(new Event('submit'));
+    fixture.detectChanges();
+    expect(component.state()).toBe('uploading');
+    expect(component.duplicateOrigin()).toBeNull();
+    expect(fixture.nativeElement.querySelector('.duplicate-origin')).toBeNull();
+  });
+
   it('distinguishes a server rejection from authorization and network failures', () => {
     const component = TestBed.createComponent(ImportCreateComponent).componentInstance;
     component.ngOnInit();

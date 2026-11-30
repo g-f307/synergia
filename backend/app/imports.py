@@ -37,6 +37,10 @@ from app.authorization import (
     require_permission,
 )
 from app.business_rules import RULE_CATALOG
+from app.display_context import (
+    DuplicateOriginContext,
+    build_duplicate_origin_context,
+)
 from app.errors import ApiError, ErrorResponse
 from app.execution import (
     PIPELINE_VERSION,
@@ -89,6 +93,7 @@ class ImportStatus(BaseModel):
     finished_at: datetime | None
     failure_reason: str | None = None
     duplicate_of_execution_id: str | None = None
+    duplicate_of: DuplicateOriginContext | None = None
     pipeline_version: str
     rule_catalog_version: str
     state_version: int
@@ -812,6 +817,20 @@ class PostgresImportRepository:
                 (execution_id,),
             ).fetchone()
 
+    def get_duplicate_origin(self, execution_id: str) -> dict | None:
+        with self._connect() as connection:
+            return connection.execute(
+                """
+                SELECT e.id AS execution_id, e.started_at, e.status,
+                       u.display_name AS submitted_by_display_name
+                FROM synergia.executions e
+                LEFT JOIN synergia.identity_users u
+                  ON u.id = e.initiated_by_user_id AND u.status = 'active'
+                WHERE e.id = %s
+                """,
+                (execution_id,),
+            ).fetchone()
+
     def result_summary(
         self, execution_id: str, *, organization_scopes: frozenset[UUID] | None
     ) -> ImportResultSummary | None:
@@ -1055,6 +1074,27 @@ def _visible_previous_import(
     )
 
 
+def _visible_previous_import_context(
+    previous_id: str | None,
+    actor: ActorContext,
+    authorization: AuthorizationRepo,
+    repository: object,
+) -> tuple[str | None, DuplicateOriginContext | None]:
+    visible_id = _visible_previous_import(previous_id, actor, authorization)
+    if visible_id is None:
+        return None, None
+    reader = getattr(repository, "get_duplicate_origin", None)
+    row = reader(visible_id) if callable(reader) else None
+    if row is None:
+        return visible_id, None
+    return visible_id, build_duplicate_origin_context(
+        execution_id=row["execution_id"],
+        started_at=row.get("started_at"),
+        submitted_by_display_name=row.get("submitted_by_display_name"),
+        status=row.get("status") or "completed",
+    )
+
+
 @router.post(
     "",
     response_model=ImportStatus,
@@ -1275,17 +1315,20 @@ async def upload_import(
                     outcome="duplicate",
                     error_code="duplicate_file",
                 )
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "code": "duplicate_file",
-                        "message": "Arquivo já importado",
-                        "execution_id": execution_id,
-                        "duplicate_of_execution_id": _visible_previous_import(
-                            duplicate_of, actor, authorization_repository
-                        ),
-                    },
+                visible_duplicate_id, duplicate_context = (
+                    _visible_previous_import_context(
+                        duplicate_of, actor, authorization_repository, repository
+                    )
                 )
+                detail: dict[str, object] = {
+                    "code": "duplicate_file",
+                    "message": "Arquivo já importado",
+                    "execution_id": execution_id,
+                    "duplicate_of_execution_id": visible_duplicate_id,
+                }
+                if duplicate_context is not None:
+                    detail["duplicate_of"] = duplicate_context.model_dump(mode="json")
+                raise HTTPException(status_code=409, detail=detail)
             if source_file_id is None:
                 raise RuntimeError("Arquivo reservado sem identificador")
             file_hashes.append(inspection.sha256)
@@ -1315,17 +1358,20 @@ async def upload_import(
                 outcome="duplicate",
                 error_code="duplicate_processing_request",
             )
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "duplicate_file",
-                    "message": "Arquivos já processados nestas versões",
-                    "execution_id": execution_id,
-                    "duplicate_of_execution_id": _visible_previous_import(
-                        duplicate_of, actor, authorization_repository
-                    ),
-                },
+            visible_duplicate_id, duplicate_context = (
+                _visible_previous_import_context(
+                    duplicate_of, actor, authorization_repository, repository
+                )
             )
+            detail = {
+                "code": "duplicate_file",
+                "message": "Arquivos já processados nestas versões",
+                "execution_id": execution_id,
+                "duplicate_of_execution_id": visible_duplicate_id,
+            }
+            if duplicate_context is not None:
+                detail["duplicate_of"] = duplicate_context.model_dump(mode="json")
+            raise HTTPException(status_code=409, detail=detail)
         try:
             artifact_directory = destinations[0].parent
             run_pipeline_batch(
@@ -1490,9 +1536,14 @@ def get_import(
             status_code=404, detail="Execução de importação não encontrada"
         )
     result = dict(result)
-    result["duplicate_of_execution_id"] = _visible_previous_import(
-        result.get("duplicate_of_execution_id"), actor, authorization_repository
+    visible_duplicate_id, duplicate_context = _visible_previous_import_context(
+        result.get("duplicate_of_execution_id"),
+        actor,
+        authorization_repository,
+        repository,
     )
+    result["duplicate_of_execution_id"] = visible_duplicate_id
+    result["duplicate_of"] = duplicate_context
     return ImportStatus.model_validate(result)
 
 

@@ -58,7 +58,7 @@
           <div class="tv-table-wrap" tabindex="0" role="group" [attr.aria-label]="i18n.t('tv.executionsPanel')">
             <table class="tv-execution-table">
               <thead><tr><th>{{ i18n.t('tv.execution') }}</th><th>{{ i18n.t('tv.source') }}</th><th>{{ i18n.t('tv.startedAt') }}</th><th>{{ i18n.t('tv.status') }}</th><th>{{ i18n.t('tv.rowsRead') }}</th></tr></thead>
-              <tbody>@for (item of recent(); track item.execution_id) {<tr><td class="tv-technical">{{ item.execution_id }}</td><td>{{ item.source ? i18n.t('common.sourceWithCode', { code: item.source }) : i18n.t('executions.scope.noSource') }}</td><td><time [attr.datetime]="i18n.toIsoDateTime(item.started_at)">{{ i18n.formatTableDateTime(item.started_at) }}</time></td><td><span class="tv-status" [attr.data-state]="item.outcome">{{ statusLabel(item) }}</span></td><td>{{ i18n.formatNumber(item.rows_read) }}</td></tr>}</tbody>
+              <tbody>@for (item of recent(); track item.execution_id) {<tr [attr.data-execution-id]="item.execution_id"><td>{{ executionLabel(item) }}</td><td>{{ item.source ? i18n.t('common.sourceWithCode', { code: item.source }) : i18n.t('executions.scope.noSource') }}</td><td><time [attr.datetime]="i18n.toIsoDateTime(item.started_at)">{{ i18n.formatTableDateTime(item.started_at) }}</time></td><td><span class="tv-status" [attr.data-state]="item.outcome">{{ statusLabel(item) }}</span></td><td>{{ i18n.formatNumber(item.rows_read) }}</td></tr>}</tbody>
             </table>
           </div>
         } @else { <div class="tv-empty"><h3>{{ i18n.t('tv.emptyTitle') }}</h3><p>{{ i18n.t('tv.emptyMessage') }}</p></div> }

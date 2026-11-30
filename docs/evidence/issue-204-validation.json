@@ -1,0 +1,405 @@
+{
+  "issue": 204,
+  "title": "feat(ux): expor identidades legíveis e contexto autorizado das execuções",
+  "commit": "006190ac53d083632b31f256175664e1f5634f20",
+  "validated_at": "2026-11-30T07:16:52.794Z",
+  "viewports": [
+    "390x844",
+    "768x1024",
+    "1440x900"
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "zoom_levels": [
+    "100%",
+    "250%"
+  ],
+  "keyboard_verified": true,
+  "total_checks": 38,
+  "records": [
+    {
+      "scenario": "executions-catalog",
+      "route": "/executions",
+      "theme": "light",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/executions-catalog-390-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "executions-catalog",
+      "route": "/executions",
+      "theme": "light",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "executions-catalog",
+      "route": "/executions",
+      "theme": "light",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/executions-catalog-1440-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "light",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/execution-detail-390-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "light",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "light",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/execution-detail-1440-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "duplicate-import",
+      "route": "/imports/20400000-0000-4000-8000-000000000104",
+      "theme": "light",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/duplicate-import-390-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "duplicate-import",
+      "route": "/imports/20400000-0000-4000-8000-000000000104",
+      "theme": "light",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "duplicate-import",
+      "route": "/imports/20400000-0000-4000-8000-000000000104",
+      "theme": "light",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/duplicate-import-1440-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "report-detail",
+      "route": "/reports/20400000-0000-4000-8000-000000000201?version=1",
+      "theme": "light",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "report-detail",
+      "route": "/reports/20400000-0000-4000-8000-000000000201?version=1",
+      "theme": "light",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "report-detail",
+      "route": "/reports/20400000-0000-4000-8000-000000000201?version=1",
+      "theme": "light",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/report-detail-1440-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "admin-user-detail",
+      "route": "/admin/users/20400000-0000-4000-8000-000000000302",
+      "theme": "light",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/admin-user-detail-390-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "admin-user-detail",
+      "route": "/admin/users/20400000-0000-4000-8000-000000000302",
+      "theme": "light",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "admin-user-detail",
+      "route": "/admin/users/20400000-0000-4000-8000-000000000302",
+      "theme": "light",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/admin-user-detail-1440-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "tv-mode",
+      "route": "/tv",
+      "theme": "light",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "tv-mode",
+      "route": "/tv",
+      "theme": "light",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "tv-mode",
+      "route": "/tv",
+      "theme": "light",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/tv-mode-1440-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "executions-catalog",
+      "route": "/executions",
+      "theme": "dark",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "executions-catalog",
+      "route": "/executions",
+      "theme": "dark",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/executions-catalog-768-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "executions-catalog",
+      "route": "/executions",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/executions-catalog-1440-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "dark",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "dark",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/execution-detail-768-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/execution-detail-1440-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "duplicate-import",
+      "route": "/imports/20400000-0000-4000-8000-000000000104",
+      "theme": "dark",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "duplicate-import",
+      "route": "/imports/20400000-0000-4000-8000-000000000104",
+      "theme": "dark",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/duplicate-import-768-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "duplicate-import",
+      "route": "/imports/20400000-0000-4000-8000-000000000104",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/duplicate-import-1440-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "report-detail",
+      "route": "/reports/20400000-0000-4000-8000-000000000201?version=1",
+      "theme": "dark",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "report-detail",
+      "route": "/reports/20400000-0000-4000-8000-000000000201?version=1",
+      "theme": "dark",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "report-detail",
+      "route": "/reports/20400000-0000-4000-8000-000000000201?version=1",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/report-detail-1440-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "admin-user-detail",
+      "route": "/admin/users/20400000-0000-4000-8000-000000000302",
+      "theme": "dark",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "admin-user-detail",
+      "route": "/admin/users/20400000-0000-4000-8000-000000000302",
+      "theme": "dark",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/admin-user-detail-768-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "admin-user-detail",
+      "route": "/admin/users/20400000-0000-4000-8000-000000000302",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/admin-user-detail-1440-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "tv-mode",
+      "route": "/tv",
+      "theme": "dark",
+      "viewport": "390x844",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "tv-mode",
+      "route": "/tv",
+      "theme": "dark",
+      "viewport": "768x1024",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": null,
+      "passed": true
+    },
+    {
+      "scenario": "tv-mode",
+      "route": "/tv",
+      "theme": "dark",
+      "viewport": "1440x900",
+      "zoom": "100%",
+      "axe_critical_serious": 0,
+      "screenshot": "docs/evidence/issue-204/tv-mode-1440-dark.png",
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail-keyboard-zoom-250-light",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "light",
+      "viewport": "576x360@2.5x (1440x900 @ 250%)",
+      "zoom": "250%",
+      "keyboard_disclosure_opened": true,
+      "no_horizontal_clipping": true,
+      "screenshot": "docs/evidence/issue-204/execution-detail-zoom250-light.png",
+      "passed": true
+    },
+    {
+      "scenario": "execution-detail-keyboard-zoom-250-dark",
+      "route": "/executions/20400000-0000-4000-8000-000000000101",
+      "theme": "dark",
+      "viewport": "576x360@2.5x (1440x900 @ 250%)",
+      "zoom": "250%",
+      "keyboard_disclosure_opened": true,
+      "no_horizontal_clipping": true,
+      "screenshot": "docs/evidence/issue-204/execution-detail-zoom250-dark.png",
+      "passed": true
+    }
+  ]
+}

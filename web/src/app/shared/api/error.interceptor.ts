@@ -14,11 +14,23 @@ export const apiErrorInterceptor: HttpInterceptorFn = (request, next) => {
     const body = typeof error.error === 'object' && error.error ? error.error : {};
     const status = error.status;
     const rawDetails = typeof body.error?.details === 'object' && body.error.details ? body.error.details : {};
-    const details = Object.fromEntries(
+    const details: Record<string, unknown> = Object.fromEntries(
       ['execution_id', 'duplicate_of_execution_id', 'retry_after_seconds']
         .filter((key) => typeof rawDetails[key] === 'string' || typeof rawDetails[key] === 'number')
         .map((key) => [key, rawDetails[key]])
     );
+    if (typeof rawDetails['duplicate_of'] === 'object' && rawDetails['duplicate_of'] !== null) {
+      const origin = rawDetails['duplicate_of'] as Record<string, unknown>;
+      if (typeof origin['execution_id'] === 'string' && typeof origin['status'] === 'string') {
+        details['duplicate_of'] = {
+          execution_id: origin['execution_id'],
+          started_at: typeof origin['started_at'] === 'string' ? origin['started_at'] : null,
+          submitted_by_display_name: typeof origin['submitted_by_display_name'] === 'string' ? origin['submitted_by_display_name'] : null,
+          status: origin['status'],
+          outcome: typeof origin['outcome'] === 'string' ? origin['outcome'] : null
+        };
+      }
+    }
     const code = String(body.error?.code ?? body.code ?? 'unexpected_error');
     const mappedMessageKey = apiErrorLabelKey(code);
     const failure: ApiFailure = {

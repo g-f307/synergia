@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { NEVER, Subject, of, throwError } from 'rxjs';
+import { RouteContextService } from '../../core/route-context.service';
 import { SessionService } from '../../core/session.service';
 import { Execution } from './execution.models';
 import { ExecutionDetailComponent } from './execution-detail.component';
@@ -170,6 +171,49 @@ describe('ExecutionDetailComponent',()=>{
   expect(articles[3].querySelector('strong')?.textContent).toBe('Tipo não reconhecido');
   expect(articles[3].querySelector('p')?.textContent).toBe('Observacao livre');
   expect(articles[3].querySelector('details.record-technical code')?.textContent).toBe('custom_unknown_code');
+ });
+ it('displays source, file, and date/time in execution detail and route context',()=>{
+  const withContext:Execution={...execution,started_at:'2026-11-29T15:00:00Z',display_context:{source_code:'N-FP',source_name:'N-FP',file_name:'lote_204.csv',file_count:1,started_at:'2026-11-29T15:00:00Z'}};
+  api.get.and.returnValue(of(withContext));
+  const routeContext=TestBed.inject(RouteContextService);
+  const fixture=TestBed.createComponent(ExecutionDetailComponent);
+  fixture.detectChanges();
+  const summary=fixture.nativeElement.querySelector('.execution-context-summary') as HTMLElement;
+  expect(summary.textContent).toContain('Fonte N-FP • lote_204.csv');
+  expect(summary.textContent).toContain('29/11/2026');
+  expect(routeContext.detailLabel()).toContain('Fonte N-FP • lote_204.csv');
+  expect(routeContext.detailLabel()).toContain('29/11/2026');
+ });
+ it('confirms technical identifier copy only after clipboard write succeeds and reports failures',async()=>{
+  const fixture=TestBed.createComponent(ExecutionDetailComponent);
+  fixture.detectChanges();
+  const component=fixture.componentInstance;
+  const originalDescriptor=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  try{
+   let resolveCopy!:()=>void;
+   const writeText=jasmine.createSpy('writeText').and.returnValue(new Promise<void>(resolve=>{resolveCopy=resolve}));
+   Object.defineProperty(navigator,'clipboard',{value:{writeText},configurable:true});
+   const pending=component.copyExecutionId('exec-1');
+   expect(component.copyState()).toBe('idle');
+   resolveCopy();
+   await pending;
+   fixture.detectChanges();
+   expect(writeText).toHaveBeenCalledWith('exec-1');
+   expect(component.copyState()).toBe('copied');
+   expect(fixture.nativeElement.querySelector('.execution-technical-id button')?.textContent).toContain('Identificador copiado');
+
+   writeText.and.returnValue(Promise.reject(new Error('denied')));
+   await component.copyExecutionId('exec-1');
+   fixture.detectChanges();
+   expect(component.copyState()).toBe('failed');
+   expect(fixture.nativeElement.querySelector('.execution-technical-id .copy-feedback')?.textContent).toContain('Não foi possível copiar');
+
+   Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true});
+   await component.copyExecutionId('exec-1');
+   expect(component.copyState()).toBe('failed');
+  }finally{
+   if(originalDescriptor)Object.defineProperty(navigator,'clipboard',originalDescriptor);
+  }
  });
  function failure(kind:'unauthorized'|'forbidden'|'not-found'|'conflict'|'unavailable',status:number){return {kind,status,code:'review_failure',message:'safe',correlationId:null,fields:[]}}
 });
