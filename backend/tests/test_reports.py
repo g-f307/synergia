@@ -400,7 +400,11 @@ def test_export_csv_neutralizes_formula_strings_and_preserves_numbers() -> None:
         assert response.status_code == 200
         assert response.headers["content-type"] == "text/csv; charset=utf-8"
         assert response.headers["x-content-type-options"] == "nosniff"
-        assert str(report["report_id"]) in response.headers["content-disposition"]
+        short_id = str(report["report_id"]).replace("-", "")[:8]
+        expected_filename = f"consolidado-workorders-20260908-120000-v1-{short_id}.csv"
+        assert (
+            f'filename="{expected_filename}"' in response.headers["content-disposition"]
+        )
         assert "'  =HYPERLINK" in response.text
         assert ",-7," in response.text
     finally:

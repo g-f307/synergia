@@ -23,6 +23,10 @@ from app.authorization import (
     require_execution_permission,
     require_permission,
 )
+from app.display_context import (
+    ExecutionDisplayContext,
+    build_execution_display_context,
+)
 from app.errors import ApiError, ErrorResponse
 from app.execution import ExecutionState
 from app.execution_filters import ExecutionQueryFilters, build_execution_predicate
@@ -66,6 +70,7 @@ class ExecutionCatalogItem(ExecutionOutcomeResponse):
     warning_count: int
     started_at: datetime
     finished_at: datetime | None
+    display_context: ExecutionDisplayContext | None = None
 
 
 class ExecutionCatalogPage(BaseModel):
@@ -272,6 +277,7 @@ class MonitoringRepository:
                            {lifecycle_sql} AS lifecycle,e.attempt,e.source,
                            COALESCE(files.file_types,ARRAY[]::text[]) AS file_types,
                            COALESCE(files.file_count,0) AS file_count,
+                           files.single_file_name,
                            COALESCE(summary.rows_read,0) AS rows_read,
                            COALESCE(summary.error_count,0) AS error_count,
                            COALESCE(summary.warning_count,0) AS warning_count,
@@ -280,7 +286,9 @@ class MonitoringRepository:
                     LEFT JOIN LATERAL (
                         SELECT array_agg(DISTINCT sf.extension ORDER BY sf.extension)
                                    FILTER (WHERE sf.extension IS NOT NULL) AS file_types,
-                               count(*) AS file_count
+                               count(*) AS file_count,
+                               CASE WHEN count(*)=1 THEN min(sf.file_name) ELSE NULL END
+                                   AS single_file_name
                         FROM synergia.source_files sf WHERE sf.execution_id=e.id
                     ) files ON TRUE
                     LEFT JOIN synergia.pipeline_summaries summary
@@ -290,7 +298,18 @@ class MonitoringRepository:
                     LIMIT %s OFFSET %s""",
                 [*params, page_size, (page - 1) * page_size],
             ).fetchall()
-        return [dict(row) for row in rows], total
+        items: list[dict] = []
+        for row in rows:
+            item = dict(row)
+            single_file_name = item.pop("single_file_name", None)
+            item["display_context"] = build_execution_display_context(
+                source=item.get("source"),
+                single_file_name=single_file_name,
+                file_count=item.get("file_count", 0),
+                started_at=item.get("started_at"),
+            )
+            items.append(item)
+        return items, total
 
     def summary(
         self, filters: ExecutionQueryFilters,

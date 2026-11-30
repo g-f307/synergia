@@ -26,6 +26,12 @@ from app.authorization import (
     AuthorizationRepo,
     require_permission,
 )
+from app.display_context import (
+    ExecutionDisplayContext,
+    build_execution_display_context,
+    content_disposition_attachment,
+    safe_report_download_filename,
+)
 from app.errors import ApiError, ErrorResponse
 from app.observability.telemetry import bind_execution_id
 
@@ -143,6 +149,7 @@ class ReportVersionResponse(BaseModel):
     completeness: Completeness | None = None
     organization_id: UUID
     execution_id: str
+    execution_display_context: ExecutionDisplayContext | None = None
     requested_by_user_id: UUID
     requested_by_display_name: str | None = None
     reference_at: datetime
@@ -252,6 +259,18 @@ class PostgresReportRepository:
 
     @staticmethod
     def _metadata(row: dict) -> dict:
+        execution_display_context = None
+        if (
+            row.get("ex_started_at") is not None
+            or row.get("ex_source") is not None
+            or row.get("ex_file_count") is not None
+        ):
+            execution_display_context = build_execution_display_context(
+                source=row.get("ex_source"),
+                single_file_name=row.get("ex_single_file_name"),
+                file_count=row.get("ex_file_count", 0),
+                started_at=row.get("ex_started_at"),
+            )
         return {
             "report_id": row["report_id"],
             "version_id": row["id"],
@@ -261,6 +280,7 @@ class PostgresReportRepository:
             "completeness": row["completeness"],
             "organization_id": row["organization_id"],
             "execution_id": row["execution_id"],
+            "execution_display_context": execution_display_context,
             "requested_by_user_id": row["requested_by_user_id"],
             "requested_by_display_name": row.get("requested_by_display_name"),
             "reference_at": row["reference_at"],
@@ -629,10 +649,22 @@ class PostgresReportRepository:
         where = " AND ".join(filters) + scope
         base = """WITH ranked AS (SELECT rv.*, r.report_type,
                   u.display_name AS requested_by_display_name,
+                  ex.source AS ex_source,
+                  ex.started_at AS ex_started_at,
+                  COALESCE(ex_files.file_count, 0) AS ex_file_count,
+                  ex_files.single_file_name AS ex_single_file_name,
                   row_number() OVER (PARTITION BY rv.report_id ORDER BY rv.version DESC) AS version_rank
                   FROM synergia.report_versions rv
                   JOIN synergia.reports r ON r.id = rv.report_id
-                  LEFT JOIN synergia.identity_users u ON u.id = rv.requested_by_user_id), v AS
+                  LEFT JOIN synergia.identity_users u
+                    ON u.id = rv.requested_by_user_id AND u.status = 'active'
+                  LEFT JOIN synergia.executions ex ON ex.id = rv.execution_id
+                  LEFT JOIN LATERAL (
+                      SELECT count(*) AS file_count,
+                             CASE WHEN count(*) = 1 THEN min(sf.file_name) ELSE NULL END
+                                 AS single_file_name
+                      FROM synergia.source_files sf WHERE sf.execution_id = ex.id
+                  ) ex_files ON TRUE), v AS
                   (SELECT * FROM ranked)"""
         order_by = {
             "newest": "created_at DESC, report_id",
@@ -661,10 +693,22 @@ class PostgresReportRepository:
             total = cursor.fetchone()["total"]
             cursor.execute(
                 f"""SELECT rv.*, r.report_type,
-                u.display_name AS requested_by_display_name
+                u.display_name AS requested_by_display_name,
+                ex.source AS ex_source,
+                ex.started_at AS ex_started_at,
+                COALESCE(ex_files.file_count, 0) AS ex_file_count,
+                ex_files.single_file_name AS ex_single_file_name
                 FROM synergia.report_versions rv
                 JOIN synergia.reports r ON r.id = rv.report_id
-                LEFT JOIN synergia.identity_users u ON u.id = rv.requested_by_user_id
+                LEFT JOIN synergia.identity_users u
+                  ON u.id = rv.requested_by_user_id AND u.status = 'active'
+                LEFT JOIN synergia.executions ex ON ex.id = rv.execution_id
+                LEFT JOIN LATERAL (
+                    SELECT count(*) AS file_count,
+                           CASE WHEN count(*) = 1 THEN min(sf.file_name) ELSE NULL END
+                               AS single_file_name
+                    FROM synergia.source_files sf WHERE sf.execution_id = ex.id
+                ) ex_files ON TRUE
                 WHERE rv.report_id = %s{scope}
                 ORDER BY rv.version DESC LIMIT %s OFFSET %s""",
                 [*values, page_size, (page - 1) * page_size],
@@ -681,10 +725,22 @@ class PostgresReportRepository:
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 f"""SELECT rv.*, r.report_type, a.content AS data,
-                u.display_name AS requested_by_display_name
+                u.display_name AS requested_by_display_name,
+                ex.source AS ex_source,
+                ex.started_at AS ex_started_at,
+                COALESCE(ex_files.file_count, 0) AS ex_file_count,
+                ex_files.single_file_name AS ex_single_file_name
                 FROM synergia.report_versions rv JOIN synergia.reports r ON r.id = rv.report_id
                 LEFT JOIN synergia.report_artifacts a ON a.report_version_id = rv.id AND a.artifact_type = 'data'
-                LEFT JOIN synergia.identity_users u ON u.id = rv.requested_by_user_id
+                LEFT JOIN synergia.identity_users u
+                  ON u.id = rv.requested_by_user_id AND u.status = 'active'
+                LEFT JOIN synergia.executions ex ON ex.id = rv.execution_id
+                LEFT JOIN LATERAL (
+                    SELECT count(*) AS file_count,
+                           CASE WHEN count(*) = 1 THEN min(sf.file_name) ELSE NULL END
+                               AS single_file_name
+                    FROM synergia.source_files sf WHERE sf.execution_id = ex.id
+                ) ex_files ON TRUE
                 WHERE rv.report_id = %s{version_filter}{scope}
                 ORDER BY rv.version DESC LIMIT 1""",
                 values,
@@ -750,7 +806,8 @@ class PostgresReportRepository:
                 JOIN synergia.reports r ON r.id = rv.report_id
                 LEFT JOIN synergia.report_artifacts a
                   ON a.report_version_id = rv.id AND a.artifact_type = 'data'
-                LEFT JOIN synergia.identity_users u ON u.id = rv.requested_by_user_id
+                LEFT JOIN synergia.identity_users u
+                  ON u.id = rv.requested_by_user_id AND u.status = 'active'
                 WHERE rv.report_id = %s AND rv.version = %s{scope}
                 LIMIT 1""",
                 [report_id, version, *params],
@@ -831,7 +888,13 @@ def _safe_csv_value(value: Any) -> str | int | float:
 
 def _export_payload(item: dict, export_format: ExportFormat) -> tuple[bytes, str, str]:
     report = ReportDataResponse.model_validate(item)
-    filename = f"{report.report_type}-{report.report_id}-v{report.version}.{export_format}"
+    filename = safe_report_download_filename(
+        report.report_type,
+        report.reference_at,
+        report.version,
+        report.report_id,
+        export_format,
+    )
     if export_format == "json":
         content = json.dumps(
             report.model_dump(mode="json"),
@@ -1117,7 +1180,7 @@ def export_report_version(
         content=content,
         media_type=media_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": content_disposition_attachment(filename),
             "X-Content-Type-Options": "nosniff",
         },
     )

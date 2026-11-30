@@ -25,6 +25,10 @@ from app.authorization import (
 )
 from app.business_rules import RULE_CATALOG
 from app.consolidation import derive_workorder_data_coverage
+from app.display_context import (
+    ExecutionDisplayContext,
+    build_execution_display_context,
+)
 from app.errors import ApiError, ErrorResponse
 from app.execution import PIPELINE_VERSION, ExecutionState, reprocessing_fingerprint
 from app.execution_filters import (
@@ -136,6 +140,7 @@ class ExecutionResponse(ExecutionOutcomeResponse):
     )
     state_history: list[ExecutionStateEvent] = Field(default_factory=list)
     counts: ExecutionCounts = Field(default_factory=ExecutionCounts)
+    display_context: ExecutionDisplayContext | None = None
 
 
 class WorkorderDataCoverageResponse(BaseModel):
@@ -688,20 +693,37 @@ class PostgresQueryRepository:
         with self._connect() as connection:
             row = connection.execute(
                 f"""
-                SELECT id AS execution_id, status, source, attempt,
-                       reprocessed_from_id AS reprocessed_from_execution_id,
-                       actor_type, actor_identifier, started_at, finished_at,
-                       failure_reason, pipeline_version, rule_catalog_version,
-                       state_version, updated_at,
-                       {legacy_lifecycle_sql('status')} AS lifecycle
-                FROM synergia.executions
-                WHERE id = %s
+                SELECT e.id AS execution_id, e.status, e.source, e.attempt,
+                       e.reprocessed_from_id AS reprocessed_from_execution_id,
+                       e.actor_type, e.actor_identifier, e.started_at, e.finished_at,
+                       e.failure_reason, e.pipeline_version, e.rule_catalog_version,
+                       e.state_version, e.updated_at,
+                       {legacy_lifecycle_sql('e', 'status')} AS lifecycle,
+                       COALESCE(files.file_count, 0) AS file_count,
+                       files.single_file_name
+                FROM synergia.executions e
+                LEFT JOIN LATERAL (
+                    SELECT count(*) AS file_count,
+                           CASE WHEN count(*) = 1 THEN min(sf.file_name) ELSE NULL END
+                               AS single_file_name
+                    FROM synergia.source_files sf
+                    WHERE sf.execution_id = e.id
+                ) files ON TRUE
+                WHERE e.id = %s
                 """,
                 (execution_id,),
             ).fetchone()
             if row is None:
                 return None
             result = dict(row)
+            file_count = result.pop("file_count", 0)
+            single_file_name = result.pop("single_file_name", None)
+            result["display_context"] = build_execution_display_context(
+                source=result.get("source"),
+                single_file_name=single_file_name,
+                file_count=file_count,
+                started_at=result.get("started_at"),
+            )
             from app.ai_assistance_context import reference_id
 
             history_rows = connection.execute(
