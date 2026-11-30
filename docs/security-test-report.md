@@ -17,6 +17,8 @@ representam os casos positivos e negativos exigidos para cada papel.
 | `PUT /integrations/nfp/synchronizations/{organization_id}` | `nfp.manage + import.create + import.read` | `org` | gestor | admin, analista, operador, consulta |
 | `POST /integrations/nfp/synchronizations/{organization_id}/run` | `nfp.manage + import.create + import.read` | `org` | gestor | admin, analista, operador, consulta |
 | `POST /integrations/nfp/collections` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/nfp/rpa/ingest` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/nfp/rpa/trigger` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
 | `GET /integrations/nfp/collections` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `GET /integrations/nfp/collections/{collection_id}` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `POST /integrations/nfp/collections/{collection_id}/resume` | `import.create` | `org` | gestor, operador | admin, analista, consulta |

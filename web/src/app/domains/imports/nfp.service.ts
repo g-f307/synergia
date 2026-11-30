@@ -41,6 +41,13 @@ export class NfpService {
     return this.http.put<NfpSyncStatus>(`${this.base}/synchronizations/${encodeURIComponent(id)}`, settings);
   }
   runSync(id: string) { return this.http.post<NfpSyncStatus>(`${this.base}/synchronizations/${encodeURIComponent(id)}/run`, {}); }
+  triggerRpa(organizationId: string, idempotencyKey: string, referenceDate: string) {
+    return this.http.post<{ collection_id: string; state: string }>(`${this.base}/rpa/trigger`, {
+      organization_id: organizationId,
+      idempotency_key: idempotencyKey,
+      reference_date: referenceDate,
+    });
+  }
   configuration() { return this.http.get<NfpConfiguration>(`${this.base}/configuration`); }
   create(request: NfpRequest) { return this.http.post<NfpCollection>(`${this.base}/collections`, request); }
   get(id: string) { return this.http.get<NfpCollection>(`${this.base}/collections/${encodeURIComponent(id)}`); }

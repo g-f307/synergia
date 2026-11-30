@@ -1,0 +1,219 @@
+"""PostgreSQL 16 integration tests for N-FP RPA fallback ingestion."""
+
+from __future__ import annotations
+
+from datetime import date
+from uuid import uuid4
+
+import psycopg
+import pytest
+
+from app.nfp_contract import NfpError
+from app.nfp_rpa_contract import RPA_ADAPTER
+from app.nfp_rpa_repository import NfpRpaRepository
+from tests.test_nfp_persistence import nfp_dataset  # noqa: F401
+
+pytest_plugins = ("tests.test_workorder_snapshots_persistence",)
+pytestmark = pytest.mark.integration
+
+
+def _rpa_batch(qty: int = 7) -> dict:
+    return {
+        "schema_version": RPA_ADAPTER,
+        "report": "Production Plan [R+F]",
+        "day_format": "MM/DD",
+        "date_columns": ["11/30", "12/01"],
+        "validation": {"status": "structural_checks_passed", "warnings": []},
+        "sources": [
+            {
+                "id": 1,
+                "file": "Production_Plan_NW1.xlsx",
+                "sha256": "c" * 64,
+                "requested_plant": "NW1",
+            },
+            {
+                "id": 2,
+                "file": "Production_Plan_NW4.xlsx",
+                "sha256": "d" * 64,
+                "requested_plant": "NW4",
+            },
+        ],
+        "record_count": 2,
+        "records": [
+            {
+                "source_id": 1,
+                "source_row": 2,
+                "plant": "NW1",
+                "target_id": "000101",
+                "quantities_by_day": {"11/30": qty, "12/01": 0},
+                "additional_sources": [{"source_id": 2, "source_row": 3}],
+            },
+            {
+                "source_id": 2,
+                "source_row": 2,
+                "plant": "NW4",
+                "target_id": "000202",
+                "quantities_by_day": {"11/30": 3},
+            },
+        ],
+    }
+
+
+def test_rpa_ingest_publishes_buckets_enforces_idempotency_and_iam(
+    nfp_dataset,  # noqa: F811
+) -> None:
+    nfp_repo, actor, org_a, org_b, storage = nfp_dataset
+    rpa_repo = NfpRpaRepository(nfp_repo.database_url)
+    key1 = uuid4()
+
+    first = rpa_repo.ingest(
+        actor=actor,
+        organization_id=org_a,
+        idempotency_key=key1,
+        reference_date=date(2026, 11, 30),
+        batch=_rpa_batch(7),
+        storage_root=storage,
+    )
+    assert first["state"] == "completed"
+    assert first["reused_execution"] is False
+    assert first["accepted"] == 3
+    assert first["duplicates"] == 2
+    assert first["execution_id"] is not None
+
+    # Same idempotency key + same batch returns existing collection without duplicating.
+    repeated = rpa_repo.ingest(
+        actor=actor,
+        organization_id=org_a,
+        idempotency_key=key1,
+        reference_date=date(2026, 11, 30),
+        batch=_rpa_batch(7),
+        storage_root=storage,
+    )
+    assert repeated["collection_id"] == first["collection_id"]
+    assert repeated["execution_id"] == first["execution_id"]
+    assert repeated["reused_execution"] is True
+
+    # Same idempotency key + different batch raises conflict.
+    with pytest.raises(NfpError) as conflict:
+        rpa_repo.ingest(
+            actor=actor,
+            organization_id=org_a,
+            idempotency_key=key1,
+            reference_date=date(2026, 11, 30),
+            batch=_rpa_batch(9),
+            storage_root=storage,
+        )
+    assert conflict.value.code == "nfp_idempotency_conflict"
+
+    # New idempotency key with identical content reuses execution via nfp_publications.
+    reused = rpa_repo.ingest(
+        actor=actor,
+        organization_id=org_a,
+        idempotency_key=uuid4(),
+        reference_date=date(2026, 11, 30),
+        batch=_rpa_batch(7),
+        storage_root=storage,
+    )
+    assert reused["collection_id"] != first["collection_id"]
+    assert reused["execution_id"] == first["execution_id"]
+    assert reused["reused_execution"] is True
+
+    # Unauthorized organization is rejected without creating records.
+    with pytest.raises(NfpError) as denied:
+        rpa_repo.ingest(
+            actor=actor,
+            organization_id=org_b,
+            idempotency_key=uuid4(),
+            reference_date=date(2026, 11, 30),
+            batch=_rpa_batch(7),
+            storage_root=storage,
+        )
+    assert denied.value.code == "nfp_access_denied"
+
+    with psycopg.connect(nfp_repo.database_url, row_factory=psycopg.rows.dict_row) as c:
+        buckets = c.execute(
+            "SELECT plant, target_id, day, quantity, origins "
+            "FROM synergia.nfp_plan_buckets ORDER BY day, plant, target_id"
+        ).fetchall()
+        assert len(buckets) == 3
+        assert buckets[0]["origins"][0]["version"] == RPA_ADAPTER
+        assert format(buckets[2]["quantity"], "f") == "0.000000000000"
+        audit_events = c.execute(
+            "SELECT event_key, payload FROM synergia.identity_access_events "
+            "WHERE event_key='nfp.rpa_ingested'"
+        ).fetchall()
+        assert len(audit_events) == 2
+        assert audit_events[0]["payload"]["transport"] == "rpa"
+        assert "000101" not in str(audit_events)
+
+
+def test_manual_trigger_and_automatic_fallback_after_api_attempts(
+    nfp_dataset,  # noqa: F811
+) -> None:
+    from app.nfp_rpa_fallback import maybe_run_automatic_fallback
+
+    nfp_repo, actor, org_a, _, storage = nfp_dataset
+    rpa_repo = NfpRpaRepository(nfp_repo.database_url)
+
+    # 1. Manual trigger enqueues durable RPA collection and completes it.
+    queued = rpa_repo.enqueue_manual(
+        actor=actor,
+        organization_id=org_a,
+        idempotency_key=uuid4(),
+        reference_date=date(2026, 11, 30),
+    )
+    assert queued["state"] == "queued"
+    with psycopg.connect(
+        nfp_repo.database_url, row_factory=psycopg.rows.dict_row
+    ) as c:
+        row = c.execute(
+            "SELECT * FROM synergia.nfp_collections WHERE id=%s",
+            (queued["collection_id"],),
+        ).fetchone()
+    exec_id = rpa_repo.complete_queued(
+        collection=row, batch=_rpa_batch(7), storage_root=storage
+    )
+    assert exec_id
+
+    # 2. Automatic fallback triggers only after API reaches attempt threshold.
+    api_collection = nfp_repo.create(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 11, 30),
+        to_date=date(2026, 11, 30),
+        idempotency_key=uuid4(),
+    )
+    env = {
+        "NFP_RPA_FALLBACK_ENABLED": "true",
+        "NFP_RPA_FALLBACK_AFTER_ATTEMPTS": "3",
+        "NFP_RPA_COMMAND": "node integrations/nfp-rpa/src/export.cjs --all",
+    }
+    # Below threshold (0 attempts): must not trigger.
+    assert (
+        maybe_run_automatic_fallback(
+            nfp_repo,
+            api_collection,
+            "nfp_network",
+            storage,
+            env=env,
+            runner=lambda cfg: _rpa_batch(11),
+        )
+        is None
+    )
+    # Reach 3 API attempts: triggers automatic RPA fallback.
+    with psycopg.connect(nfp_repo.database_url) as c:
+        c.execute(
+            "UPDATE synergia.nfp_collections SET discovery_attempts=3 WHERE id=%s",
+            (api_collection["id"],),
+        )
+    auto = maybe_run_automatic_fallback(
+        nfp_repo,
+        api_collection,
+        "nfp_network",
+        storage,
+        env=env,
+        runner=lambda cfg: _rpa_batch(11),
+    )
+    assert auto is not None
+    assert auto["state"] == "completed"
+    assert auto["accepted"] == 3

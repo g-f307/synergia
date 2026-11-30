@@ -33,6 +33,12 @@ from app.nfp_contract import (
     validate_response,
 )
 from app.nfp_repository import NfpRepository
+from app.nfp_rpa_fallback import (
+    NfpRpaFallbackConfig,
+    maybe_run_automatic_fallback,
+    run_rpa_command,
+)
+from app.nfp_rpa_repository import NfpRpaRepository
 from app.nfp_storage import read_artifact, write_artifact
 from app.nfp_sync import SyncRepository
 from app.observability.telemetry import (
@@ -247,6 +253,15 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
                 repo.event(c, collection, "started")
             token = bind_correlation_id(collection["correlation_id"])
             try:
+                if collection.get("executor") == "nfp-rpa:fallback":
+                    rpa_cfg = NfpRpaFallbackConfig.from_environment(os.environ)
+                    batch = run_rpa_command(rpa_cfg)
+                    NfpRpaRepository(repo.database_url).complete_queued(
+                        collection=collection,
+                        batch=batch,
+                        storage_root=root,
+                    )
+                    return collection["id"]
                 if (
                     collection["contract_version"] != VERSION
                     or collection["adapter_version"] != VERSION
@@ -295,6 +310,8 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
                 repo.publish(collection, result, root)
             except NfpError as exc:
                 repo.set_incomplete(collection, exc.code)
+                if collection.get("executor") != "nfp-rpa:fallback":
+                    maybe_run_automatic_fallback(repo, collection, exc.code, root)
             except Exception as exc:
                 repo.set_incomplete(collection, "nfp_processing_failed")
                 safe_log(

@@ -23,3 +23,8 @@ artifacts/
 Kickoff/
 files/
 .local-evidence/
+RPA/
+integrations/nfp-rpa/.env
+integrations/nfp-rpa/downloads/
+integrations/nfp-rpa/src/downloads/
+integrations/nfp-rpa/**/diagnostic*.json*

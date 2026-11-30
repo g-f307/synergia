@@ -1,0 +1,172 @@
+"""Unit tests for N-FP RPA fallback consolidator and backend contract nfp-rpa@1.0.0."""
+
+from __future__ import annotations
+
+import importlib.util
+from datetime import date
+from pathlib import Path
+
+import pytest
+from openpyxl import Workbook
+
+from app.nfp_contract import NfpError
+from app.nfp_rpa_contract import (
+    RPA_ADAPTER,
+    adapt_rpa_batch,
+    resolve_mmdd_dates,
+    rpa_pipeline_input,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+CONSOLIDATE_PATH = ROOT / "integrations" / "nfp-rpa" / "src" / "consolidate.py"
+
+
+def _load_consolidate():
+    spec = importlib.util.spec_from_file_location(
+        "nfp_rpa_consolidate", CONSOLIDATE_PATH
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write_xlsx(path: Path, headers: list[str], rows: list[list[object]]) -> Path:
+    wb = Workbook()
+    sheet = wb.active
+    sheet.title = "Production_Plan_R+F"
+    sheet.append(headers)
+    for row in rows:
+        sheet.append(row)
+    wb.save(path)
+    return path
+
+
+def test_resolve_mmdd_dates_handles_year_boundary_and_leap_day() -> None:
+    resolved = resolve_mmdd_dates(
+        ["12/30", "12/31", "01/01", "01/02"], date(2026, 12, 31)
+    )
+    assert resolved == {
+        "12/30": date(2026, 12, 30),
+        "12/31": date(2026, 12, 31),
+        "01/01": date(2027, 1, 1),
+        "01/02": date(2027, 1, 2),
+    }
+
+    leap = resolve_mmdd_dates(["02/28", "02/29", "03/01"], date(2028, 2, 29))
+    assert leap["02/29"] == date(2028, 2, 29)
+
+
+def test_consolidate_and_adapt_rpa_batch_preserves_provenance_and_warnings(
+    tmp_path: Path,
+) -> None:
+    mod = _load_consolidate()
+    f1 = _write_xlsx(
+        tmp_path / "Production_Plan_NW1.xlsx",
+        ["Plant", "Target ID", "Line", "11/30", "12/01", "Mix Rate"],
+        [
+            ["NW1", "000101", "L1", 10, 0, 85],
+            ["NW1", "000202", "L2", 5, None, 90],
+            [
+                " ",
+                None,
+                None,
+                '=SUMIFS(D:D,B:B,"",null:null,"<> ")',
+                '=SUMIFS(E:E,B:B,"",null:null,"<> ")',
+                None,
+            ],
+        ],
+    )
+    f2 = _write_xlsx(
+        tmp_path / "Production_Plan_NW4.xlsx",
+        ["Plant", "Target ID", "11/30", "12/01"],
+        [
+            ["NW1", "000101", 10, 0],
+        ],
+    )
+    batch = mod.consolidate([f1, f2])
+    assert batch["schema_version"] == RPA_ADAPTER
+    assert batch["validation"]["status"] == "review_required"
+    warning_codes = {w["code"] for w in batch["validation"]["warnings"]}
+    assert warning_codes == {
+        "requested_plant_absent",
+        "subtotal_formula_null_reference",
+    }
+    assert batch["record_count"] == 2
+
+    reconciled = adapt_rpa_batch(batch, date(2026, 11, 30))
+    assert reconciled["requested_plants"] == ["NW1", "NW4"]
+    assert len(reconciled["accepted"]) == 3
+    assert reconciled["rejected"] == []
+    # 000101 on 11/30 and 12/01 repeated across NW1 & NW4
+    assert reconciled["duplicates"] == 2
+    zero_bucket = next(
+        b for b in reconciled["accepted"] if b["values"]["bucket_date"] == "2026-12-01"
+    )
+    assert zero_bucket["values"]["nfp_daily_quantity"] == "0"
+    assert {o["organization"] for o in zero_bucket["origins"]} == {"NW1", "NW4"}
+
+    pipe = rpa_pipeline_input(reconciled, source_file_id=7)
+    assert pipe["source"] == "N-FP"
+    assert pipe["file_name"] == "nfp-rpa.json"
+    assert len(pipe["tables"][0][2]) == 3
+
+
+def test_consolidate_rejects_conflicting_quantities(tmp_path: Path) -> None:
+    mod = _load_consolidate()
+    f1 = _write_xlsx(
+        tmp_path / "Production_Plan_NW1.xlsx",
+        ["Plant", "Target ID", "11/30"],
+        [["NW1", "000101", 10]],
+    )
+    f2 = _write_xlsx(
+        tmp_path / "Production_Plan_NW2.xlsx",
+        ["Plant", "Target ID", "11/30"],
+        [["NW1", "000101", 12]],
+    )
+    with pytest.raises(ValueError, match="Quantidades conflitantes"):
+        mod.consolidate([f1, f2])
+
+
+def test_adapt_rpa_batch_rejects_invalid_contract_and_negative_quantity() -> None:
+    valid_source = {
+        "id": 1,
+        "file": "Production_Plan_NW1.xlsx",
+        "sha256": "a" * 64,
+        "requested_plant": "NW1",
+    }
+    with pytest.raises(NfpError) as exc:
+        adapt_rpa_batch(
+            {
+                "schema_version": "nfp-rpa@9.9.9",
+                "report": "Production Plan [R+F]",
+                "day_format": "MM/DD",
+                "date_columns": ["11/30"],
+                "sources": [valid_source],
+                "records": [],
+            },
+            date(2026, 11, 30),
+        )
+    assert exc.value.code == "nfp_contract_version"
+
+    with pytest.raises(NfpError) as exc2:
+        adapt_rpa_batch(
+            {
+                "schema_version": RPA_ADAPTER,
+                "report": "Production Plan [R+F]",
+                "day_format": "MM/DD",
+                "date_columns": ["11/30"],
+                "sources": [valid_source],
+                "records": [
+                    {
+                        "source_id": 1,
+                        "source_row": 2,
+                        "plant": "NW1",
+                        "target_id": "000101",
+                        "quantities_by_day": {"11/30": -5},
+                    }
+                ],
+            },
+            date(2026, 11, 30),
+        )
+    assert exc2.value.code == "nfp_invalid_quantity"

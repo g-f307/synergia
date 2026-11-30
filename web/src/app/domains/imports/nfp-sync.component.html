@@ -50,7 +50,14 @@
         <footer class="actions">
           <button type="submit" [disabled]="busy() || !hour() || !zone()">{{ i18n.t('nfpSync.save') }}</button>
           <button type="button" class="secondary" [disabled]="busy() || !item.enabled" (click)="run()">{{ i18n.t('nfpSync.run') }}</button>
+          <button type="button" class="secondary" [disabled]="busy()" (click)="runRpa()">{{ i18n.t('nfpSync.runRpa') }}</button>
         </footer>
+        @if (rpaCollectionId(); as rpaId) {
+          <p role="status" aria-live="polite">
+            {{ i18n.t('nfpSync.rpaQueued') }}
+            <a [routerLink]="['/integrations/nfp/collections', rpaId]">{{ i18n.t('nfpSync.details') }}</a>
+          </p>
+        }
       </form>
     }
     @if (item.days?.length) {

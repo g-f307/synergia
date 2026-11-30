@@ -25,6 +25,7 @@ export class NfpSyncComponent implements OnInit {
   readonly sourcesFailure = signal<ApiFailure | null>(null);
   readonly organizationId = signal('');
   readonly status = signal<NfpSyncStatus | null>(null);
+  readonly rpaCollectionId = signal<string | null>(null);
   readonly failure = signal<ApiFailure | null>(null);
   readonly loading = signal(true);
   readonly busy = signal(false);
@@ -55,7 +56,7 @@ export class NfpSyncComponent implements OnInit {
   }
   select(id: string): void {
     this.polling?.unsubscribe(); this.mutation?.unsubscribe(); this.busy.set(false);
-    this.organizationId.set(id); this.status.set(null); this.failure.set(null); this.dirty = false;
+    this.organizationId.set(id); this.status.set(null); this.rpaCollectionId.set(null); this.failure.set(null); this.dirty = false;
     if (!id) return;
     this.loading.set(true);
     this.polling = timer(0, 15000).pipe(exhaustMap(() => this.api.syncStatus(id)), takeUntilDestroyed(this.destroy)).subscribe({
@@ -82,6 +83,16 @@ export class NfpSyncComponent implements OnInit {
     this.mutation = this.api.runSync(this.organizationId()).pipe(takeUntilDestroyed(this.destroy),finalize(() => this.busy.set(false))).subscribe({
       next: value => this.accept(value), error: (error: ApiFailure) => this.failure.set(error)
     });
+  }
+  runRpa(): void {
+    if (!this.status()?.can_manage || this.busy()) return;
+    const referenceDate = this.status()?.to_date ?? new Date().toISOString().slice(0, 10);
+    this.busy.set(true); this.failure.set(null); this.rpaCollectionId.set(null);
+    this.mutation = this.api.triggerRpa(this.organizationId(), crypto.randomUUID(), referenceDate)
+      .pipe(takeUntilDestroyed(this.destroy), finalize(() => this.busy.set(false))).subscribe({
+        next: value => this.rpaCollectionId.set(value.collection_id),
+        error: (error: ApiFailure) => this.failure.set(error)
+      });
   }
   date(value: string | null): string {
     return value ? this.i18n.formatDate(value,{dateStyle:'short',timeStyle:'short',timeZone:this.status()?.timezone ?? this.i18n.timezone()})

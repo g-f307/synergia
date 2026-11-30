@@ -56,6 +56,10 @@ x-migrator-db-environment: &migrator-db-environment
 # Only backend and collector receive the N-FP credential, never web/migrations.
 x-nfp-environment: &nfp-environment
   NFP_ENABLED: ${NFP_ENABLED:-false}
+  NFP_RPA_FALLBACK_ENABLED: ${NFP_RPA_FALLBACK_ENABLED:-false}
+  NFP_RPA_FALLBACK_AFTER_ATTEMPTS: ${NFP_RPA_FALLBACK_AFTER_ATTEMPTS:-3}
+  NFP_RPA_COMMAND: ${NFP_RPA_COMMAND:-}
+  NFP_RPA_TIMEOUT_SECONDS: ${NFP_RPA_TIMEOUT_SECONDS:-600}
   NFP_BASE_URL: ${NFP_BASE_URL:-}
   NFP_TOKEN: ${NFP_TOKEN:-}
   NFP_HTTP_APPROVED_ORIGIN: ${NFP_HTTP_APPROVED_ORIGIN:-}

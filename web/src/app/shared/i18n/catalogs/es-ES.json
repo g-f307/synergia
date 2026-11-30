@@ -94,6 +94,8 @@
   "nfpSync.help": "Activar y guardar inicia la carga inicial inmediatamente. Después se revisan todos los días de la ventana a la hora configurada. Ejemplos: America/Manaus, America/Sao_Paulo. Desactivar detiene nuevas tareas sin borrar el historial. La delegación continúa tras cerrar sesión y se bloquea si el gestor pierde permisos.",
   "nfpSync.save": "Guardar configuración",
   "nfpSync.run": "Sincronizar ahora",
+  "nfpSync.runRpa": "Ejecutar respaldo RPA",
+  "nfpSync.rpaQueued": "Recopilación de respaldo RPA en cola.",
   "nfpSync.details": "Detalles de la recopilación",
   "nfpSync.failure": "No se pudo completar la solicitud. Compruebe permisos, hora y zona horaria. La cobertura no se marcó como completa.",
   "nfpSync.noOrganizations": "Ningún destino interno disponible para seguimiento.",

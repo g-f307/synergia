@@ -86,4 +86,18 @@ describe('NfpSyncComponent', () => {
     expect(element.textContent).toContain('2026-10-26');
     fixture.destroy();
   }));
+  it('allows manager to trigger RPA fallback manually and shows collection link', fakeAsync(() => {
+    const fixture = setup();
+    const buttons = Array.from(fixture.nativeElement.querySelectorAll('footer.actions button')) as HTMLButtonElement[];
+    const rpaButton = buttons.find(b => b.textContent?.includes('Executar fallback RPA'))!;
+    expect(rpaButton).toBeTruthy();
+    rpaButton.click();
+    const request = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/integrations/nfp/rpa/trigger'));
+    expect(request.request.body.organization_id).toBe('org-a');
+    expect(request.request.body.reference_date).toBe('2026-11-26');
+    request.flush({ collection_id: 'rpa-col-1', state: 'queued' }, { status: 202, statusText: 'Accepted' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Coleta fallback RPA enfileirada.');
+    fixture.destroy();
+  }));
 });

@@ -1216,6 +1216,8 @@
   "nfpSync.help": "Enabling and saving starts the initial load immediately. All days in the window are then reviewed at the scheduled daily time. Examples: America/Manaus, America/Sao_Paulo. Disabling stops new work without deleting history. Delegation survives logout but is blocked if the manager loses permissions.",
   "nfpSync.save": "Save configuration",
   "nfpSync.run": "Synchronize now",
+  "nfpSync.runRpa": "Run RPA fallback",
+  "nfpSync.rpaQueued": "RPA fallback collection queued.",
   "nfpSync.details": "Collection details",
   "nfpSync.failure": "The request could not be completed. Check permissions, time and time zone. Coverage was not marked complete.",
   "nfpSync.noOrganizations": "No internal destination available for monitoring.",
