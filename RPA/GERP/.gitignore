@@ -1,0 +1,4 @@
+/downloads/
+*.jnlp
+*.tsv
+/wip-check.json

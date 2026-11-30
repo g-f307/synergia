@@ -1,0 +1,17 @@
+# Artefatos locais da PoC N-FP
+/NFP/downloads/
+/NFP/diagnostic*.json*
+/NFP/captcha*.png
+/.venv/
+/.env
+/NFP/.venv*/
+/NFP/README.md
+/NFP/linux.cjs
+/NFP/linux.test.cjs
+/NFP/ocr.*
+/NFP/requirements-ocr.txt
+/NFP/*.env
+/NFP/*.xlsx
+/NFP/*.xls
+/NFP/*.log
+/Processo do NFP/

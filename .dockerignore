@@ -12,6 +12,8 @@
 **/reports
 .test-tmp
 evidence
+/RPA/GERP/
+/RPA/Processo_GERP/
 docs
 data
 observability

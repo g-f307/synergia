@@ -1,0 +1,13 @@
+# Dependências do ambiente Python compartilhado em RPA/.venv.
+ddddocr==1.6.1
+flatbuffers==25.12.19
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+openpyxl==3.1.5
+packaging==26.4
+pillow==13.0.0
+protobuf==7.36.2
+pytesseract==0.3.13
+python-xlib==0.33
+pyvizion==1.0.9
