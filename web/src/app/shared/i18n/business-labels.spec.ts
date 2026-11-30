@@ -10,6 +10,7 @@ import {
   ROLE_LABEL_KEYS,
   apiErrorLabelKey,
   businessRuleLabel,
+  classificationStateLabel,
   dataQualityLabel,
   divergenceCodeLabel,
   freeTextDisplay,
@@ -83,6 +84,33 @@ describe('Issue 203 shared business labels, pluralization, and Intl dates', () =
     expect(businessRuleLabel(i18n, 'unknown_rule_999')).toBe('Tipo não reconhecido');
     expect(dataQualityLabel(i18n, 'partial')).toBe('Dados parciais');
     expect(dataQualityLabel(i18n, 'mystery')).toBe('Tipo não reconhecido');
+
+    expect(classificationStateLabel(i18n, 'active')).toBe('Ativa');
+    expect(classificationStateLabel(i18n, 'closed')).toBe('Encerrada');
+    expect(classificationStateLabel(i18n, 'unknown_state')).toBe('Tipo não reconhecido');
+    expect(classificationStateLabel(i18n, null)).toBe('Não informado');
+    expect(processingStatusLabel(i18n, 'closed')).toBe('Encerrada');
+
+    i18n.configure('en-US', 'UTC');
+    expect(classificationStateLabel(i18n, 'active')).toBe('Active');
+    expect(classificationStateLabel(i18n, 'closed')).toBe('Closed');
+    expect(classificationStateLabel(i18n, 'unknown_state')).toBe('Unrecognized type');
+    i18n.configure('pt-BR', 'America/Manaus');
+  });
+
+  it('ignores inherited Object.prototype keys such as constructor and toString across all label catalogs', () => {
+    for (const protoKey of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
+      expect(roleDisplayLabel(i18n, protoKey)).toBe(protoKey);
+      expect(permissionDisplayLabel(i18n, protoKey)).toBe('Tipo não reconhecido');
+      expect(permissionDisplayLabel(i18n, protoKey, 'Descrição customizada')).toBe('Descrição customizada');
+      expect(priorityLabel(i18n, protoKey)).toBe('Tipo não reconhecido');
+      expect(processingStatusLabel(i18n, protoKey)).toBe('Tipo não reconhecido');
+      expect(classificationStateLabel(i18n, protoKey)).toBe('Tipo não reconhecido');
+      expect(dataQualityLabel(i18n, protoKey)).toBe('Tipo não reconhecido');
+      expect(businessRuleLabel(i18n, protoKey)).toBe('Tipo não reconhecido');
+      expect(divergenceCodeLabel(i18n, protoKey)).toBe('Tipo não reconhecido');
+      expect(apiErrorLabelKey(protoKey)).toBeNull();
+    }
   });
 
   it('preserves free-text fields verbatim without content-based translation or trimming', () => {

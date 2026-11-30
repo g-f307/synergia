@@ -1231,5 +1231,7 @@
   "error.code.auditSizeLimit": "Selected period exceeds the export limit. Narrow the date range.",
   "error.code.aiAssistanceTimeout": "AI assistance timed out. Please try again.",
   "imports.issueReason.invalid_value": "Invalid value in the indicated field.",
-  "executions.technicalDetails": "Technical details"
+  "executions.technicalDetails": "Technical details",
+  "business.classificationState.active": "Active",
+  "business.classificationState.closed": "Closed"
 }

@@ -217,6 +217,20 @@ describe('WorkorderDetailComponent', () => {
     expect(el.querySelector('.coverage-groups')).toBeNull();
     expect(el.querySelector('details.coverage-details')).toBeNull();
   });
+
+  it('renders active, closed, and unknown classification states with domain labels', () => {
+    const payload = result();
+    payload.classifications = [
+      { classification_id: 'c-active', rule_id: 'oqc_hold', state: 'active', entity_type: 'workorder', entity_id: 'WO-001', justification: 'Ativa', reason: null, data_quality: 'complete' },
+      { classification_id: 'c-closed', rule_id: 'oqc_pass', state: 'closed', entity_type: 'workorder', entity_id: 'WO-001', justification: 'Encerrada', reason: null, data_quality: 'complete' },
+      { classification_id: 'c-unknown', rule_id: 'oqc_pending', state: 'mystery_state', entity_type: 'workorder', entity_id: 'WO-001', justification: 'Desconhecida', reason: null, data_quality: 'partial' }
+    ];
+    response.next(payload); fixture.detectChanges();
+    const states = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.detail-section:nth-of-type(4) .record-state')
+    ).map((node) => node.textContent?.trim());
+    expect(states).toEqual(['Ativa', 'Encerrada', 'Tipo não reconhecido']);
+  });
 });
 
 function result():ConsolidatedWorkorder{return{workorder:{organization_id:'19500000-0000-4000-8000-000000000001',organization_name:'Synthetic A',snapshot_id:17,execution_id:'exec-001',workorder_number:'WO-001',organization_code:'ORG-1',processing_status:'consolidated',planned_quantity:null,produced_quantity:0,received_quantity:8,released_quantity:6,pending_quantity:2,retained_quantity:1,partially_released:true,lots:['LOT-001'],serials:['SER-001'],updated_at:'2026-09-04T12:00:00Z'},classifications:[{classification_id:'c-1',rule_id:'partial_release',state:'active',entity_type:'workorder',entity_id:'WO-001',justification:'Synthetic',reason:null,data_quality:'partial'}],pending_items:[{id:7,execution_id:'exec-001',workorder_number:'WO-001',lot_number:'LOT-001',serial_number:'SER-001',category:'oqc_pending',reason:'Synthetic',status:'open',priority:'high',updated_at:'2026-09-04T12:00:00Z'}],provenance:[{field_name:'received_quantity',source:'OWM',observed_value:8,created_at:'2026-09-04T12:00:00Z'}]}}

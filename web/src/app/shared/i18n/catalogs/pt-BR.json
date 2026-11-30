@@ -1231,5 +1231,7 @@
   "error.code.auditSizeLimit": "O período selecionado excede o limite de exportação. Divida o intervalo.",
   "error.code.aiAssistanceTimeout": "A assistência de IA excedeu o tempo limite. Tente novamente.",
   "imports.issueReason.invalid_value": "Valor inválido no campo indicado.",
-  "executions.technicalDetails": "Detalhes técnicos"
+  "executions.technicalDetails": "Detalhes técnicos",
+  "business.classificationState.active": "Ativa",
+  "business.classificationState.closed": "Encerrada"
 }

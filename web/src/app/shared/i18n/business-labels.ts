@@ -29,6 +29,7 @@ export const PROCESSING_STATUS_KEYS: Record<string, TranslationKey> = {
   resolved: 'pending.status.resolved',
   cancelled: 'pending.status.cancelled',
   active: 'executions.outcome.active',
+  closed: 'business.classificationState.closed',
   completed: 'executions.status.completed',
   completed_with_errors: 'executions.status.completed_with_errors',
   duplicate: 'executions.status.duplicate',
@@ -39,6 +40,11 @@ export const PROCESSING_STATUS_KEYS: Record<string, TranslationKey> = {
   consolidating: 'executions.status.consolidating',
   applying_rules: 'executions.status.applying_rules',
   reprocessing: 'executions.status.reprocessing'
+};
+
+export const CLASSIFICATION_STATE_KEYS: Record<string, TranslationKey> = {
+  active: 'business.classificationState.active',
+  closed: 'business.classificationState.closed'
 };
 
 export const DATA_QUALITY_KEYS: Record<string, TranslationKey> = {
@@ -126,10 +132,14 @@ function normalizedCode(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase();
 }
 
+function ownValue<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
 export function priorityLabelKey(value: string | null | undefined): TranslationKey {
   const code = normalizedCode(value);
   if (!code) return 'pending.priority.notInformed';
-  return PRIORITY_LABEL_KEYS[code as BusinessPriority] ?? 'common.unknownType';
+  return ownValue(PRIORITY_LABEL_KEYS, code) ?? 'common.unknownType';
 }
 
 export function priorityLabel(i18n: I18nService, value: string | null | undefined): string {
@@ -151,23 +161,33 @@ export function sortPriorityEntries<T>(record: Record<string, T> | undefined): A
 export function processingStatusLabelKey(value: string | null | undefined): TranslationKey {
   const code = normalizedCode(value);
   if (!code) return 'common.notInformed';
-  return PROCESSING_STATUS_KEYS[code] ?? 'common.unknownType';
+  return ownValue(PROCESSING_STATUS_KEYS, code) ?? 'common.unknownType';
 }
 
 export function processingStatusLabel(i18n: I18nService, value: string | null | undefined): string {
   return i18n.t(processingStatusLabelKey(value));
 }
 
+export function classificationStateLabelKey(value: string | null | undefined): TranslationKey {
+  const code = normalizedCode(value);
+  if (!code) return 'common.notInformed';
+  return ownValue(CLASSIFICATION_STATE_KEYS, code) ?? 'common.unknownType';
+}
+
+export function classificationStateLabel(i18n: I18nService, value: string | null | undefined): string {
+  return i18n.t(classificationStateLabelKey(value));
+}
+
 export function dataQualityLabel(i18n: I18nService, value: string | null | undefined): string {
   const code = normalizedCode(value);
   if (!code) return i18n.t('common.notInformed');
-  return i18n.t(DATA_QUALITY_KEYS[code] ?? 'common.unknownType');
+  return i18n.t(ownValue(DATA_QUALITY_KEYS, code) ?? 'common.unknownType');
 }
 
 export function businessRuleLabelKey(value: string | null | undefined): TranslationKey {
   const code = normalizedCode(value);
   if (!code) return 'common.notInformed';
-  return BUSINESS_RULE_KEYS[code] ?? 'common.unknownType';
+  return ownValue(BUSINESS_RULE_KEYS, code) ?? 'common.unknownType';
 }
 
 export function businessRuleLabel(i18n: I18nService, value: string | null | undefined): string {
@@ -186,7 +206,7 @@ export const DIVERGENCE_CODE_KEYS: Record<string, TranslationKey> = {
 export function divergenceCodeLabelKey(value: string | null | undefined): TranslationKey {
   const code = normalizedCode(value);
   if (!code) return 'common.notInformed';
-  return DIVERGENCE_CODE_KEYS[code] ?? 'common.unknownType';
+  return ownValue(DIVERGENCE_CODE_KEYS, code) ?? 'common.unknownType';
 }
 
 export function divergenceCodeLabel(i18n: I18nService, value: string | null | undefined): string {
@@ -234,7 +254,7 @@ export function permissionDisplayLabel(
 ): string {
   const code = normalizedCode(permissionKey);
   if (!code) return i18n.t('common.notInformed');
-  const key = PERMISSION_LABEL_KEYS[code];
+  const key = ownValue(PERMISSION_LABEL_KEYS, code);
   if (key) return i18n.t(key);
   const description = fallbackDescription?.trim();
   return description || i18n.t('common.unknownType');
@@ -247,12 +267,12 @@ export function roleDisplayLabel(
 ): string {
   const code = normalizedCode(roleKey);
   if (!code) return i18n.t('common.notInformed');
-  const key = ROLE_LABEL_KEYS[code];
+  const key = ownValue(ROLE_LABEL_KEYS, code);
   if (key) return i18n.t(key);
   return fallbackName?.trim() || (roleKey ?? '').trim() || i18n.t('common.unknownType');
 }
 
 export function apiErrorLabelKey(code: string | null | undefined): TranslationKey | null {
   const normalized = normalizedCode(code);
-  return normalized ? (API_ERROR_CODE_KEYS[normalized] ?? null) : null;
+  return normalized ? (ownValue(API_ERROR_CODE_KEYS, normalized) ?? null) : null;
 }

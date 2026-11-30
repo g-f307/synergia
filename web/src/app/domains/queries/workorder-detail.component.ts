@@ -4,7 +4,7 @@ import { catchError, combineLatest, EMPTY, map, of, switchMap } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiFailure } from '../../shared/api/api-error';
-import { businessRuleLabel, dataQualityLabel, freeTextDisplay, priorityLabel as businessPriorityLabel, processingStatusLabel, sourceDisplayLabel } from '../../shared/i18n/business-labels';
+import { businessRuleLabel, classificationStateLabel as businessClassificationStateLabel, dataQualityLabel, freeTextDisplay, priorityLabel as businessPriorityLabel, processingStatusLabel, sourceDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { StateComponent, UiState } from '../../shared/ui/ui-kit';
 import { ConsolidatedWorkorder, Workorder, WorkorderCoverageStatus, WorkorderDataCoverage } from './query.models';
@@ -103,7 +103,7 @@ import { QueryService } from './query.service';
           <section class="detail-section">
             <header><h2>{{ i18n.t('queries.classifications') }}</h2><span class="count">{{ current.classifications.length }}</span></header>
             @if(!current.classifications.length){<p class="empty-copy">{{ i18n.t('queries.none') }}</p>}
-            <div class="record-list">@for(item of current.classifications;track item.classification_id){<article><div><strong>{{ ruleLabel(item.rule_id) }}</strong><span class="record-state">{{ statusLabel(item.state) }}</span></div><p>{{ item.justification }}</p><small>{{ qualityLabel(item.data_quality) }}</small></article>}</div>
+            <div class="record-list">@for(item of current.classifications;track item.classification_id){<article><div><strong>{{ ruleLabel(item.rule_id) }}</strong><span class="record-state">{{ classificationStateLabel(item.state) }}</span></div><p>{{ item.justification }}</p><small>{{ qualityLabel(item.data_quality) }}</small></article>}</div>
           </section>
 
           <section class="detail-section">
@@ -183,6 +183,9 @@ export class WorkorderDetailComponent {
   }
   statusLabel(status: string): string {
     return processingStatusLabel(this.i18n, status);
+  }
+  classificationStateLabel(state: string | null | undefined): string {
+    return businessClassificationStateLabel(this.i18n, state);
   }
   ruleLabel(code: string | null | undefined): string {
     return businessRuleLabel(this.i18n, code);
