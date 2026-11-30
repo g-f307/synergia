@@ -431,4 +431,32 @@ describe('AppComponent', () => {
     expect(sidebar.hasAttribute('inert')).toBeTrue();
     expect(document.activeElement).toBe(button);
   });
+
+  it('derives sidebar-account accessible name from account copy across languages and collapsed state without aria-label mismatch', () => {
+    authenticated.set(true);
+    profile.set({ display_name: 'Pessoa Sintética' });
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+
+    const accountLink = fixture.nativeElement.querySelector('.sidebar-account') as HTMLAnchorElement;
+    const accountCopy = accountLink.querySelector('.account-copy') as HTMLElement;
+    expect(accountLink.hasAttribute('aria-label')).toBeFalse();
+    expect(accountLink.querySelector('.account-avatar')?.getAttribute('aria-hidden')).toBe('true');
+    expect(accountLink.querySelector('.account-chevron')?.getAttribute('aria-hidden')).toBe('true');
+    expect(accountCopy.textContent?.replace(/\s+/g, ' ').trim()).toBe('Pessoa Sintética Perfil');
+
+    fixture.componentInstance.toggleSidebar();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.sidebarCollapsed()).toBeTrue();
+    expect(getComputedStyle(accountCopy).display).not.toBe('none');
+    expect(accountCopy.textContent?.replace(/\s+/g, ' ').trim()).toBe('Pessoa Sintética Perfil');
+
+    fixture.componentInstance.i18n.locale.set('en-US');
+    fixture.detectChanges();
+    expect(accountCopy.textContent?.replace(/\s+/g, ' ').trim()).toBe('Pessoa Sintética Profile');
+
+    profile.set(null);
+    fixture.detectChanges();
+    expect(accountCopy.textContent?.replace(/\s+/g, ' ').trim()).toBe('Profile');
+  });
 });

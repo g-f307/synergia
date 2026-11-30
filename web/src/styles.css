@@ -74,3 +74,5 @@ html[data-font-scale=small]{font-size:87.5%}html[data-font-scale=large]{font-siz
 
 /* Assistance keeps shared alert surfaces with readable text in both themes. */
 syn-execution-assistance .state[data-state=error]{color:var(--syn-text)}
+.sidebar-collapsed .sidebar-account .account-copy{border:0;clip:rect(0,0,0,0);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;white-space:nowrap;width:1px}
+@media(max-width:1365px) and (min-width:1024px){.sidebar-account .account-copy{border:0;clip:rect(0,0,0,0);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;white-space:nowrap;width:1px}}
