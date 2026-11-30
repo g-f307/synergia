@@ -5,7 +5,7 @@ const { chromium } = require('../../web/node_modules/playwright');
 const { waitForAuthenticatedPortal, openNfp, openProductionPlan } = require('./production-plan.cjs');
 
 test('aguarda os controles reais do portal após o SSO', { timeout: 15000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch({ headless: true });
   try {
     const context = await browser.newContext();
     await context.route('**/*', route => route.fulfill({
@@ -31,7 +31,7 @@ test('aguarda os controles reais do portal após o SSO', { timeout: 15000 }, asy
 
 for (const scenario of ['folded', 'expanded', 'compact', 'iframe', 'already-open', 'same-tab', 'nested-shortcut', 'missing', 'ambiguous', 'wrong-destination']) {
 test(`navegação baseada nos HTMLs: ${scenario}`, {timeout: 15000}, async () => {
-  const browser = await chromium.launch({channel:'chrome', headless:true});
+  const browser = await chromium.launch({headless:true});
   const context = await browser.newContext();
   const visits = [];
   const target = scenario === 'same-tab' ? '_self' : '_blank';

@@ -266,7 +266,15 @@ async function unlabelledPlantOptions(report, plantCode) {
   return options;
 }
 
-const PLANT_INPUT = 'input.q-field__input[type="search"][role="combobox"]';
+const PLANT_CODE = /^N[A-Z0-9]+$/;
+const PLANT_INPUT = 'input[role="combobox"], input.q-field__input[type="search"]';
+const PLANT_POPUP = '.q-menu, .q-select__dialog';
+
+async function plantSearchInput(report, field) {
+  const inputs = await visibleItems(field.and(report.locator(PLANT_INPUT)).or(field.locator(PLANT_INPUT)));
+  if (inputs.length > 1) throw new FlowError('Campo de busca do filtro Plant ambíguo.');
+  return inputs[0] || null;
+}
 
 async function linkedPlantMenu(report, control) {
   const ids = await control.getAttribute('aria-controls') || await control.getAttribute('aria-owns');
@@ -274,22 +282,39 @@ async function linkedPlantMenu(report, control) {
   return selector ? report.locator(selector) : null;
 }
 
+async function plantMenu(report, control, code = PLANT_CODE) {
+  const linked = await linkedPlantMenu(report, control);
+  const option = report.getByText(code, { exact: true }).and(report.locator(':visible'));
+  for (const candidates of [linked, report.locator(PLANT_POPUP), report.locator('[role="listbox"]')]) {
+    if (!candidates) continue;
+    const menus = await visibleItems(candidates.filter({ has: option }));
+    if (menus.length > 1) throw new FlowError('Mais de um menu visível contém opções de Plant.');
+    if (menus.length === 1) return menus[0];
+  }
+  return null;
+}
+
 async function listPlantCodes(report) {
   if (!productionPlanPage(report)) throw new FlowError('Tela Production Plan [R+F] não confirmada.');
   const field = await waitFor(() => plantControl(report), 15000);
-  const input = field.and(report.locator(PLANT_INPUT)).or(field.locator(PLANT_INPUT));
-  await input.click({ timeout: 15000 });
+  if (await field.evaluate(el => el.tagName === 'SELECT')) {
+    const options = await field.locator('option:enabled').allTextContents();
+    const codes = [...new Set(options.map(label => label.trim()).filter(label => PLANT_CODE.test(label)))];
+    if (!codes.length) throw new FlowError('O seletor Plant não oferece códigos elegíveis.');
+    return codes;
+  }
+  const input = await plantSearchInput(report, field);
+  const control = input || field;
+  if (await control.getAttribute('aria-expanded') !== 'true') await control.click({ timeout: 15000 });
   try {
-    await input.fill('');
-    const menu = await waitFor(async () => {
-      const linked = await linkedPlantMenu(report, input);
-      if (!linked || !(await linked.isVisible())) return null;
-      const hasPlants = await linked.getByText(/^N[A-Z0-9]+$/, { exact: true }).count();
-      return hasPlants ? linked : null;
-    }, 15000);
-    return await menu.evaluate(async root => {
+    if (input && await input.isEditable() && await input.inputValue()) await input.fill('');
+    const menu = await waitFor(() => plantMenu(report, control), 15000);
+    return await menu.evaluate(async (root, popupSelector) => {
       const elements = () => [...root.querySelectorAll('*')];
-      const scroll = [root, ...elements()].find(el => el.clientHeight > 0
+      const popup = root.closest(popupSelector) || root.closest('[role="listbox"]') || root;
+      const ancestors = [];
+      for (let el = root; el !== popup; el = el.parentElement) ancestors.push(el.parentElement);
+      const scroll = [root, ...ancestors, ...elements()].find(el => el.clientHeight > 0
         && el.scrollHeight > el.clientHeight
         && /^(auto|scroll|overlay)$/.test(getComputedStyle(el).overflowY));
       const codes = new Set();
@@ -312,20 +337,20 @@ async function listPlantCodes(report) {
         if (scroll.scrollTop === before) break;
       }
       return [];
-    }).then(codes => {
+    }, PLANT_POPUP).then(codes => {
       if (!codes.length) throw new FlowError('Não foi possível percorrer a lista de plantas até o fim.');
       return codes;
     });
   } catch (error) {
-    if (error instanceof WaitTimeout) throw new FlowError('Não consegui ler as plantas do menu vinculado ao filtro Plant.');
+    if (error instanceof WaitTimeout) throw new FlowError('O filtro Plant abriu, mas o N-FP não apresentou uma lista de plantas reconhecível.');
     throw error;
   } finally {
-    await input.press('Escape', { timeout: 5000 });
+    await control.press('Escape', { timeout: 5000 });
   }
 }
 
 async function exportProductionPlan(report, directory, plantCode, notify = console.log, timeout = 180000) {
-  if (!/^N[A-Z0-9]+$/.test(plantCode)) throw new FlowError('Código de plant inválido.');
+  if (!PLANT_CODE.test(plantCode)) throw new FlowError('Código de plant inválido.');
   if (!productionPlanPage(report)) throw new FlowError('Tela Production Plan [R+F] não confirmada.');
   const loading = report.getByText(/^Loading,\s*please wait(?:\.{1,3}|…)?$/i);
   const busy = async () => (await visibleItems(loading)).length > 0;
@@ -344,9 +369,7 @@ async function exportProductionPlan(report, directory, plantCode, notify = conso
   if (nativeSelect) {
     await plant.selectOption({ label: plantCode });
   } else {
-    const inputs = await visibleItems(plant.and(report.locator(PLANT_INPUT)).or(plant.locator(PLANT_INPUT)));
-    if (inputs.length > 1) throw new FlowError('Campo de busca do filtro Plant ambíguo.');
-    const input = inputs[0];
+    const input = await plantSearchInput(report, plant);
     const control = input || plant;
     if (await control.getAttribute('aria-expanded') !== 'true') await control.click();
     if (input && await input.isEditable()) {
@@ -354,14 +377,11 @@ async function exportProductionPlan(report, directory, plantCode, notify = conso
       await input.fill(plantCode);
     }
     const option = await waitFor(async () => {
-      const linkedMenu = await linkedPlantMenu(report, control);
-      const menu = linkedMenu || report.locator('.q-menu, .q-select__dialog, [role="listbox"]');
-      const namedOptions = (linkedMenu ? menu : report).getByRole('option', { name: plantCode, exact: true });
-      const namedItems = await visibleItems(namedOptions);
-      const menuItems = namedItems.length
-        ? namedItems
-        : await visibleItems(menu.getByText(plantCode, { exact: true }));
-      const items = menuItems.length || linkedMenu ? menuItems : await unlabelledPlantOptions(report, plantCode);
+      const menu = await plantMenu(report, control, plantCode);
+      const namedItems = await visibleItems((menu || report).getByRole('option', { name: plantCode, exact: true }));
+      const items = namedItems.length ? namedItems : menu
+        ? await visibleItems(menu.getByText(plantCode, { exact: true }))
+        : await unlabelledPlantOptions(report, plantCode);
       if (items.length > 1) throw new FlowError(`Opção ${plantCode} ambígua.`);
       return items[0] || null;
     }, 15000).catch(error => {

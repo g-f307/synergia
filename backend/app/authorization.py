@@ -68,8 +68,23 @@ class AuthorizationRepository:
             )
             if cursor.fetchone() is None:
                 return None
+            return self._permissions(cursor, claims.user_id, now)
+
+    def delegated_permissions(self, user_id: UUID, now: datetime) -> dict | None:
+        """Revalidate an explicit durable delegation, never a browser session."""
+        with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
-                """
+                "SELECT 1 FROM synergia.identity_users WHERE id=%s AND status='active'",
+                (user_id,),
+            )
+            if cursor.fetchone() is None:
+                return None
+            return self._permissions(cursor, user_id, now)
+
+    @staticmethod
+    def _permissions(cursor, user_id, now):
+        cursor.execute(
+            """
                 SELECT p.normalized_key AS permission_key, ura.organization_id
                 FROM synergia.user_role_assignments ura
                 JOIN synergia.roles r ON r.id = ura.role_id AND r.is_active
@@ -99,14 +114,14 @@ class AuthorizationRepository:
                   ON p.id = upa.permission_id AND p.is_active
                 WHERE upa.user_id = %s AND upa.revoked_at IS NULL
                 """,
-                (claims.user_id, now, claims.user_id, claims.user_id),
+            (user_id, now, user_id, user_id),
+        )
+        permissions: dict[str, set[UUID | None]] = {}
+        for row in cursor.fetchall():
+            permissions.setdefault(row["permission_key"], set()).add(
+                row["organization_id"]
             )
-            permissions: dict[str, set[UUID | None]] = {}
-            for row in cursor.fetchall():
-                permissions.setdefault(row["permission_key"], set()).add(
-                    row["organization_id"]
-                )
-            return {key: frozenset(scopes) for key, scopes in permissions.items()}
+        return {key: frozenset(scopes) for key, scopes in permissions.items()}
 
     def audit_denial(
         self,
@@ -149,9 +164,7 @@ class AuthorizationRepository:
             row = cursor.fetchone()
             return row["organization_id"] if row else None
 
-    def list_active_organizations(
-        self, scopes: frozenset[UUID | None]
-    ) -> list[dict]:
+    def list_active_organizations(self, scopes: frozenset[UUID | None]) -> list[dict]:
         """List active organizations visible through an effective permission."""
         if not scopes:
             return []

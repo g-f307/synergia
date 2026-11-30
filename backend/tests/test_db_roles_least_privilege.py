@@ -36,7 +36,13 @@ def test_compose_isolates_admin_migrator_and_runtime_credentials() -> None:
     compose = _load_yaml("docker-compose.yml")
     services = compose["services"]
 
-    for runtime_service in ("backend", "email-worker", "graylog-worker", "web"):
+    for runtime_service in (
+        "backend",
+        "email-worker",
+        "graylog-worker",
+        "nfp-worker",
+        "web",
+    ):
         env = _service_env(services[runtime_service])
         leaked = FORBIDDEN_RUNTIME_DB_KEYS & set(env)
         assert leaked == set(), f"{runtime_service} leaked {leaked}"

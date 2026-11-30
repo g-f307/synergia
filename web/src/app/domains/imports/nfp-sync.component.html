@@ -1,0 +1,63 @@
+<section class="nfp-page" aria-labelledby="sync-title">
+  <header><h1 id="sync-title">{{ i18n.t('nfpSync.title') }}</h1><p>{{ i18n.t('nfpSync.description') }}</p></header>
+  <section aria-labelledby="sync-sources">
+    <h2 id="sync-sources">{{ i18n.t('nfpSync.sourceOrganizations') }}</h2>
+    <p>{{ i18n.t('nfpSync.sourceHelp') }}</p>
+    @if (sourcesLoading()) { <p role="status">{{ i18n.t('nfp.loading') }}</p> }
+    @if (sourcesFailure()) { <p role="alert">{{ i18n.t('nfpSync.sourceFailure') }}</p> }
+    @if (sourceOrganizations().length) {
+      <ul class="source-organizations">@for(code of sourceOrganizations(); track code) { <li>{{ code }}</li> }</ul>
+    }
+    <button type="button" class="secondary" [disabled]="sourcesLoading()" (click)="refreshSources()">{{ i18n.t('nfpSync.refreshSources') }}</button>
+  </section>
+  <label for="sync-organization">{{ i18n.t('nfpSync.destination') }}
+    <select id="sync-organization" [value]="organizationId()" (change)="select($any($event.target).value)">
+      <option value="">{{ i18n.t('imports.selectOrganization') }}</option>
+      @for (org of organizations(); track org.id) { <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option> }
+    </select>
+  </label>
+  <p>{{ i18n.t('nfpSync.destinationHelp') }}</p>
+  @if (loading()) { <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" /> }
+  @if (failure(); as error) { <syn-state state="error" [title]="i18n.t('nfp.failure')" [message]="i18n.t('nfpSync.failure')">
+    @if (error.correlationId) { <p class="technical">{{ i18n.t('imports.correlation') }}: {{ error.correlationId }}</p> }
+    <button type="button" class="secondary" (click)="select(organizationId())">{{ i18n.t('nfp.refresh') }}</button>
+  </syn-state> }
+  @if (!loading() && !organizations().length) { <p>{{ i18n.t('nfpSync.noOrganizations') }}</p> }
+  @if (status(); as item) {
+    <section aria-labelledby="sync-coverage">
+      <h2 id="sync-coverage">{{ i18n.t('nfpSync.coverage') }}</h2>
+      <p>{{ item.from_date }} — {{ item.to_date }}</p>
+      <p role="status" aria-live="polite">{{ i18n.t(item.coverage === 'complete' ? 'nfpSync.complete' : item.coverage === 'stale' ? 'nfpSync.stale' : 'nfpSync.partial') }}</p>
+      <p>{{ i18n.t('nfpSync.counts', {covered:item.covered_days,fresh:item.fresh_days,total:item.expected_days}) }}</p>
+      <progress [value]="item.fresh_days" [max]="item.expected_days" [attr.aria-label]="i18n.t('nfpSync.coverage')"></progress>
+      <p>{{ i18n.t('nfpSync.last') }}: {{ date(item.last_success_at) }}</p>
+      <p>{{ i18n.t('nfpSync.next') }}: {{ date(item.next_run_at) }} ({{ item.timezone }})</p>
+      @if (!item.enabled) { <p>{{ i18n.t('nfpSync.disabled') }}</p> }
+      @if (item.error_code) { <p class="error" role="alert">{{ i18n.t('nfpSync.blocked') }} <span class="technical">{{ item.error_code }}</span></p> }
+      @if (item.current_run; as run) {
+        <p>{{ i18n.t('nfpSync.runProgress',{done:run.completed_days,failed:run.failed_days}) }}</p>
+      }
+    </section>
+    @if (item.can_manage) {
+      <form class="nfp-form" (submit)="$event.preventDefault(); save()">
+        <h2>{{ i18n.t('nfpSync.settings') }}</h2>
+        <label class="sync-toggle" for="sync-enabled"><input id="sync-enabled" type="checkbox" [checked]="enabled()" [disabled]="busy()" (change)="enabled.set($any($event.target).checked); edit()"> {{ i18n.t('nfpSync.enable') }}</label>
+        <div class="period-fields">
+          <label for="sync-hour">{{ i18n.t('nfpSync.hour') }}<input id="sync-hour" type="time" required [value]="hour()" [disabled]="busy()" (input)="hour.set($any($event.target).value); edit()"></label>
+          <label for="sync-zone">{{ i18n.t('nfpSync.zone') }}<input id="sync-zone" type="text" required maxlength="100" [value]="zone()" [disabled]="busy()" (input)="zone.set($any($event.target).value); edit()" aria-describedby="sync-help"></label>
+        </div>
+        <p id="sync-help">{{ i18n.t('nfpSync.help') }}</p>
+        <footer class="actions">
+          <button type="submit" [disabled]="busy() || !hour() || !zone()">{{ i18n.t('nfpSync.save') }}</button>
+          <button type="button" class="secondary" [disabled]="busy() || !item.enabled" (click)="run()">{{ i18n.t('nfpSync.run') }}</button>
+        </footer>
+      </form>
+    }
+    @if (item.days?.length) {
+      <syn-responsive-table [label]="i18n.t('nfp.unitsTitle')"><table>
+        <thead><tr><th scope="col">{{ i18n.t('nfp.day') }}</th><th scope="col">{{ i18n.t('nfp.status') }}</th><th scope="col">{{ i18n.t('nfpSync.last') }}</th><th scope="col">{{ i18n.t('nfpSync.details') }}</th></tr></thead>
+        <tbody>@for (day of item.days; track day.day) { <tr><td>{{ day.day }}</td><td>{{ i18n.t(day.state === 'complete' ? 'nfpSync.complete' : day.state === 'stale' ? 'nfpSync.stale' : 'nfpSync.missing') }}</td><td>{{ date(day.refreshed_at) }}</td><td>@if(day.collection_id){<a [routerLink]="['/integrations/nfp/collections',day.collection_id]">{{ i18n.t('nfpSync.details') }}</a>}</td></tr> }</tbody>
+      </table></syn-responsive-table>
+    }
+  }
+</section>

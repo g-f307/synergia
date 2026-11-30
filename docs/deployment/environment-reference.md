@@ -177,6 +177,30 @@ permanece disponível sem modelo. Veja [IA — Qualidade](../ai-quality-ui.md).
 | `PROFILE_AVATAR_STORAGE_ROOT` | Fixa no Compose; host configurável | ./.data/avatars | No Compose fixo /var/lib/synergia/avatars; no host usar montagem correspondente. |
 | `INGESTION_ALLOWED_SHEETS_TOTAL_DECISION` | Host; exige overlay para container | Sheet1 | Restringe contrato Total Decision, somente Sheet1. |
 
+## N-FP via API (opcional)
+
+Configuração repassada somente ao backend e ao serviço `nfp-worker` do perfil
+`nfp`; nunca ao frontend. O worker usa o mesmo banco e armazenamento privado
+da API. Ativação, retomada, limites e validação corporativa estão no
+[guia N-FP](../nfp-api-integration.md). Permanecer desabilitado até a validação
+na rede autorizada; não registrar token real em repositório ou evidência.
+
+| Variável | Consumidor | Padrão | Regra |
+| --- | --- | --- | --- |
+| `NFP_ENABLED` | backend e nfp-worker | false | Somente true/false; não habilita nem agenda coletas automaticamente. |
+| `NFP_BASE_URL` | backend e nfp-worker | vazio | Origem HTTPS sem caminho, query, fragmento ou credencial. |
+| `NFP_TOKEN` | backend e nfp-worker | vazio | Segredo Bearer fornecido pela implantação; obrigatório se ativo. |
+| `NFP_HTTP_APPROVED_ORIGIN` | backend e nfp-worker | vazio | HTTP exige correspondência exata com a origem aprovada pela TI. |
+| `NFP_MAX_DAYS` | backend e nfp-worker | 7 | Inteiro de 1 a 7 dias inclusivos por solicitação. |
+| `NFP_CONNECT_TIMEOUT` | backend e nfp-worker | 5 | Segundos positivos, finitos, no máximo 30. |
+| `NFP_READ_TIMEOUT` | backend e nfp-worker | 60 | Segundos positivos, finitos, no máximo 120. |
+| `NFP_ATTEMPT_DEADLINE` | backend e nfp-worker | 90 | Prazo total por tentativa, positivo e no máximo 180 segundos. |
+| `NFP_MAX_BYTES` | backend e nfp-worker | 10485760 | Tamanho descompactado por resposta; positivo, no máximo 10 MiB. |
+| `NFP_ATTEMPTS` | backend e nfp-worker | 3 | Inteiro de 1 a 3 tentativas persistidas por unidade/rodada. |
+| `NFP_RETRY_AFTER_LIMIT` | backend e nfp-worker | 60 | Segundos positivos, finitos, no máximo 300; não antecipa Retry-After. |
+| `NFP_COLLECTION_MAX_BYTES` | backend e nfp-worker | 134217728 | Limite agregado minimizado; inteiro positivo de até 512 MiB. |
+| `NFP_COLLECTION_MAX_ROWS` | backend e nfp-worker | 100000 | Limite agregado de registros; inteiro positivo de até 500.000. |
+
 ## E-mail
 
 | Variável | Aplicação | Modelo / formato | Regra por perfil e exemplo seguro |

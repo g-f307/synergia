@@ -2,6 +2,8 @@
 /NFP/downloads/
 /NFP/diagnostic*.json*
 /NFP/captcha*.png
+/.venv/
+/.env
 /NFP/.venv*/
 /NFP/README.md
 /NFP/linux.cjs

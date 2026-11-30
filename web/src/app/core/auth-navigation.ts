@@ -1,6 +1,7 @@
 const INTERNAL_DESTINATIONS = [
   '/dashboard',
   '/imports',
+  '/integrations/nfp',
   '/executions',
   '/search',
   '/workorders',

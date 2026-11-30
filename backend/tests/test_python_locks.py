@@ -320,8 +320,9 @@ def test_security_release_sbom_and_scoped_python_audit(
         for c in sbom["components"]
         if c["purl"].startswith("pkg:pypi/") and c["scope"] == "optional"
     }
-    assert len(required_py) == 31
+    assert len(required_py) == 34
     assert "fastapi" in required_py
+    assert "httpx" in required_py
     assert "pytest" not in required_py
     assert "ruff" not in required_py
     assert "pip-audit" not in required_py

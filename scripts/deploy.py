@@ -42,6 +42,7 @@ SERVICES = (
     "backend",
     "email-worker",
     "graylog-worker",
+    "nfp-worker",
     "web",
 )
 VOLUMES = ("synergia-postgres", "synergia-application-data")
@@ -213,7 +214,7 @@ class Deployment:
             selected = validate_deployment_environment(environment)
             runtime_envs = {
                 name: services[name].get("environment", {})
-                for name in ("backend", "email-worker", "graylog-worker")
+                for name in ("backend", "email-worker", "graylog-worker", "nfp-worker")
                 if name in services
             }
             validate_database_role_separation(

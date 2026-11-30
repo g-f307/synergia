@@ -34,12 +34,12 @@ async function exportRound(report, directory, python, notify = console.log) {
 }
 
 async function batchPython() {
-  const localPython = path.resolve(__dirname, '../../backend/.venv/bin/python');
+  const localPython = path.join(__dirname, '..', '.venv', 'bin', 'python');
   const python = process.env.NFP_PYTHON || (fs.existsSync(localPython) ? localPython : 'python3');
   try {
     await run(python, ['-c', 'import openpyxl']);
   } catch {
-    throw new FlowError('O modo --todas precisa de Python com openpyxl. Indique o executável em NFP_PYTHON.');
+    throw new FlowError('O modo --todas precisa de openpyxl. Instale RPA/requirements.txt em RPA/.venv ou indique o Python em NFP_PYTHON.');
   }
   return python;
 }
@@ -49,12 +49,23 @@ async function main(args) {
   const match = /^--nwm?(\d+)$/.exec(args[0] || '--nwm1');
   if ((!all && !match) || args.length > 1) throw new FlowError('Uso: node RPA/NFP/exportar.cjs [--todas | --nwm4]');
   process.umask(0o077);
+  if (fs.existsSync(path.resolve(__dirname, '../.env'))) {
+    let local;
+    try {
+      local = require('./linux.cjs');
+    } catch (error) {
+      if (error.code !== 'MODULE_NOT_FOUND') throw error;
+      throw new FlowError('O login com RPA/.env precisa da cópia local de RPA/NFP/linux.cjs e de seus auxiliares.');
+    }
+    return local.main(['--login', ...args]);
+  }
+
   const python = all ? await batchPython() : null;
-  const browser = await chromium.launch({ channel: 'chrome', headless: false });
+  const browser = await chromium.launch({ headless: false });
   try {
     const context = await browser.newContext({ viewport: null, acceptDownloads: true });
     const page = await context.newPage();
-    console.log('Abrindo a tela de login do SSO. Conclua a autenticação na janela do Chrome.');
+    console.log('RPA/.env ausente. Conclua a autenticação na janela do Chromium.');
     try {
       await page.goto('http://sso.lge.com/', { waitUntil: 'commit', timeout: 30000 });
     } catch {
@@ -75,6 +86,6 @@ async function main(args) {
 module.exports = { exportRound, batchPython };
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
-  console.error(error instanceof FlowError ? error.message : 'Falha na etapa indicada. Confira o acesso ao portal e ao Chrome.');
+  console.error(error instanceof FlowError ? error.message : 'Falha na etapa indicada. Confira o acesso ao portal e ao Chromium.');
   process.exitCode = 1;
 });

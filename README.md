@@ -49,6 +49,7 @@ O README é o ponto de entrada. Os detalhes vigentes ficam em:
 - [recebimento seguro, quarentena e retenção](docs/upload-security.md);
 - [orçamento de recursos, medição e operação da ingestão de XLSX](docs/xlsx-ingestion-budget.md);
 - [adapters da planilha WO Status, validação sem persistência e reconciliação](docs/wo-status-adapters.md);
+- [sincronização automática N-FP, janela mensal, configuração pelo gestor e retomada](docs/nfp-api-integration.md);
 - [ADR da estratégia de identidade e sessão](docs/adr/0001-identity-strategy.md);
 - [contrato de identidade corporativa, decisões e plano de transição](docs/corporate-identity-contract.md) e [ADR 0002](docs/adr/0002-corporate-identity-contract.md);
 - [runbook de ativação da identidade corporativa](docs/runbooks/corporate-identity-activation.md);

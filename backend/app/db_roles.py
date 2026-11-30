@@ -23,6 +23,8 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "feedback_events",
         "graylog_delivery_history",
         "identity_access_events",
+        "nfp_plan_buckets",
+        "nfp_publications",
         "notification_events",
         "notification_occurrences",
         "notification_template_events",

@@ -1,0 +1,63 @@
+<section class="nfp-page" aria-labelledby="nfp-title">
+  <header><a routerLink="/imports/new">{{ i18n.t('nfp.manual') }}</a><h1 id="nfp-title">{{ i18n.t('nfp.title') }}</h1><p>{{ i18n.t('nfp.scope') }}</p></header>
+  @if (loading()) { <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" /> }
+  @if (failure(); as error) { <syn-state [state]="error.status === 403 ? 'forbidden' : 'error'" [title]="i18n.t('nfp.failure')" [message]="errorLabel(error.code)">
+    @if (error.correlationId) { <p class="technical">{{ i18n.t('imports.correlation') }}: {{ error.correlationId }}</p> }
+    @if (collectionId()) { <button type="button" class="secondary" (click)="watch(collectionId())">{{ i18n.t('nfp.refresh') }}</button> }
+  </syn-state> }
+  @if (!collectionId() && configuration(); as config) {
+    @if (!config.available) { <syn-state state="unavailable" [title]="i18n.t('nfp.unavailable')" [message]="errorLabel(config.reason)" /> }
+    <form (submit)="$event.preventDefault(); requestConfirmation()" class="nfp-form">
+      <label for="nfp-organization">{{ i18n.t('imports.organization') }}
+        <select id="nfp-organization" name="organization" [value]="organizationId()" [disabled]="busy() || !config.available" (change)="organizationId.set($any($event.target).value)">
+          <option value="">{{ i18n.t('imports.selectOrganization') }}</option>
+          @for (org of config.organizations; track org.id) { <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option> }
+        </select>
+      </label>
+      <div class="period-fields">
+        <label for="nfp-from">{{ i18n.t('nfp.from') }}<input id="nfp-from" name="from_date" type="date" [value]="fromDate()" [disabled]="busy() || !config.available" (input)="fromDate.set($any($event.target).value)" aria-describedby="nfp-period-help" [attr.aria-invalid]="fromDate() && toDate() && !periodValid() ? true : null"></label>
+        <label for="nfp-to">{{ i18n.t('nfp.to') }}<input id="nfp-to" name="to_date" type="date" [value]="toDate()" [disabled]="busy() || !config.available" (input)="toDate.set($any($event.target).value)" aria-describedby="nfp-period-help" [attr.aria-invalid]="fromDate() && toDate() && !periodValid() ? true : null"></label>
+      </div>
+      <p id="nfp-period-help" [class.error]="fromDate() && toDate() && !periodValid()">{{ i18n.t('nfp.periodHelp', { days: config.max_days }) }}</p>
+      <footer><button type="submit" [disabled]="!canSubmit()">{{ i18n.t('nfp.start') }}</button></footer>
+    </form>
+    @if (session.hasPermission('import.read')) {
+      <section aria-labelledby="nfp-recent"><h2 id="nfp-recent">{{ i18n.t('nfp.recent') }}</h2>
+        @for (item of recent(); track item.id) { <div class="recent-row"><a [routerLink]="['/imports/nfp', item.id]" class="technical">{{ item.id }}</a><span>{{ item.from_date }} — {{ item.to_date }}</span><span>{{ stateLabel(item.state) }}</span></div> }
+        @if (!recent().length) { <p>{{ i18n.t('nfp.noCollections') }}</p> }
+        <nav class="actions" [attr.aria-label]="i18n.t('pagination.label')"><button type="button" class="secondary" [disabled]="recentPage() <= 1" (click)="loadRecent(recentPage()-1)">{{ i18n.t('pagination.previous') }}</button><span>{{ i18n.t('nfp.page', { page: recentPage() }) }}</span><button type="button" class="secondary" [disabled]="recent().length < 20" (click)="loadRecent(recentPage()+1)">{{ i18n.t('pagination.next') }}</button></nav>
+      </section>
+    }
+  }
+  @if (collection(); as item) {
+    <section aria-labelledby="nfp-status"><h2 id="nfp-status">{{ stateLabel(item.state) }}</h2><p class="technical">{{ item.id }}</p>
+      <p>{{ item.from_date }} — {{ item.to_date }}</p>
+      <p>{{ i18n.t('nfp.organizations', { count: item.organizations?.length ?? 0 }) }}</p>
+      <div role="status" aria-live="polite"><p>{{ i18n.t('nfp.progress', { done: item.units_done, total: item.units_expected, empty: item.units_empty, failed: item.units_failed }) }}</p>
+        @if (item.units_expected) { <progress [value]="item.units_done" [max]="item.units_expected" [attr.aria-label]="i18n.t('nfp.progressLabel')"></progress> }
+      </div>
+      @if (item.state === 'incomplete') { <syn-state state="partial" [title]="i18n.t('nfp.incomplete')" [message]="errorLabel(item.error_code)" /> }
+      @if (finished()) { <p>{{ i18n.t('nfp.result', { accepted: item.accepted, rejected: item.rejected, duplicates: item.duplicates }) }}</p> }
+      <div class="actions">
+        @if (canResume()) { <button type="button" [disabled]="busy()" (click)="resume()">{{ i18n.t('nfp.resume') }}</button> }
+        @if (item.execution_id && session.hasPermission('import.read')) { <a [routerLink]="['/imports', item.execution_id]">{{ i18n.t('imports.viewResult') }}</a> }
+        @if (finished() && session.hasPermission('execution.reprocess') && session.hasPermission('import.create')) { <button type="button" class="secondary" [disabled]="busy()" (click)="replay()">{{ i18n.t('nfp.replay') }}</button> }
+      </div>
+    </section>
+    @if (item.units.length) {
+      <syn-responsive-table [label]="i18n.t('nfp.unitsTitle')"><table><thead><tr><th scope="col">{{ i18n.t('nfp.externalOrganization') }}</th><th scope="col">{{ i18n.t('nfp.day') }}</th><th scope="col">{{ i18n.t('nfp.status') }}</th><th scope="col">{{ i18n.t('nfp.rows') }}</th><th scope="col">{{ i18n.t('nfp.attempts') }}</th><th scope="col">{{ i18n.t('nfp.version') }}</th></tr></thead>
+        <tbody>@for (unit of item.units; track unit.external_organization + unit.day) { <tr><td translate="no">{{ unit.external_organization }}</td><td>{{ unit.day }}</td><td>{{ unitLabel(unit.state) }} @if (unit.error_code) { <p class="error">{{ errorLabel(unit.error_code) }}</p> }</td><td>{{ unit.row_count === null ? i18n.t('common.notAvailable') : i18n.formatNumber(unit.row_count) }}</td><td>{{ unit.attempts }}</td><td class="technical">{{ unit.plan_version ?? i18n.t('common.notAvailable') }}</td></tr> }</tbody>
+      </table></syn-responsive-table>
+    }
+    @if (buckets(); as data) {
+      <section aria-labelledby="nfp-buckets-title"><h2 id="nfp-buckets-title">{{ i18n.t('nfp.bucketsTitle') }}</h2><p>{{ i18n.t('nfp.bucketsHelp') }}</p>
+        <syn-responsive-table [label]="i18n.t('nfp.bucketTable')"><table><thead><tr><th scope="col">{{ i18n.t('nfp.plant') }}</th><th scope="col">{{ i18n.t('nfp.target') }}</th><th scope="col">{{ i18n.t('nfp.workorder') }}</th><th scope="col">{{ i18n.t('nfp.day') }}</th><th scope="col">{{ i18n.t('nfp.dailyQuantity') }}</th></tr></thead><tbody>
+          @for (bucket of data.items; track bucketKey(bucket)) { <tr><td>{{ bucket.plant }}</td><td class="technical">{{ bucket.target_id }}</td><td class="technical">{{ bucket.workorder_number ?? i18n.t('common.notAvailable') }}</td><td>{{ bucket.day }}</td><td>{{ quantity(bucket.quantity) }}</td></tr> }
+        </tbody></table></syn-responsive-table>
+        @if (!data.items.length) { <p>{{ i18n.t('nfp.emptyBuckets') }}</p> }
+        <nav class="actions" [attr.aria-label]="i18n.t('pagination.label')"><button type="button" class="secondary" [disabled]="bucketLoading() || data.page <= 1" (click)="loadBuckets(data.page-1)">{{ i18n.t('pagination.previous') }}</button><span>{{ i18n.t('nfp.page', { page: data.page }) }}</span><button type="button" class="secondary" [disabled]="bucketLoading() || data.page * data.page_size >= data.total" (click)="loadBuckets(data.page+1)">{{ i18n.t('pagination.next') }}</button></nav>
+      </section>
+    }
+  }
+</section>
+@if (confirmationOpen()) { <syn-confirmation [title]="i18n.t('nfp.confirm')" [message]="confirmationMessage()" [confirmLabel]="i18n.t('nfp.start')" (confirmed)="submit()" (cancelled)="confirmationOpen.set(false)" /> }

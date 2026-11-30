@@ -20,5 +20,5 @@ web
 !scripts/apply_migrations.py
 !backend/app
 !backend/requirements.txt
-
 /RPA/NFP/
+/RPA/.env

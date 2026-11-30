@@ -53,6 +53,22 @@ x-migrator-db-environment: &migrator-db-environment
   PGPASSWORD: ${DB_MIGRATOR_PASSWORD:-${POSTGRES_PASSWORD:?Set DB_MIGRATOR_PASSWORD or POSTGRES_PASSWORD explicitly}}
   MIGRATION_BASELINE_THROUGH: ${MIGRATION_BASELINE_THROUGH:-}
 
+# Only backend and collector receive the N-FP credential, never web/migrations.
+x-nfp-environment: &nfp-environment
+  NFP_ENABLED: ${NFP_ENABLED:-false}
+  NFP_BASE_URL: ${NFP_BASE_URL:-}
+  NFP_TOKEN: ${NFP_TOKEN:-}
+  NFP_HTTP_APPROVED_ORIGIN: ${NFP_HTTP_APPROVED_ORIGIN:-}
+  NFP_MAX_DAYS: ${NFP_MAX_DAYS:-7}
+  NFP_CONNECT_TIMEOUT: ${NFP_CONNECT_TIMEOUT:-5}
+  NFP_READ_TIMEOUT: ${NFP_READ_TIMEOUT:-60}
+  NFP_ATTEMPT_DEADLINE: ${NFP_ATTEMPT_DEADLINE:-90}
+  NFP_MAX_BYTES: ${NFP_MAX_BYTES:-10485760}
+  NFP_ATTEMPTS: ${NFP_ATTEMPTS:-3}
+  NFP_RETRY_AFTER_LIMIT: ${NFP_RETRY_AFTER_LIMIT:-60}
+  NFP_COLLECTION_MAX_BYTES: ${NFP_COLLECTION_MAX_BYTES:-134217728}
+  NFP_COLLECTION_MAX_ROWS: ${NFP_COLLECTION_MAX_ROWS:-100000}
+
 # Public e-mail settings: enough for the API to report the provider state.
 x-email-environment: &email-environment
   EMAIL_DELIVERY_ENABLED: ${EMAIL_DELIVERY_ENABLED:-false}
@@ -126,7 +142,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      <<: [*common-backend-environment, *runtime-db-environment, *email-environment]
+      <<: [*common-backend-environment, *runtime-db-environment, *email-environment, *nfp-environment]
       SYNERGIA_AI_QUALITY_MODEL_ENABLED: ${SYNERGIA_AI_QUALITY_MODEL_ENABLED:-false}
       SYNERGIA_AI_QUALITY_ENDPOINT: ${SYNERGIA_AI_QUALITY_ENDPOINT:-http://127.0.0.1:11434}
       RATE_LIMIT_AI_QUALITY_GENERATE_LIMIT: ${RATE_LIMIT_AI_QUALITY_GENERATE_LIMIT:-3}
@@ -150,6 +166,24 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
+    restart: unless-stopped
+
+  nfp-worker:
+    profiles: [nfp]
+    image: synergia-backend:${SYNERGIA_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "app.nfp_worker"]
+    environment:
+      <<: [*common-backend-environment, *runtime-db-environment, *nfp-environment]
+    volumes:
+      - synergia-application-data:/var/lib/synergia
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   email-worker:

@@ -5,10 +5,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('../../web/node_modules/playwright');
-const { exportProductionPlan } = require('./production-plan.cjs');
+const { exportProductionPlan, listPlantCodes } = require('./production-plan.cjs');
 
 test('NW4 só é exportada depois de uma busca confirmada', { timeout: 15000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch({ headless: true });
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nfp-export-'));
   try {
     const context = await browser.newContext({ acceptDownloads: true });
@@ -83,13 +83,44 @@ test('NW4 só é exportada depois de uma busca confirmada', { timeout: 15000 }, 
   }
 });
 
+test('descobre as plantas do menu Quasar sem vínculo válido no campo Plant', { timeout: 15000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext();
+    const report = await context.newPage();
+    await context.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '' }));
+    await report.goto('https://nfp.lge.com/#/nfp/planning/production-plan-rf');
+
+    for (const link of ['', 'aria-controls="menu-antigo"']) {
+      await report.setContent(`
+        <input aria-label="Plant" role="combobox" type="text" ${link} value="NW4"
+          onclick="document.getElementById('lista').hidden = false"
+          onkeydown="if (event.key === 'Escape') document.getElementById('lista').hidden = true">
+        <div id="menu-antigo" hidden><span>NW0</span></div>
+        <div id="lista" class="q-menu" hidden>
+          <div role="listbox"><div role="option">NW4</div><div role="option">NWA</div></div>
+        </div>
+        <table><tr><td>NW9</td></tr></table>
+      `);
+      assert.deepEqual(await listPlantCodes(report), ['NW4', 'NWA']);
+      assert.equal(await report.locator('#lista').isVisible(), false);
+    }
+
+    await report.setContent(`
+      <select aria-label="Plant">
+        <option disabled>NW0</option><option>NW4</option><option>NWA</option><option>All</option>
+      </select>
+    `);
+    assert.deepEqual(await listPlantCodes(report), ['NW4', 'NWA']);
+  } finally { await browser.close(); }
+});
+
 test('demo local: autenticação fictícia, download e consolidação', { timeout: 25000 }, async () => {
   const { execFileSync } = require('node:child_process');
-  const { exportRound } = require('./exportar.cjs');
-  const localPython = path.resolve(__dirname, '../../backend/.venv/bin/python');
-  const python = process.env.NFP_PYTHON || (fs.existsSync(localPython) ? localPython : 'python3');
+  const { exportRound, batchPython } = require('./exportar.cjs');
+  const python = await batchPython();
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nfp-round-'));
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch({ headless: true });
   try {
     execFileSync(python, ['-c', `
 from pathlib import Path
@@ -138,12 +169,10 @@ for plant in ('NW1', 'NWA', 'NW5'):
           sessionStarted = true;
           return html(`<a href="${reportUrl}">Abrir relatório simulado</a>`);
         }
-        return route.fulfill({ status: 403, contentType: 'text/html; charset=utf-8', body: '<p>Etapa inválida</p>' });
+        return route.fulfill({ status: 403, body: 'Etapa inválida' });
       }
       if (url.origin !== new URL(reportUrl).origin) return route.abort();
-      if (!sessionStarted) {
-        return route.fulfill({ status: 403, contentType: 'text/html; charset=utf-8', body: '<p>Sessão fictícia necessária</p>' });
-      }
+      if (!sessionStarted) return route.fulfill({ status: 403, body: 'Sessão fictícia necessária' });
       if (/^\/(NW1|NWA|NW5)\.xlsx$/.test(url.pathname)) {
         return route.fulfill({ path: path.join(directory, path.basename(url.pathname)),
           headers: { 'content-disposition': 'attachment; filename="report.xlsx"' } });

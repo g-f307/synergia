@@ -37,6 +37,12 @@ uma execução.
 
 ## Componentes implementados
 
+A integração [N-FP via API](nfp-api-integration.md) (#234) acrescenta um worker
+opcional, sem broker novo: fila e retomada em PostgreSQL, HTTP serializado,
+artefatos minimizados no armazenamento privado e publicação pelo pipeline
+existente. Buckets diários ficam separados dos indicadores operacionais.
+Desabilitada por padrão; testes sintéticos não equivalem à homologação LG.
+
 | Camada | Responsabilidade | Referência principal |
 | --- | --- | --- |
 | Angular 20 | aplicação web e consumo da API | `web/` |

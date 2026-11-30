@@ -35,6 +35,7 @@ export class AppComponent {
   readonly items: NavigationItem[] = [
     { label: 'navigation.dashboard', route: '/dashboard', permission: 'dashboard.read', icon: 'dashboard.svg', implemented: true },
     { label: 'navigation.newImport', route: '/imports/new', permission: 'import.create', icon: 'spreadsheet.svg', implemented: true },
+    { label: 'nfpSync.title', route: '/integrations/nfp', permission: 'import.read', icon: 'data-source.svg', implemented: true },
     { label: 'navigation.executions', route: '/executions', permission: 'execution.read', icon: 'run.svg', implemented: true },
     { label: 'navigation.search', route: '/search', permission: 'business.read', icon: 'search.svg', implemented: true },
     { label: 'navigation.pending', route: '/pending-items', permission: 'pending.read', icon: 'queue.svg', implemented: true },
@@ -108,10 +109,12 @@ export class AppComponent {
 
   private navigationContextFor(url: string): NavigationContext {
     const path = url.split('?')[0];
+    if (path === '/integrations/nfp' || path.startsWith('/integrations/nfp/')) return { label: 'nfpSync.title', icon: 'data-source.svg', hideBreadcrumbs: true };
     if (path.startsWith('/feedback')) return { label: path.startsWith('/feedback/triage') ? 'feedback.triage' : path === '/feedback/new' ? 'feedback.send' : 'feedback.own', icon: 'mail.svg', hideBreadcrumbs: true };
     if (path === '/dashboard/related/workorders') return { label: 'dashboard.workorders', icon: 'production.svg', hideBreadcrumbs: true };
     if (path.startsWith('/workorders/')) return { label: 'dashboard.workorders', icon: 'production.svg', detail: decodeURIComponent(path.slice('/workorders/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/pending-items/')) return { label: 'navigation.pending', icon: 'queue.svg', detail: decodeURIComponent(path.slice('/pending-items/'.length)), hideBreadcrumbs: true };
+    if (path.startsWith('/imports/nfp/')) return { label: 'nfp.title', icon: 'spreadsheet.svg', detail: path.endsWith('/new') ? undefined : decodeURIComponent(path.slice('/imports/nfp/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/imports/') && path !== '/imports/new') return { label: 'navigation.imports', icon: 'spreadsheet.svg', detail: decodeURIComponent(path.slice('/imports/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/lots/')) return { label: 'navigation.lots', icon: 'production.svg', detail: decodeURIComponent(path.slice('/lots/'.length)), hideBreadcrumbs: true };
     if (path.startsWith('/serials/')) return { label: 'navigation.serials', icon: 'production.svg', detail: decodeURIComponent(path.slice('/serials/'.length)), hideBreadcrumbs: true };

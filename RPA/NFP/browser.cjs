@@ -6,7 +6,7 @@ const readline = require('node:readline');
 
 (async () => {
   process.umask(0o077);
-  const browser = await chromium.launch({ channel: 'chrome', headless: false });
+  const browser = await chromium.launch({ headless: false });
   const context = await browser.newContext({ viewport: null, acceptDownloads: false });
   const page = await context.newPage();
   browser.on('disconnected', () => process.exit(0));

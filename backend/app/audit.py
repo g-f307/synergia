@@ -328,6 +328,26 @@ class AuditRepository:
                 "LIMIT %s OFFSET %s",
                 [*values, limit, offset],
             ).fetchall()
+            # Enrich only the already authorized, paginated N-FP events. Keep
+            # the canonical view/dependency chain compatible with old rollbacks.
+            nfp_ids = [
+                int(row["id"].split(":", 1)[1])
+                for row in rows
+                if row["origin"] == "identity_access_events"
+                and row["action"].startswith("nfp.")
+            ]
+            if nfp_ids:
+                metadata = {
+                    "identity:" + str(row["id"]): row["metadata"]
+                    for row in connection.execute(
+                        "SELECT id,synergia.nfp_audit_metadata(payload) AS metadata "
+                        "FROM synergia.identity_access_events WHERE id=ANY(%s)",
+                        (nfp_ids,),
+                    ).fetchall()
+                }
+                for row in rows:
+                    if row["id"] in metadata:
+                        row["metadata"] = metadata[row["id"]]
         return list(rows), total
 
     def record_export(

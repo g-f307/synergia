@@ -52,7 +52,10 @@ class ApplyWorkflow:
         for item in self.deployment.containers:
             if item["State"] not in {"exited", "created", "dead"} and (
                 item["Service"]
-                in {"email-worker", "graylog-worker", "migrate", "config-check"}
+                in {
+                    "email-worker", "graylog-worker", "nfp-worker",
+                    "migrate", "config-check",
+                }
                 or item.get("OneOff", "").lower() == "true"
             ):
                 self.active_operations.append(item)
@@ -345,6 +348,7 @@ class ApplyWorkflow:
                     "backend",
                     "email-worker",
                     "graylog-worker",
+                    "nfp-worker",
                     "web",
                 ):
                     if name not in services:

@@ -23,6 +23,7 @@ from psycopg.rows import dict_row
 
 from app.ai_assistance_metrics import AiAssistanceCollector
 from app.graylog_metrics import GraylogCollector
+from app.nfp_metrics import NfpCollector
 from app.observability.telemetry import safe_log
 
 REGISTRY = CollectorRegistry()
@@ -525,6 +526,7 @@ class PostgresOperationalCollector:
 
 REGISTRY.register(PostgresOperationalCollector())
 REGISTRY.register(GraylogCollector())
+REGISTRY.register(NfpCollector())
 REGISTRY.register(AiAssistanceCollector())
 
 
