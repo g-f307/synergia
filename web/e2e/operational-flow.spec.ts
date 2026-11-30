@@ -151,7 +151,7 @@ test.describe.serial('integrated operational journey', () => {
       await fileInput.setInputFiles(item.workbook);
       await page.getByRole('button', { name: /enviar|upload/i }).click();
       await expect(page).toHaveURL(/\/imports\/[0-9a-f-]+/, { timeout: 30_000 });
-      await expect(page.getByText(item.source, { exact: true })).toBeVisible();
+      await expect(page.getByText(`Fonte ${item.source}`, { exact: true })).toBeVisible();
       await expect(page.locator('.status-pill')).toContainText(/concluída com erros|completed with errors/i);
       const execution = page.url().split('/').pop() ?? '';
       const summary = page.locator('.summary');
@@ -161,7 +161,7 @@ test.describe.serial('integrated operational journey', () => {
 
       await page.getByTestId('related-execution').click();
       await expect(page).toHaveURL(new RegExp(`/executions/${execution}`));
-      await expect(page.getByText(item.source, { exact: true })).toBeVisible();
+      await expect(page.getByText(`Fonte ${item.source}`, { exact: true })).toBeVisible();
       await expect(page.locator('.persisted-state')).toHaveAttribute('title', 'completed_with_errors');
       await expect(page.locator('.persisted-state')).toContainText(/processamento com erros|processing with errors/i);
       await expect(page.locator('.lifecycle-badge')).toContainText(/com erros|with errors/i);
@@ -419,7 +419,7 @@ print(json.dumps(rows))
     await page.locator('a[href="/search"]').click();
     await page.getByRole('searchbox', { name: /identifier|identificador/i }).fill('SYN-WO-000001');
     await page.getByRole('button', { name: /search|buscar|pesquisar/i }).click();
-    await expect(page.getByText(/nenhum resultado|no results/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /nenhum resultado|no results/i })).toBeVisible();
   });
 
   test('completes the administrative lifecycle with scoped associations', async ({ page }, testInfo) => {
@@ -456,10 +456,10 @@ print(json.dumps(rows))
     await page.locator('[data-section="associations"]').click();
     const rolePermissions = page.getByRole('region', { name: /permissões do papel|role permissions/i });
     await rolePermissions.locator('summary').click();
-    await rolePermissions.getByLabel(/destino|target/i).selectOption({ label: 'dashboard.read' });
+    await rolePermissions.getByLabel(/destino|target/i).selectOption({ label: 'Consultar indicadores' });
     await rolePermissions.getByLabel(/motivo da ação|reason for this action/i).fill('E2E approved role permission');
     await rolePermissions.getByRole('button', { name: /conceder associação|grant association/i }).click();
-    await expect(rolePermissions.locator('ul').getByText('dashboard.read', { exact: true })).toBeVisible();
+    await expect(rolePermissions.locator('ul').getByText('Consultar indicadores', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: /voltar à administração|back to administration/i }).click();
     await page.getByRole('link', { name: /voltar à administração|back to administration/i }).click();
@@ -490,7 +490,7 @@ print(json.dumps(rows))
     await page.locator('[data-section="associations"]').click();
     const effective = page.getByRole('region', { name: /permissões efetivas|effective permissions/i });
     await effective.locator('summary').click();
-    await expect(effective.getByText('dashboard.read')).toBeVisible();
+    await expect(effective.getByText('Consultar indicadores', { exact: true })).toBeVisible();
     await expect(effective.getByText(/via grupo|via group/i)).toBeVisible();
     await expectAccessible(page, testInfo, 'admin-detail-desktop');
 
@@ -533,7 +533,7 @@ print(json.dumps(rows))
     await expect(revokeDialog).toBeVisible();
     await revokeDialog.getByLabel(/motivo da ação|reason for this action/i).fill('E2E membership removal');
     await revokeDialog.getByRole('button', { name: /revogar|revoke/i }).click();
-    await expect(effective.getByText('dashboard.read')).toHaveCount(0);
+    await expect(effective.getByText('Consultar indicadores', { exact: true })).toHaveCount(0);
     const audit = execFileSync(
       process.env.E2E_PYTHON ?? 'python',
       ['../scripts/bootstrap_web_e2e.py', '--assert-admin-audit', userEmail],
