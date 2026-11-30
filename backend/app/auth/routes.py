@@ -26,13 +26,13 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 bearer = HTTPBearer(auto_error=False)
 
 ERROR_RESPONSES = {
-    401: {"model": ErrorResponse, "description": "Credencial ou sessao invalida"},
-    403: {"model": ErrorResponse, "description": "Origem nao autorizada"},
+    401: {"model": ErrorResponse, "description": "Credencial ou sessão inválida"},
+    403: {"model": ErrorResponse, "description": "Origem não autorizada"},
     429: {"model": ErrorResponse, "description": "Limite de tentativas excedido"},
     503: {
         "model": ErrorResponse,
         "description": (
-            "Autenticacao indisponivel: adaptador de identidade desabilitado "
+            "Autenticação indisponível: adaptador de identidade desabilitado "
             "(identity_adapter_unavailable) ou configuracao invalida "
             "(auth_configuration_invalid)"
         ),
@@ -47,7 +47,7 @@ def get_auth_config() -> AuthConfig:
 def get_auth_repository() -> Generator[AuthRepository, None, None]:
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
-        raise ApiError(503, "database_not_configured", "Autenticacao indisponivel")
+        raise ApiError(503, "database_not_configured", "Autenticação indisponível")
     yield PostgresAuthRepository(database_url)
 
 
@@ -65,7 +65,7 @@ Service = Annotated[AuthService, Depends(get_auth_service)]
 def _validate_origin(request: Request, config: AuthConfig) -> None:
     origin = request.headers.get("origin")
     if origin is not None and origin not in config.allowed_origins:
-        raise ApiError(403, "origin_not_allowed", "Origem da requisicao nao autorizada")
+        raise ApiError(403, "origin_not_allowed", "Origem da requisição não autorizada")
 
 
 def _set_refresh_cookie(
@@ -103,7 +103,7 @@ def _claims(
     service: Service,
 ) -> AccessClaims:
     if credentials is None or credentials.scheme.lower() != "bearer":
-        raise ApiError(401, "invalid_access_token", "Sessao invalida ou expirada")
+        raise ApiError(401, "invalid_access_token", "Sessão inválida ou expirada")
     return service.access_claims(credentials.credentials)
 
 
@@ -160,7 +160,7 @@ def refresh(
 ) -> TokenResponse:
     _validate_origin(request, config)
     if not refresh_token:
-        raise ApiError(401, "invalid_refresh_token", "Sessao invalida ou expirada")
+        raise ApiError(401, "invalid_refresh_token", "Sessão inválida ou expirada")
     result, access_token, expires_in = service.refresh(refresh_token)
     assert result.refresh_token and result.refresh_expires_at and result.session_id
     _set_refresh_cookie(
@@ -243,7 +243,7 @@ def revoke_own_session(
 ) -> LogoutResponse:
     _validate_origin(request, config)
     if not service.revoke_own_session(claims, session_id):
-        raise ApiError(404, "session_not_found", "Sessao nao encontrada")
+        raise ApiError(404, "session_not_found", "Sessão não encontrada")
     if session_id == claims.session_id:
         _clear_refresh_cookie(response, config)
     return LogoutResponse(revoked_sessions=1)

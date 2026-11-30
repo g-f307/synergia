@@ -39,7 +39,6 @@
   "feedback.apply": "Aplicar filtros",
   "feedback.empty": "No se encontraron comentarios",
   "feedback.emptyHelp": "Envíe un comentario o ajuste los filtros para consultar otros registros.",
-  "feedback.total": "{count} registro(s)",
   "feedback.back": "Volver a la lista",
   "feedback.refresh": "Recargar",
   "feedback.updateState": "Actualizar estado",
@@ -65,8 +64,15 @@
   "pagination.previous": "Anterior",
   "pagination.next": "Siguiente",
   "pagination.status": "Página {page} de {pages}",
-  "profile.locale.esES": "Español",
+  "profile.locale.esES": "Español (parcial — feedback)",
   "feedback.bugHelp": "Describa los pasos para reproducir el problema y su impacto.",
   "feedback.suggestionHelp": "Describa la mejora y cómo ayudaría en su trabajo.",
-  "feedback.content": "Contenido de comentarios"
+  "feedback.content": "Contenido de comentarios",
+  "feedback.total.zero": "Ningún registro",
+  "feedback.total.one": "{count} registro",
+  "feedback.total.other": "{count} registros",
+  "feedback.charRange": "{min}–{max} caracteres",
+  "feedback.charCounter": "{current} / {max} caracteres",
+  "feedback.optionalMax": "Opcional · hasta {max} caracteres",
+  "profile.localePartialNotice": "La traducción al español cubre el flujo de comentarios; las demás pantallas operativas muestran portugués como respaldo."
 }

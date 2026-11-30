@@ -102,6 +102,6 @@ export class NotificationTemplateListComponent {
     return CHANNEL_KEYS[channel];
   }
   formatDate(value: string): string {
-    return this.i18n.formatDate(value);
+    return this.i18n.formatTableDateTime(value);
   }
 }

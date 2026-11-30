@@ -87,7 +87,7 @@ describe('ExecutionSearchComponent', () => {
 
     const heading = fixture.nativeElement.querySelector('.results-heading') as HTMLElement;
     expect(heading.textContent).toContain('Execuções encontradas');
-    expect(heading.textContent).toContain('16 resultado(s)');
+    expect(heading.textContent).toContain('16 resultados');
     expect(heading.querySelector('time')?.getAttribute('datetime')).toBe('2026-10-19T07:40:00Z');
     expect(heading.querySelector('time')?.textContent).toContain('19/10/2026');
   });

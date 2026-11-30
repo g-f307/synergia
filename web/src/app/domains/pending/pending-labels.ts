@@ -1,9 +1,10 @@
+import { PRIORITY_LABEL_KEYS, PRIORITY_ORDER } from '../../shared/i18n/business-labels';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
+
+export { PRIORITY_ORDER };
+
 export const PENDING_PRIORITY_KEYS: Record<string, TranslationKey> = {
-  critical: 'pending.priority.critical',
-  high: 'pending.priority.high',
-  normal: 'pending.priority.normal',
-  low: 'pending.priority.low'
+  ...PRIORITY_LABEL_KEYS
 };
 
 export const PENDING_STATUS_KEYS: Record<string, TranslationKey> = {

@@ -11,7 +11,7 @@ describe('ExecutionDetailComponent',()=>{
  const api={get:jasmine.createSpy().and.returnValue(of(execution)),divergences:jasmine.createSpy().and.returnValue(of({items:[],pagination:{page:1,page_size:20,total:0,pages:0},sort:'oldest'})),classifications:jasmine.createSpy().and.returnValue(NEVER),pending:jasmine.createSpy().and.returnValue(NEVER),evidences:jasmine.createSpy().and.returnValue(NEVER),download:jasmine.createSpy().and.returnValue(NEVER),reprocess:jasmine.createSpy().and.returnValue(of({execution_id:'exec-2'}))};
  let permissions:string[];
  beforeEach(async()=>{permissions=['execution.read','artifact.read','artifact.export','execution.reprocess'];Object.values(api).forEach(spy=>spy.calls.reset());api.get.and.returnValue(of(execution));api.divergences.and.returnValue(of({items:[],pagination:{page:1,page_size:20,total:0,pages:0},sort:'oldest'}));api.reprocess.and.returnValue(of({execution_id:'exec-2'}));await TestBed.configureTestingModule({imports:[ExecutionDetailComponent],providers:[provideRouter([]),{provide:ActivatedRoute,useValue:{paramMap:of(convertToParamMap({executionId:'exec-1'})),queryParamMap:of(convertToParamMap({tab:'history'})),snapshot:{paramMap:convertToParamMap({executionId:'exec-1'}),queryParamMap:convertToParamMap({tab:'history'})}}},{provide:ExecutionService,useValue:api},{provide:SessionService,useValue:{hasPermission:(key:string)=>permissions.includes(key)}}]}).compileComponents();});
- it('keeps the partial lifecycle compact without rendering a warning banner',()=>{const fixture=TestBed.createComponent(ExecutionDetailComponent);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Com erros');expect(fixture.nativeElement.textContent).toContain('completed_with_errors');expect(fixture.nativeElement.textContent).toContain('partial');expect(fixture.nativeElement.querySelector('.partial-notice')).toBeNull();});
+ it('keeps the partial lifecycle compact without rendering a warning banner',()=>{const fixture=TestBed.createComponent(ExecutionDetailComponent);fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('Com erros');expect(fixture.nativeElement.textContent).toContain('Processamento com erros');expect(fixture.nativeElement.textContent).not.toContain('completed_with_errors');expect(fixture.nativeElement.textContent).toContain('partial');expect(fixture.nativeElement.querySelector('.partial-notice')).toBeNull();});
  it('preserves the selected tab and filters in the URL',()=>{const router=TestBed.inject(Router);const navigate=spyOn(router,'navigate').and.resolveTo(true);const fixture=TestBed.createComponent(ExecutionDetailComponent);fixture.detectChanges();const component=fixture.componentInstance;component.severity.set('warning');component.source.set('OWM');component.selectTab('divergences');expect(navigate).toHaveBeenCalledWith([],jasmine.objectContaining({queryParams:{tab:'divergences',page:1,severity:'warning',source:'OWM',reference:null},queryParamsHandling:'merge',replaceUrl:true}));expect(api.divergences).toHaveBeenCalledWith('exec-1',1,'warning','OWM');});
  it('returns to the catalog with its complete filter context',()=>{const route=TestBed.inject(ActivatedRoute);const snapshot=route.snapshot as unknown as {queryParamMap:ReturnType<typeof convertToParamMap>};snapshot.queryParamMap=convertToParamMap({from:'/executions?status=completed&page=3&sort=oldest'});const router=TestBed.inject(Router);const navigate=spyOn(router,'navigateByUrl').and.resolveTo(true);const component=TestBed.createComponent(ExecutionDetailComponent).componentInstance;component.back();expect(navigate).toHaveBeenCalledWith('/executions?status=completed&page=3&sort=oldest');});
  it('returns to the related import detail when opened from an import result',()=>{const route=TestBed.inject(ActivatedRoute);const snapshot=route.snapshot as unknown as {queryParamMap:ReturnType<typeof convertToParamMap>};snapshot.queryParamMap=convertToParamMap({from:'/imports/exec-1'});const router=TestBed.inject(Router);const navigate=spyOn(router,'navigateByUrl').and.resolveTo(true);const component=TestBed.createComponent(ExecutionDetailComponent).componentInstance;component.back();expect(navigate).toHaveBeenCalledWith('/imports/exec-1');});
@@ -146,6 +146,30 @@ describe('ExecutionDetailComponent',()=>{
   expect(action.observed).toBeTrue();params.next(convertToParamMap({executionId:'exec-2'}));
   expect(action.observed).toBeFalse();expect(fixture.componentInstance.actionBusy()).toBeFalse();
   action.next({execution_id:'stale'});expect(fixture.componentInstance.reprocessedId()).toBe('');
+ });
+ it('translates known validation divergence codes and preserves raw codes inside technical details',()=>{
+  api.divergences.and.returnValue(of({items:[
+   {id:1,source:'N-FP',severity:'error',code:'invalid_header',scope:'file',workorder_number:null,reason:'open',occurred_at:'2026-01-01T00:00:00Z'},
+   {id:2,source:'N-FP',severity:'error',code:'missing_column',scope:'file',workorder_number:null,reason:'failed',occurred_at:'2026-01-01T00:00:00Z'},
+   {id:3,source:'N-FP',severity:'warning',code:'invalid_value',scope:'record',workorder_number:'WO-1',reason:'rework',occurred_at:'2026-01-01T00:00:00Z'},
+   {id:4,source:'N-FP',severity:'warning',code:'custom_unknown_code',scope:'record',workorder_number:'WO-2',reason:'Observacao livre',occurred_at:'2026-01-01T00:00:00Z'}
+  ],pagination:{page:1,page_size:20,total:4,pages:1},sort:'oldest'}));
+  const fixture=TestBed.createComponent(ExecutionDetailComponent);fixture.detectChanges();
+  fixture.componentInstance.selectTab('divergences');fixture.detectChanges();
+  const articles=Array.from(fixture.nativeElement.querySelectorAll('.records article')) as HTMLElement[];
+  expect(articles.length).toBe(4);
+  expect(articles[0].querySelector('strong')?.textContent).toBe('Cabeçalho vazio ou inválido.');
+  expect(articles[0].querySelector('p')?.textContent).toBe('open');
+  expect(articles[0].querySelector('details.record-technical code')?.textContent).toBe('invalid_header');
+  expect(articles[1].querySelector('strong')?.textContent).toBe('Coluna ou aba obrigatória ausente no contrato recebido.');
+  expect(articles[1].querySelector('p')?.textContent).toBe('failed');
+  expect(articles[1].querySelector('details.record-technical code')?.textContent).toBe('missing_column');
+  expect(articles[2].querySelector('strong')?.textContent).toBe('Valor inválido no campo indicado.');
+  expect(articles[2].querySelector('p')?.textContent).toBe('rework');
+  expect(articles[2].querySelector('details.record-technical code')?.textContent).toBe('invalid_value');
+  expect(articles[3].querySelector('strong')?.textContent).toBe('Tipo não reconhecido');
+  expect(articles[3].querySelector('p')?.textContent).toBe('Observacao livre');
+  expect(articles[3].querySelector('details.record-technical code')?.textContent).toBe('custom_unknown_code');
  });
  function failure(kind:'unauthorized'|'forbidden'|'not-found'|'conflict'|'unavailable',status:number){return {kind,status,code:'review_failure',message:'safe',correlationId:null,fields:[]}}
 });

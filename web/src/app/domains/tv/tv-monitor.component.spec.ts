@@ -106,7 +106,7 @@ describe('TvMonitorComponent', () => {
     expect(panel.textContent).toContain('N-FP');
     expect(panel.textContent).toContain('Execuções desta fonte no período exibido');
     const nfpCard = [...panel.querySelectorAll<HTMLElement>('.tv-source-card')]
-      .find((card) => card.querySelector('h3')?.textContent?.trim() === 'N-FP');
+      .find((card) => card.querySelector('h3')?.textContent?.trim() === 'Fonte N-FP');
     expect(nfpCard?.getAttribute('data-density')).toBe('display');
     expect((nfpCard?.querySelector('.tv-volume-bar span') as HTMLElement).style.width).toBe('50%');
     expect(nfpCard?.querySelector('.tv-attention-ring')?.textContent).toContain('0 de 2');

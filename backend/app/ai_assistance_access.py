@@ -37,7 +37,7 @@ def require_assistance_permission(action: Literal["read", "generate"]):
         for required in ("execution.read", permission):
             if not actor.scopes_for(required):
                 repository.audit_denial(actor, required, request)
-                raise ApiError(403, "access_denied", "Acao nao autorizada")
+                raise ApiError(403, "access_denied", "Ação não autorizada")
         organization = repository.execution_organization(execution_id)
         if organization is None or not all(
             actor.allows(required, organization)
@@ -46,7 +46,7 @@ def require_assistance_permission(action: Literal["read", "generate"]):
             # Same response for invisible and absent resources; no foreign scope
             # or execution metadata is exposed to the caller.
             repository.audit_denial(actor, permission, request)
-            raise ApiError(404, "resource_not_found", "Recurso nao encontrado")
+            raise ApiError(404, "resource_not_found", "Recurso não encontrado")
         return actor
 
     return dependency
@@ -69,7 +69,7 @@ def assistance_capability(actor: CurrentActor) -> AiAssistanceCapability:
     read = shared_scope(actor, "ai.assistance.read")
     generate = shared_scope(actor, "ai.assistance.generate")
     if not read and not generate:
-        raise ApiError(403, "access_denied", "Acao nao autorizada")
+        raise ApiError(403, "access_denied", "Ação não autorizada")
     config = AiAssistanceConfig.from_environment(os.environ)
     return AiAssistanceCapability(
         enabled=config.enabled,

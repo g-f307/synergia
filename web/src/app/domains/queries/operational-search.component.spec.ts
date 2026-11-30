@@ -43,7 +43,8 @@ describe('OperationalSearchComponent', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('000123');
     expect(text).toContain('exec-001');
-    expect(text).toContain('synergia.operational');
+    expect(text).not.toContain('synergia.operational');
+    expect(text).toContain('Consultado em');
     expect(text).toContain('04/09/2026');
   });
 

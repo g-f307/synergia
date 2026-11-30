@@ -19,8 +19,8 @@ from app.auth.security import (
 from app.authorization import ActorContext
 from app.errors import ApiError
 
-INVALID_CREDENTIALS = "E-mail ou credencial invalidos"
-INVALID_SESSION = "Sessao invalida ou expirada"
+INVALID_CREDENTIALS = "E-mail ou credencial inválidos"
+INVALID_SESSION = "Sessão inválida ou expirada"
 
 
 def device_label(user_agent: str | None) -> str:

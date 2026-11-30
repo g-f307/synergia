@@ -7,7 +7,7 @@
     </div>
     <div class="tv-header-status">
       <p aria-live="polite">
-        @if (aggregate()) { {{ i18n.t('tv.updatedAt') }} <time [attr.datetime]="aggregate()!.generated_at">{{ i18n.formatDate(aggregate()!.generated_at,{dateStyle:'short',timeStyle:'short'}) }}</time> }
+        @if (aggregate()) { {{ i18n.t('tv.updatedAt') }} <time [attr.datetime]="i18n.toIsoDateTime(aggregate()!.generated_at)">{{ i18n.formatTableDateTime(aggregate()!.generated_at) }}</time> }
         @else { {{ i18n.t('tv.waitingUpdate') }} }
       </p>
       <time class="tv-clock" [attr.datetime]="now().toISOString()">{{ clockLabel() }}</time>
@@ -58,7 +58,7 @@
           <div class="tv-table-wrap" tabindex="0" role="group" [attr.aria-label]="i18n.t('tv.executionsPanel')">
             <table class="tv-execution-table">
               <thead><tr><th>{{ i18n.t('tv.execution') }}</th><th>{{ i18n.t('tv.source') }}</th><th>{{ i18n.t('tv.startedAt') }}</th><th>{{ i18n.t('tv.status') }}</th><th>{{ i18n.t('tv.rowsRead') }}</th></tr></thead>
-              <tbody>@for (item of recent(); track item.execution_id) {<tr><td class="tv-technical">{{ item.execution_id }}</td><td>{{ item.source || i18n.t('executions.scope.noSource') }}</td><td>{{ i18n.formatDate(item.started_at,{dateStyle:'short',timeStyle:'short'}) }}</td><td><span class="tv-status" [attr.data-state]="item.outcome">{{ statusLabel(item) }}</span></td><td>{{ i18n.formatNumber(item.rows_read) }}</td></tr>}</tbody>
+              <tbody>@for (item of recent(); track item.execution_id) {<tr><td class="tv-technical">{{ item.execution_id }}</td><td>{{ item.source ? i18n.t('common.sourceWithCode', { code: item.source }) : i18n.t('executions.scope.noSource') }}</td><td><time [attr.datetime]="i18n.toIsoDateTime(item.started_at)">{{ i18n.formatTableDateTime(item.started_at) }}</time></td><td><span class="tv-status" [attr.data-state]="item.outcome">{{ statusLabel(item) }}</span></td><td>{{ i18n.formatNumber(item.rows_read) }}</td></tr>}</tbody>
             </table>
           </div>
         } @else { <div class="tv-empty"><h3>{{ i18n.t('tv.emptyTitle') }}</h3><p>{{ i18n.t('tv.emptyMessage') }}</p></div> }
@@ -80,7 +80,7 @@
                   <p>{{ i18n.t('tv.attentionExecutions') }}</p>
                 </div>
               </div>
-              <dl><div><dt>{{ i18n.t('tv.rowsRead') }}</dt><dd>{{ i18n.formatNumber(source.rowsRead) }}</dd></div><div><dt>{{ i18n.t('tv.latestActivity') }}</dt><dd>{{ i18n.formatDate(source.latestAt,{dateStyle:'short',timeStyle:'short'}) }}</dd></div></dl>
+              <dl><div><dt>{{ i18n.t('tv.rowsRead') }}</dt><dd>{{ i18n.formatNumber(source.rowsRead) }}</dd></div><div><dt>{{ i18n.t('tv.latestActivity') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(source.latestAt)">{{ i18n.formatTableDateTime(source.latestAt) }}</time></dd></div></dl>
             </article>
           }</div>
         } @else { <div class="tv-empty"><h3>{{ i18n.t('tv.noSourcesTitle') }}</h3><p>{{ i18n.t('tv.noSourcesMessage') }}</p></div> }

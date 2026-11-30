@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, map, Observable, of, startWith, Subject, switchMap, tap } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
+import { roleDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
 import { AdminGroup, AdminPage, AdminRole } from './admin.models';
@@ -53,12 +54,12 @@ export class AdminAccessListComponent {
 
   title(): string { return this.i18n.t(this.kind === 'groups' ? 'adminUi.groups' : 'adminUi.roles'); }
   newTitle(): string { return this.i18n.t(this.kind === 'groups' ? 'adminUi.newGroup' : 'adminUi.newRole'); }
-  name(item: AdminGroup | AdminRole): string { return 'group_name' in item ? item.group_name : item.role_key; }
+  name(item: AdminGroup | AdminRole): string { return 'group_name' in item ? item.group_name : roleDisplayLabel(this.i18n, item.role_key); }
   detail(item: AdminGroup | AdminRole): string {
     return ('external_reference' in item ? item.external_reference : item.description) || this.i18n.t('adminUi.noDescription');
   }
   description(): string { return this.i18n.t(this.kind === 'groups' ? 'adminUi.groupsDescription' : 'adminUi.rolesDescription'); }
-  formatDate(value: string): string { return this.i18n.formatDate(value); }
+  formatDate(value: string): string { return this.i18n.formatTableDateTime(value); }
   failureKey(): TranslationKey { return adminFailureKey(this.failure()); }
   retry(): void { this.refreshRequested.next(); }
   changePage(page: number): void {

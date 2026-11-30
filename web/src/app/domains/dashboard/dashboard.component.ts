@@ -31,7 +31,7 @@ type DashboardState = 'loading' | 'ready' | 'partial' | 'stale' | 'forbidden' | 
             </select>
             <button class="sr-only" type="submit">{{ i18n.t('dashboard.quickSearchAction') }}</button>
           </form>
-          @if (data()?.generated_at) { <p class="updated">{{ i18n.t('dashboard.updatedAt') }} {{ i18n.formatDate(data()!.generated_at, { dateStyle: 'short', timeStyle: 'short' }) }}</p> }
+          @if (data()?.generated_at) { <p class="updated">{{ i18n.t('dashboard.updatedAt') }} <time [attr.datetime]="i18n.toIsoDateTime(data()!.generated_at)">{{ i18n.formatTableDateTime(data()!.generated_at) }}</time></p> }
         </div>
         <button type="button" class="secondary refresh" (click)="load()" [disabled]="refreshing()"><img src="/assets/icons/refresh.svg" alt="" aria-hidden="true">{{ i18n.t('dashboard.refresh') }}</button>
       </header>
@@ -61,7 +61,7 @@ type DashboardState = 'loading' | 'ready' | 'partial' | 'stale' | 'forbidden' | 
           <syn-execution-scope [summary]="data()?.execution_summary" />
           @if (isEmpty()) { <syn-state state="success" [title]="i18n.t('dashboard.emptyTitle')" [message]="i18n.t('dashboard.empty')" /> }
 
-          <div class="metric-grid" aria-label="Indicadores operacionais">
+          <div class="metric-grid" [attr.aria-label]="i18n.t('dashboard.indicatorsAriaLabel')">
             <article class="metric"><div class="metric-heading"><span class="metric-badge"><img src="/assets/icons/run.svg" alt="" aria-hidden="true"></span><span>{{ i18n.t('dashboard.executions') }}</span></div><strong class="indicator-value">{{ display(totalExecutions()) }}</strong><small class="indicator-detail">{{ i18n.t('dashboard.completedCount') }}: {{ display(completedExecutions()) }}</small><a routerLink="/executions" [queryParams]="executionNavigationContext()">{{ i18n.t('dashboard.viewExecutions') }}</a></article>
             <article class="metric"><div class="metric-heading"><span class="metric-badge"><img src="/assets/icons/production.svg" alt="" aria-hidden="true"></span><span>{{ i18n.t('dashboard.currentWorkorders') }}</span></div><strong class="indicator-value">{{ display(data()?.workorders_current?.total) }}</strong><small class="indicator-detail">{{ i18n.t('dashboard.partialReleases') }}: {{ display(data()?.workorders_current?.partially_released) }}</small>@if (workorderAccess() !== 'forbidden') {<a routerLink="/dashboard/related/workorders" [queryParams]="workorderNavigationContext()">{{ i18n.t(workorderAccess()==='restricted' ? 'dashboard.viewAuthorizedWorkorders' : 'dashboard.viewWorkorders') }}</a>@if(workorderAccess()==='restricted'){<small class="detail-scope-note">{{ i18n.t('dashboard.detailScopeRestricted') }}</small>}}@else{<small class="detail-scope-note">{{ i18n.t('dashboard.detailAccessUnavailable') }}</small>}</article>
             <article class="metric"><div class="metric-heading"><span class="metric-badge"><img src="/assets/icons/queue.svg" alt="" aria-hidden="true"></span><span>{{ i18n.t('dashboard.pending') }}</span></div><strong class="indicator-value">{{ display(totalPending()) }}</strong><small class="indicator-detail">{{ i18n.t('dashboard.openCount') }}: {{ display(openPending()) }}</small><a routerLink="/pending-items" [queryParams]="{ status: 'open' }">{{ i18n.t('dashboard.viewPending') }}</a></article>
@@ -197,7 +197,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     const permission = this.session.profile()?.permissions.find((item) => item.key === 'dashboard.read');
     if (permission?.organizations === null) return this.i18n.t('dashboard.scopeGlobal');
     const count = permission?.organizations?.length ?? 0;
-    return this.i18n.t('dashboard.scopeOrganizations', { count: this.i18n.formatNumber(count) });
+    return this.i18n.plural(count, { one: 'dashboard.scopeOrganizations.one', other: 'dashboard.scopeOrganizations.other' });
   });
 
   ngOnInit(): void {

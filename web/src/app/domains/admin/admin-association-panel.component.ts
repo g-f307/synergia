@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { Observable, catchError, forkJoin, map, of } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
+import { permissionDisplayLabel, roleDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
 import { AdminAssociation, AdminGroup, AdminPage, AdminRole, AdminUser, AssociationKind } from './admin.models';
@@ -75,7 +76,7 @@ export class AdminAssociationPanelComponent implements OnInit {
     this.candidateFailure.set(null); this.selectedTarget = '';
     if (this.target === 'permission') {
       this.api.permissions().subscribe({
-        next: (items) => { this.candidateOptions.set(items.filter((item) => item.is_active).map((item) => ({ id: item.id, label: item.permission_key }))); this.candidatePages.set(1); },
+        next: (items) => { this.candidateOptions.set(items.filter((item) => item.is_active).map((item) => ({ id: item.id, label: permissionDisplayLabel(this.i18n, item.permission_key, item.description) }))); this.candidatePages.set(1); },
         error: (failure: ApiFailure) => this.candidateFailure.set(failure)
       });
       return;
@@ -86,7 +87,7 @@ export class AdminAssociationPanelComponent implements OnInit {
     request.subscribe({
       next: (page) => {
         this.candidateOptions.set(page.items.filter((item) => 'status' in item || item.is_active).map((item) => ({
-          id: item.id, label: 'display_name' in item ? item.display_name : 'group_name' in item ? item.group_name : item.role_key
+          id: item.id, label: 'display_name' in item ? item.display_name : 'group_name' in item ? item.group_name : roleDisplayLabel(this.i18n, item.role_key)
         })));
         this.candidatePages.set(page.pages);
       },
@@ -155,7 +156,7 @@ export class AdminAssociationPanelComponent implements OnInit {
     if (!items.length) { this.labels.set({}); return; }
     if (this.target === 'permission') {
       this.api.permissions().subscribe({
-        next: (permissions) => this.labels.set(Object.fromEntries(permissions.map((item) => [item.id, item.permission_key]))),
+        next: (permissions) => this.labels.set(Object.fromEntries(permissions.map((item) => [item.id, permissionDisplayLabel(this.i18n, item.permission_key, item.description)]))),
         error: () => this.labels.set({})
       });
       return;
@@ -164,7 +165,7 @@ export class AdminAssociationPanelComponent implements OnInit {
       const id = this.targetId(link);
       const detail: Observable<AdminUser | AdminGroup | AdminRole> = this.target === 'user' ? this.api.user(id) : this.target === 'group' ? this.api.group(id) : this.api.role(id);
       return detail.pipe(
-        map((item): readonly [string, string] => [id, 'display_name' in item ? item.display_name : 'group_name' in item ? item.group_name : item.role_key]),
+        map((item): readonly [string, string] => [id, 'display_name' in item ? item.display_name : 'group_name' in item ? item.group_name : roleDisplayLabel(this.i18n, item.role_key)]),
         catchError(() => of([id, id] as const))
       );
     });

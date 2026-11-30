@@ -80,7 +80,7 @@ export class SessionsComponent implements OnInit {
   ngOnInit(): void { this.load(); }
 
   date(value: string): string {
-    return this.i18n.formatDate(value, { timeStyle: 'short' });
+    return this.i18n.formatTableDateTime(value);
   }
 
   deviceIcons(device: string): [string, string] {

@@ -36,7 +36,7 @@ describe('WorkorderDetailComponent', () => {
 
   it('shows related records and sanitized logical provenance',()=>{
     response.next(result());fixture.detectChanges();const text=fixture.nativeElement.textContent as string;
-    expect(text).toContain('LOT-001');expect(text).toContain('SER-001');expect(text).toContain('OWM');expect(text).toContain('oqc_pending');
+    expect(text).toContain('LOT-001');expect(text).toContain('SER-001');expect(text).toContain('OWM');expect(text).toContain('Decisão OQC pendente');
     expect(text).not.toContain('/internal/imports');expect(text).not.toContain('source_file_id');
   });
 

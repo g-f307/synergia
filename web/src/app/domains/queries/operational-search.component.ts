@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { EMPTY, catchError, map, of, switchMap, tap } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
+import { processingStatusLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { PaginationComponent, ResponsiveTableComponent, StateComponent, UiState } from '../../shared/ui/ui-kit';
 import { OperationalEntityType, OperationalSearchItem, OperationalSearchPage, OperationalSort, WorkorderSelection, WorkorderView } from './query.models';
@@ -53,7 +54,7 @@ interface RecentSearch {
           <div><h2 id="recent-searches-title">{{ i18n.t('queries.recentTitle') }}</h2><p>{{ i18n.t('queries.recentHelp') }}</p></div>
           <div class="recent-list">
             @for (recent of recentSearches(); track recent.type + ':' + recent.query) {
-              <button type="button" class="recent-search" (click)="repeatSearch(recent)"><span>{{ typeLabel(recent.type) }}</span><strong class="technical">{{ recent.query }}</strong><time [attr.datetime]="recent.searchedAt">{{ i18n.formatDate(recent.searchedAt,{dateStyle:'short',timeStyle:'short'}) }}</time></button>
+              <button type="button" class="recent-search" (click)="repeatSearch(recent)"><span>{{ typeLabel(recent.type) }}</span><strong class="technical">{{ recent.query }}</strong><time [attr.datetime]="i18n.toIsoDateTime(recent.searchedAt)">{{ i18n.formatTableDateTime(recent.searchedAt) }}</time></button>
             }
           </div>
         </section>
@@ -65,10 +66,10 @@ interface RecentSearch {
         @if (isPartial(current)) { <syn-state state="partial" [title]="i18n.t('queries.partialTitle')" [message]="i18n.t('queries.partial')" /> }
         @if (isOutdated(current)) { <syn-state state="stale" [title]="i18n.t('queries.staleTitle')" [message]="i18n.t('queries.stale')" /> }
         <section class="results" aria-live="polite">
-          <header><div><h2>{{ current.entity_type==='workorder' ? i18n.t(appliedView()==='current'?'queries.currentResults':'queries.historyResults') : i18n.t('queries.results') }}</h2><p>{{ i18n.t('queries.total', { count: i18n.formatNumber(current.pagination.total) }) }}</p></div><div class="reference"><span>{{ i18n.t('queries.source') }}: <strong>{{ current.source }}</strong></span><span>{{ i18n.t('queries.referenceTime') }}: <time [attr.datetime]="current.generated_at">{{ i18n.formatDate(current.generated_at,{dateStyle:'medium',timeStyle:'short'}) }}</time></span></div></header>
+          <header><div><h2>{{ current.entity_type==='workorder' ? i18n.t(appliedView()==='current'?'queries.currentResults':'queries.historyResults') : i18n.t('queries.results') }}</h2><p>{{ i18n.plural(current.pagination.total, { zero: 'queries.total.zero', one: 'queries.total.one', other: 'queries.total.other' }) }}</p></div><div class="reference"><span>{{ i18n.t('queries.referenceTime') }}: <time [attr.datetime]="i18n.toIsoDateTime(current.generated_at)">{{ i18n.formatTableDateTime(current.generated_at) }}</time></span></div></header>
           @if (!current.items.length) { <syn-state state="empty" [title]="i18n.t('queries.emptyTitle')" [message]="current.pagination.total ? i18n.t('queries.emptyPage') : i18n.t('queries.empty')" /> }
           @else {
-            <syn-responsive-table><table><thead><tr><th>{{ i18n.t('queries.identifier') }}</th><th>Workorder</th><th>{{ i18n.t('queries.status') }}</th>@if(current.entity_type==='workorder'){<th>{{ i18n.t('queries.organization') }}</th>}<th>{{ i18n.t(current.entity_type==='workorder'?'queries.organizationCode':'queries.organization') }}</th><th>{{ i18n.t('queries.execution') }}</th><th>{{ i18n.t('queries.updatedAt') }}</th>@if(current.entity_type==='workorder' && appliedView()==='current'){<th>{{ i18n.t('queries.viewHistory') }}</th>}</tr></thead><tbody>@for (item of current.items; track resultKey(item)) {<tr><td><a [routerLink]="detailRoute(item)" [queryParams]="detailParams(item)"><strong class="technical">{{ item.identifier }}</strong></a></td><td class="technical">{{ item.workorder_number }}</td><td>{{ item.processing_status || i18n.t('common.notAvailable') }}</td>@if(current.entity_type==='workorder'){<td>{{ item.organization_name || item.organization_id || i18n.t('common.notAvailable') }}</td>}<td>{{ item.organization_code || i18n.t('common.notAvailable') }}</td><td><a [routerLink]="['/executions',item.execution_id]" [queryParams]="{from: currentUrl()}">{{ item.execution_id }}</a></td><td><time [attr.datetime]="item.updated_at">{{ i18n.formatDate(item.updated_at,{dateStyle:'short',timeStyle:'short'}) }}</time></td>@if(current.entity_type==='workorder' && appliedView()==='current'){<td><a class="history-link" routerLink="/search" [queryParams]="historyParams(item)">{{ i18n.t('queries.openHistory') }}</a></td>}</tr>}</tbody></table></syn-responsive-table>
+            <syn-responsive-table><table><thead><tr><th>{{ i18n.t('queries.identifier') }}</th><th>Workorder</th><th>{{ i18n.t('queries.status') }}</th>@if(current.entity_type==='workorder'){<th>{{ i18n.t('queries.organization') }}</th>}<th>{{ i18n.t(current.entity_type==='workorder'?'queries.organizationCode':'queries.organization') }}</th><th>{{ i18n.t('queries.execution') }}</th><th>{{ i18n.t('queries.updatedAt') }}</th>@if(current.entity_type==='workorder' && appliedView()==='current'){<th>{{ i18n.t('queries.viewHistory') }}</th>}</tr></thead><tbody>@for (item of current.items; track resultKey(item)) {<tr><td><a [routerLink]="detailRoute(item)" [queryParams]="detailParams(item)"><strong class="technical">{{ item.identifier }}</strong></a></td><td class="technical">{{ item.workorder_number }}</td><td>{{ statusLabel(item.processing_status) }}</td>@if(current.entity_type==='workorder'){<td>{{ item.organization_name || item.organization_id || i18n.t('common.notAvailable') }}</td>}<td>{{ item.organization_code || i18n.t('common.notAvailable') }}</td><td><a [routerLink]="['/executions',item.execution_id]" [queryParams]="{from: currentUrl()}">{{ item.execution_id }}</a></td><td><time [attr.datetime]="i18n.toIsoDateTime(item.updated_at)">{{ i18n.formatTableDateTime(item.updated_at) }}</time></td>@if(current.entity_type==='workorder' && appliedView()==='current'){<td><a class="history-link" routerLink="/search" [queryParams]="historyParams(item)">{{ i18n.t('queries.openHistory') }}</a></td>}</tr>}</tbody></table></syn-responsive-table>
           }
           @if(current.pagination.pages){<syn-pagination [page]="current.pagination.page" [pages]="current.pagination.pages" (pageChange)="changePage($event)" />}
         </section>
@@ -161,6 +162,7 @@ export class OperationalSearchComponent {
   submit(event: Event): void { event.preventDefault(); if (!this.query().length) return; this.navigate(1, true); }
   repeatSearch(recent: RecentSearch): void { this.type.set(recent.type); this.query.set(recent.query); this.navigate(1, true); }
   typeLabel(type: OperationalEntityType): string { return type === 'lot' ? this.i18n.t('queries.lot') : type === 'serial' ? 'Serial' : 'Workorder'; }
+  statusLabel(status: string | null | undefined): string { return processingStatusLabel(this.i18n, status); }
   changeType(type: OperationalEntityType): void {
     this.type.set(type);
     if (type !== 'workorder') { this.organizationId.set(''); this.executionId.set(''); this.startedFrom.set(''); this.startedTo.set(''); this.filterError.set(false); }

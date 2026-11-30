@@ -26,7 +26,7 @@ describe('ReportCatalogComponent', () => {
     response.next(reportPage([reportVersion({ completeness: 'partial' })])); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.report-row')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[data-state="partial"]')).toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('Parciais');
+    expect(fixture.nativeElement.textContent).toContain('Cobertura parcial');
   });
   it('renders each report once in the operational list', () => {
     response.next(reportPage([reportVersion()]));

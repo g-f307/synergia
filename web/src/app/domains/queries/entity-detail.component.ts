@@ -42,7 +42,7 @@ import { isEntityPartial } from './query-response-state';
                 <div><dt>{{ i18n.t('queries.container') }}</dt><dd>{{ serial(current).container_number || i18n.t('common.notAvailable') }}</dd></div>
               }
               <div><dt>{{ i18n.t('queries.execution') }}</dt><dd><a class="metadata-link technical" [routerLink]="['/executions',current.execution_id]" [queryParams]="{from:returnUrl()}">{{ current.execution_id }}<span aria-hidden="true">›</span></a></dd></div>
-              <div><dt>{{ i18n.t('queries.updatedAt') }}</dt><dd><time [attr.datetime]="current.updated_at">{{ i18n.formatDate(current.updated_at,{dateStyle:'medium',timeStyle:'short'}) }}</time></dd></div>
+              <div><dt>{{ i18n.t('queries.updatedAt') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(current.updated_at)">{{ i18n.formatDetailDateTime(current.updated_at) }}</time></dd></div>
             </dl>
           </section>
 

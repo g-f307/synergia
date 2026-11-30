@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { IndicatorRelatedItem, IndicatorScope } from '../../shared/api/operational.models';
 import { ApiFailure } from '../../shared/api/api-error';
+import { processingStatusLabel, sourceDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { PaginationComponent, StateComponent } from '../../shared/ui/ui-kit';
 import { DashboardService } from './dashboard.service';
@@ -23,7 +24,7 @@ import { executionUrlParams, filtersFromParams } from '../executions/execution-p
         </a>
         <div>
           <h2>{{ i18n.t(view()==='current'?'dashboard.currentWorkorders':'queries.historyResults') }}</h2>
-          <p>{{ i18n.t('dashboard.relatedTotal', { count: i18n.formatNumber(total()) }) }}</p>
+          <p>{{ i18n.plural(total(), { zero: 'dashboard.relatedTotal.zero', one: 'dashboard.relatedTotal.one', other: 'dashboard.relatedTotal.other' }) }}</p>
           @if(scope(); as currentScope){<p class="scope-note">{{ currentScope.organization_ids === null ? i18n.t('dashboard.detailScopeGlobal') : i18n.t('dashboard.detailScopeCount', { count: i18n.formatNumber(currentScope.organization_ids.length) }) }}</p>}
         </div>
       </header>
@@ -41,7 +42,7 @@ import { executionUrlParams, filtersFromParams } from '../executions/execution-p
                 @if (filters.dateFrom || filters.dateTo) {
                   <span><small>{{ i18n.t('dashboard.period') }}</small><b>{{ filterDate(filters.dateFrom) }} – {{ filterDate(filters.dateTo) }}</b></span>
                 }
-                @if (filters.source) { <span><small>{{ i18n.t('executions.source') }}</small><b>{{ filters.source }}</b></span> }
+                @if (filters.source) { <span><small>{{ i18n.t('executions.source') }}</small><b>{{ sourceLabel(filters.source) }}</b></span> }
                 @if (filters.fileType) { <span><small>{{ i18n.t('executions.fileType') }}</small><b>{{ filters.fileType }}</b></span> }
               </div>
             </div>
@@ -66,8 +67,8 @@ import { executionUrlParams, filtersFromParams } from '../executions/execution-p
                   <span class="workorder-icon" aria-hidden="true"><img src="/assets/icons/production.svg" alt=""></span>
                   <span><strong class="technical">{{ item.identifier }}</strong><small>{{ item.organization_name || item.organization_id || i18n.t('common.notAvailable') }}</small></span>
                 </span>
-                <span class="status-column"><strong class="status-pill" [attr.data-state]="statusKind(item.status)">{{ statusLabel(item.status) }}</strong><small>{{ item.status }}</small></span>
-                <span class="date-column"><strong>{{ i18n.t(item.updated_at?'queries.updatedAt':'dashboard.occurredAt') }}</strong><time [attr.datetime]="item.updated_at || item.occurred_at">{{ i18n.formatDate(item.updated_at || item.occurred_at, { dateStyle: 'medium', timeStyle: 'short' }) }}</time></span>
+                <span class="status-column"><strong class="status-pill" [attr.data-state]="statusKind(item.status)">{{ statusLabel(item.status) }}</strong></span>
+                <span class="date-column"><strong>{{ i18n.t(item.updated_at?'queries.updatedAt':'dashboard.occurredAt') }}</strong><time [attr.datetime]="i18n.toIsoDateTime(item.updated_at || item.occurred_at)">{{ i18n.formatTableDateTime(item.updated_at || item.occurred_at) }}</time></span>
                 <span class="row-chevron" aria-hidden="true">›</span>
               </a>
             }
@@ -127,7 +128,10 @@ export class DashboardRelatedComponent {
   hasContext(): boolean { return Object.values(this.filters).some(Boolean); }
   currentUrl(): string { return this.router.url; }
   filterDate(value: string | undefined): string {
-    return value ? this.i18n.formatDate(value, { dateStyle: 'short' }) : this.i18n.t('common.notAvailable');
+    return value ? this.i18n.formatDateOnly(value) : this.i18n.t('common.notAvailable');
+  }
+  sourceLabel(value: string | undefined): string {
+    return sourceDisplayLabel(this.i18n, value, true);
   }
   statusKind(status: string): string {
     if (status === 'consolidated' || status === 'validated') return 'success';
@@ -135,13 +139,7 @@ export class DashboardRelatedComponent {
     return 'pending';
   }
   statusLabel(status: string): string {
-    const labels: Record<string, 'dashboard.workorderStatus.consolidated' | 'dashboard.workorderStatus.validated' | 'dashboard.workorderStatus.pending' | 'dashboard.workorderStatus.failed'> = {
-      consolidated: 'dashboard.workorderStatus.consolidated',
-      validated: 'dashboard.workorderStatus.validated',
-      pending: 'dashboard.workorderStatus.pending',
-      failed: 'dashboard.workorderStatus.failed'
-    };
-    return labels[status] ? this.i18n.t(labels[status]) : status;
+    return processingStatusLabel(this.i18n, status);
   }
   changePage(page: number): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { view: this.view(), page }, queryParamsHandling: 'merge' });
