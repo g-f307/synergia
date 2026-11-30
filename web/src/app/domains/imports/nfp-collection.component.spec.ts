@@ -116,4 +116,18 @@ describe('NfpCollectionComponent', () => {
     expect(c.collection()).toBeNull();
     fixture.destroy();
   }));
+
+  it('formats zero, exponential fractions, and large decimals without BigInt errors', () => {
+    const fixture = setup();
+    const c = fixture.componentInstance;
+    expect(c.quantity('0E-12')).toBe('0');
+    expect(c.quantity('0.000000000000')).toBe('0');
+    expect(c.quantity('1E-12')).toBe('0,000000000001');
+    expect(c.quantity('1.5E+6')).toBe('1.500.000');
+    expect(c.quantity('1234567890123456789012345.123456789012')).toBe(
+      '1.234.567.890.123.456.789.012.345,123456789012'
+    );
+    expect(c.quantity(null)).toBe('Não informado');
+    fixture.destroy();
+  });
 });

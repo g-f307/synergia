@@ -232,10 +232,36 @@ class SyncRepository(NfpRepository):
             "SELECT * FROM synergia.nfp_sync_runs WHERE organization_id=%s AND state='running'",
             (org,),
         ).fetchone()
-        if run is None:
-            if setting["next_run_at"] is None or setting["next_run_at"] > now:
+        today = now.astimezone(ZoneInfo(setting["timezone"])).date()
+        due = setting["next_run_at"] is not None and setting["next_run_at"] <= now
+        if run is not None:
+            collections = c.execute(
+                "SELECT * FROM synergia.nfp_collections WHERE sync_run_id=%s ORDER BY from_date DESC",
+                (run["id"],),
+            ).fetchall()
+            if any(
+                x["state"] in ("queued", "collecting", "processing")
+                for x in collections
+            ):
                 return
-            today = now.astimezone(ZoneInfo(setting["timezone"])).date()
+            if due and today > run["to_date"]:
+                # Cycle rolled over to a new day: close the previous run preserving
+                # history and immediately open the new rolling window with no overlap.
+                previous_days = set(window_days(run["to_date"]))
+                completed_days = {
+                    x["from_date"] for x in collections if x["state"] == "completed"
+                }
+                final_state = (
+                    "completed" if previous_days <= completed_days else "partial"
+                )
+                c.execute(
+                    "UPDATE synergia.nfp_sync_runs SET state=%s,finished_at=%s WHERE id=%s",
+                    (final_state, now, run["id"]),
+                )
+                run = None
+        if run is None:
+            if not due:
+                return
             days = window_days(today)
             run = c.execute(
                 """INSERT INTO synergia.nfp_sync_runs(id,organization_id,revision,from_date,to_date,created_at)
@@ -246,15 +272,8 @@ class SyncRepository(NfpRepository):
                 "UPDATE synergia.nfp_sync_settings SET next_run_at=%s WHERE organization_id=%s",
                 (next_daily(now, setting["timezone"], setting["daily_time"]), org),
             )
+            collections = []
         queue = QueueInTransaction(self.database_url, c)
-        collections = c.execute(
-            "SELECT * FROM synergia.nfp_collections WHERE sync_run_id=%s ORDER BY from_date DESC",
-            (run["id"],),
-        ).fetchall()
-        if any(
-            x["state"] in ("queued", "collecting", "processing") for x in collections
-        ):
-            return
         waiting = False
         for item in collections:
             if item["state"] != "incomplete" or item["sync_round"] >= 3:

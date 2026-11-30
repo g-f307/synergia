@@ -105,14 +105,21 @@ def workorder_snapshot_query(
     """
     if view not in {"current", "history"}:
         raise ValueError("invalid Workorder view")
+    active_filters = filters or ExecutionQueryFilters()
     predicate = build_execution_predicate(
-        filters or ExecutionQueryFilters(), organization_scopes=organization_scopes
+        active_filters, organization_scopes=organization_scopes
     )
     where = [predicate.where, "e.status IN ('completed', 'completed_with_errors')"]
     parameters = list(predicate.parameters)
+    nfp_bound = ""
+    nfp_parameters: list[object] = []
+    if active_filters.date_to is not None:
+        nfp_bound = " AND nc.finished_at <= %s"
+        nfp_parameters.append(active_filters.date_to)
     if workorder_number is not None:
         where.append("w.workorder_number = %s")
         parameters.append(workorder_number)
+    all_parameters = tuple([*nfp_parameters, *parameters])
     current_filter = "WHERE snapshot_rank = 1" if view == "current" else ""
     cte = f"""WITH ranked_workorder_snapshots AS (
         SELECT w.id AS snapshot_id, e.organization_id,
@@ -125,16 +132,27 @@ def workorder_snapshot_query(
                w.partially_released,
                row_number() OVER (
                    PARTITION BY e.organization_id, w.workorder_number
-                   ORDER BY w.updated_at DESC, w.id DESC
+                   ORDER BY GREATEST(
+                       w.updated_at,
+                       COALESCE(nfp_pub.latest_finished_at, w.updated_at)
+                   ) DESC, w.id DESC
                ) AS snapshot_rank
         FROM synergia.workorders w
         JOIN synergia.executions e ON e.id = w.execution_id
         JOIN synergia.iam_organizations iam ON iam.id = e.organization_id
         LEFT JOIN synergia.organizations o
           ON o.id = w.organization_id AND o.execution_id = w.execution_id
+        LEFT JOIN LATERAL (
+            SELECT max(nc.finished_at) AS latest_finished_at
+            FROM synergia.nfp_collections nc
+            WHERE nc.execution_id = w.execution_id
+              AND nc.organization_id = e.organization_id
+              AND nc.state IN ('completed', 'completed_with_errors')
+              AND nc.finished_at IS NOT NULL{nfp_bound}
+        ) nfp_pub ON true
         WHERE {" AND ".join(where)}
     ), workorder_snapshots AS (
         SELECT {", ".join(_COLUMNS)} FROM ranked_workorder_snapshots
         {current_filter}
     )"""
-    return WorkorderSnapshotQuery(cte, tuple(parameters), view)
+    return WorkorderSnapshotQuery(cte, all_parameters, view)

@@ -56,7 +56,7 @@ para a nova área; links de detalhes existentes continuam válidos.
 
 O gestor escolhe explicitamente um destino IAM, ativa/desativa, informa horário
 diário `HH:MM` e fuso IANA. `nfp.manage`, `import.create` e `import.read` são
-exigidos nesse destino. A migration 43 concede `nfp.manage` ao papel gestor;
+exigidos nesse destino. A migration `0045` concede `nfp.manage` ao papel gestor;
 administrar identidades não concede esse privilégio de negócio. O token e a URL
 corporativa permanecem exclusivos da implantação, fora do formulário e do banco
 de configuração. As alterações de configuração são auditadas com ator, revisão
@@ -79,8 +79,11 @@ promessa de versão global atômica da API: a publicação e sua versão são po
 O banco persiste configuração, próxima execução, revisão, rodada e vínculo com
 as coletas. Locks e unicidades impedem rodadas duplicadas após reinício ou com
 workers concorrentes. Se o serviço perder o horário, inicia uma rodada de
-recuperação da janela atual, sem enfileirar cada disparo perdido. Uma rodada
-anterior em andamento termina antes da próxima; atraso aparece na cobertura.
+recuperação da janela atual, sem enfileirar cada disparo perdido. Se uma rodada
+anterior ultrapassar o próximo horário diário, ao concluir eventual coleta em
+andamento ela é encerrada como parcial (preservando todo o histórico) e o
+agendador abre imediatamente a nova rodada com a janela atualizada, sem rodadas
+concorrentes; eventual atraso permanece visível na cobertura.
 **Sincronizar agora** participa da rodada em andamento, sem agendar uma cópia.
 
 Falhas de uma unidade usam o orçamento HTTP já existente. O agendador pode
@@ -134,7 +137,8 @@ apenas nesse seletor interno; não representam códigos N-FP. Cada coleta descob
 novamente todas as organizações na LG, independentemente do catálogo visualizado.
 As decisões de persistência estão na [ADR 0003](adr/0003-nfp-rolling-synchronization.md).
 
-Para um downgrade funcional, pare os escritores e execute o rollback 43 antes
+Para um downgrade funcional, pare os escritores e execute o rollback
+`database/rollbacks/0045_create_nfp_synchronization.down.sql` antes
 de etapas anteriores do catálogo (por exemplo 39/38/37). Ele desabilita as
 delegações e a permissão nova sem excluir coletas, tabelas ou evidências. Não
 salte diretamente para um rollback antigo com o catálogo 1.7.0 ativo. Restaurar
@@ -257,15 +261,14 @@ Reprodução usa as referências persistidas e verifica SHA-256 antes de adaptar
 reconciliar, sem consulta externa. Resultado idêntico reutiliza a publicação, sem
 duplicar dados operacionais. Não constitui consulta histórica a uma versão do N-FP.
 
-## Validação LG pendente
+## Validação corporativa e acompanhamento contínuo
 
-Ver [campanha local e capturas sintéticas](evidence/issue-234/README.md) para
-os testes executados, limitações e resultados reproduzíveis.
+Ver [relatório sanitizado e capturas sintéticas](evidence/issue-234/README.md)
+para a matriz de critérios de aceite, os testes automatizados, a validação
+autorizada pela interface conectada à API LG e os limites operacionais.
 
-Testes locais são sintéticos. A implementação não comprova conectividade,
-credencial ativa, estabilidade de versão nem equivalência completa da origem LG.
-Na rede autorizada: configurar um destino IAM, iniciar um dia, conferir lista
-descoberta, comparar Workorder/`Date`/`Qty` na mesma versão e granularidade, verificar
-sobreposições e testar retomada controlada. Não publicar dados reais, tokens ou
-planilhas no repositório. Somente essa campanha pode encerrar o critério corporativo
-da issue; ela permanece pendente fora da rede LG.
+Testes automatizados no repositório são sintéticos e nunca contêm credenciais,
+tokens ou respostas comerciais reais. Em ambiente corporativo na rede LG, o
+acompanhamento operacional contínuo continua sujeito à disponibilidade da API
+externa, validade do token configurado na implantação e supervisão do
+`nfp-worker`. Não publicar dados reais, tokens ou planilhas no repositório.

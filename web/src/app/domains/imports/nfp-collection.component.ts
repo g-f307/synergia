@@ -144,11 +144,32 @@ export class NfpCollectionComponent implements OnInit, OnDestroy {
   }
   quantity(value: string | null): string {
     if (value === null) return this.i18n.t('common.notAvailable');
-    const [integer, digits = ''] = value.split('.');
-    const fraction = digits.replace(/0+$/, '');
+    const trimmed = value.trim();
+    const match = /^([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(trimmed);
+    if (!match) return trimmed;
+    const [, rawSign, intPart, fracPart = '', expStr] = match;
+    const digits = intPart + fracPart;
+    const pos = intPart.length + (expStr ? Number.parseInt(expStr, 10) : 0);
+    let rawInt: string;
+    let rawFrac: string;
+    if (pos <= 0) {
+      rawInt = '0';
+      rawFrac = '0'.repeat(-pos) + digits;
+    } else if (pos >= digits.length) {
+      rawInt = digits + '0'.repeat(pos - digits.length);
+      rawFrac = '';
+    } else {
+      rawInt = digits.slice(0, pos);
+      rawFrac = digits.slice(pos);
+    }
+    const integer = rawInt.replace(/^0+(?=\d)/, '') || '0';
+    const fraction = rawFrac.replace(/0+$/, '');
+    const negative = rawSign === '-' && (integer !== '0' || fraction.length > 0);
     const locale = this.i18n.locale();
     const separator = new Intl.NumberFormat(locale).formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.';
-    return new Intl.NumberFormat(locale).format(BigInt(integer)) + (fraction ? separator + fraction : '');
+    const formattedInt = new Intl.NumberFormat(locale).format(BigInt(integer));
+    const minus = negative ? (new Intl.NumberFormat(locale).formatToParts(-1).find((part) => part.type === 'minusSign')?.value ?? '-') : '';
+    return minus + formattedInt + (fraction ? separator + fraction : '');
   }
   stateLabel(state: NfpState): string { return this.i18n.t(STATES[state]); }
   errorLabel(code: string | null | undefined): string { return this.i18n.t(ERRORS[code ?? ''] ?? 'nfp.error.generic'); }

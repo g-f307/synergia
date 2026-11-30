@@ -1,5 +1,80 @@
 # Issue #234 — integração N-FP por API
 
+## Relatório sanitizado de validação e fechamento — 30/11/2026
+
+### 1. Validação autorizada na interface conectada à API LG
+
+A integração foi validada operacionalmente pela interface autenticada do SYNERGIA
+contra a API interna da LG (sem expor tokens, credenciais ou dados comerciais
+reais no repositório):
+
+- **Descoberta dinâmica autenticada**: a seção **Organizações N-FP na API LG**
+  consultou `GET /api/v1/common/user-org?format=json` via backend e exibiu os
+  **19 códigos** retornados pela credencial da implantação, separados do seletor
+  **Destino interno de armazenamento** (IAM).
+- **Coleta, reconciliação e leitura pela interface**: coleta autenticada
+  concluída cobrindo **19 unidades**, **330 proveniências**, **109 buckets
+  diários aceitos**, **221 duplicidades reconciliadas** e **0 rejeições**,
+  com consulta dos resultados e reprodução a partir dos artefatos persistidos
+  sem nova consulta externa.
+- **Segregação de papéis e permissões**: perfil gestor visualizou e gerenciou a
+  configuração da janela móvel mensal (`nfp.manage`, `import.create`,
+  `import.read`), enquanto perfil operador permaneceu restrito a leitura.
+- **Ausência de dados reais no repositório**: nenhuma credencial, token Bearer,
+  planilha privada, captura real ou payload comercial da LG foi versionado;
+  todas as fixtures e capturas nesta pasta são exclusivamente sintéticas.
+
+### 2. Atualização com `main` e correções da revisão do PR #235
+
+- **Alinhamento com `main` (`61ebfaf`)**: migrations renumeradas para
+  `0044_create_nfp_collections.sql`, `0045_create_nfp_synchronization.sql` e
+  rollback `database/rollbacks/0045_create_nfp_synchronization.down.sql`;
+  API `0.23.0`; `nfp_plan_buckets` e `nfp_publications` registradas em
+  `APPEND_ONLY_TABLES` com `nfp-worker` sob `*runtime-db-environment` (#201);
+  lockfiles `requirements-py314.lock` e `requirements-py312.lock` recompilados
+  com SHA-256 incluindo `httpx` (#202); correção da porta de interceptação em
+  `web/e2e/nfp.spec.ts` para rodar tanto em `playwright.config.ts` quanto em
+  `playwright.nfp.config.ts`.
+- **[P1] Vigência em reutilização `A → B → A`**: `workorder_snapshot_query()`
+  passou a considerar `GREATEST(w.updated_at, latest_finished_at)` das coletas
+  N-FP concluídas vinculadas à execução reutilizada (respeitando `date_to`),
+  mantendo o histórico de `workorders` e `nfp_plan_buckets` imutável e
+  restaurando a vigência de `A` nas consultas e indicadores atuais.
+- **[P2] Quantidades decimais em notação exponencial**: `PlanBucket` passou a
+  serializar `Decimal` com `format(value, "f")` (sem expoente) e o formatador
+  em `nfp-collection.component.ts` expande representações como `0E-12`, `1E-12`,
+  `1.5E+6` e valores grandes sem converter para `Number` nem lançar exceção em
+  `BigInt`.
+- **[P2] Virada do ciclo diário da janela mensal**: quando uma rodada ativa
+  atravessa o próximo horário diário (`next_run_at <= now` e `today > run.to_date`),
+  ao concluir eventual coleta em voo o agendador encerra a rodada anterior como
+  `partial` (preservando todo o histórico) e abre imediatamente a nova rodada
+  com a janela atualizada, sem rodadas concorrentes.
+- **[P2] Rollback operacional**: [docs/nfp-api-integration.md](../../nfp-api-integration.md)
+  e a descrição do PR #235 atualizados para referenciar `0044`/`0045` e
+  `database/rollbacks/0045_create_nfp_synchronization.down.sql`.
+
+### 3. Matriz de critérios de aceite da #234
+
+| Critério | Implementação | Evidência |
+| --- | --- | --- |
+| Coleta iniciada e acompanhada pela aplicação | Rotas `/integrations/nfp/*`, `NfpSyncComponent`, `NfpCollectionComponent`, `nfp_worker` | Validação via interface + `test_nfp_api_persistence.py` + `e2e/nfp.spec.ts` |
+| Todas as organizações descobertas sem lista fixa | `discover_organizations()` via `common/user-org` | 19 códigos descobertos na LG + campanha sintética 19 orgs |
+| Contexto IAM autorizado e preservado | `require_permission`, `organization_id` explícito em coleta/execução | `test_nfp_api_persistence.py` + `test_nfp_sync_persistence.py` |
+| `targetOrgId`, `Plant` e IAM distintos | Separação em `nfp_collection_units`, `nfp_plan_buckets` e UI | `test_nfp_contract.py` + `source-organizations-desktop.png` |
+| Período, filtros e versão rastreáveis | `query_fingerprint`, `plan_version`, `source_values`, `origins` | `test_nfp_contract.py` + `test_nfp_persistence.py` |
+| Buckets diários sem multiplicar totais | `nfp_plan_buckets` imutável (`numeric(37,12)`), `Qty` isolada | `test_nfp_persistence.py` + `test_nfp_routes.py` |
+| Semântica pendente não promovida | `Qty` não altera indicadores de produção/planejamento | `test_nfp_contract.py` + `docs/nfp-api-integration.md` |
+| Sobreposições reconciliadas e conflitos explícitos | Reconciliação determinística e rejeição explícita | `test_nfp_contract.py` + validação real (221 duplicidades, 0 rejeições) |
+| Idempotência, concorrência e vigência `A → B → A` | `idempotency_key`, advisory lock, `nfp_publications`, `workorder_snapshot_query` | `test_nfp_persistence.py` (incl. regressão `A → B → A`) |
+| Falhas não aparecem como coleta completa | Publicação atômica apenas com todas as unidades concluídas | `test_nfp_persistence.py` + `e2e/nfp.spec.ts` (`incomplete`) |
+| Retomada e reprodução sem nova rede | `resume()`, `replay()` com verificação SHA-256 | `test_nfp_persistence.py` + validação local |
+| Credenciais apenas no backend e ausentes de logs/repo | `NFP_TOKEN` na implantação, sanitização de erros e auditoria | `test_nfp_client.py` + `test_nfp_persistence.py` + CI Trivy |
+| Importação manual preservada | `/imports/new` exclusivo para arquivos; `nfp-api@1.0.0` separado | `test_imports.py` + `e2e/nfp.spec.ts` |
+| Documentação operacional e rollback | `docs/nfp-api-integration.md`, ADR 0003, `0045_create_nfp_synchronization.down.sql` | Revisão + testes de migração e rollback em PostgreSQL 16 |
+
+---
+
 ## Publicação para continuidade — 28/11/2026
 
 Implementação preservada em PR para revisão e retomada quando houver acesso à

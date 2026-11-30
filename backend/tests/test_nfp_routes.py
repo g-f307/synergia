@@ -181,3 +181,36 @@ def test_direct_call_without_permission_is_rejected(monkeypatch):
         assert response.status_code == 403
     finally:
         app.dependency_overrides[get_actor_context] = previous
+
+
+def test_plan_bucket_serializes_decimal_without_scientific_notation():
+    from datetime import date
+    from decimal import Decimal
+
+    from app.nfp_routes import PlanBucket
+
+    cases = [
+        (Decimal("0E-12"), "0.000000000000"),
+        (Decimal("1E-12"), "0.000000000001"),
+        (Decimal("4.125000000000"), "4.125000000000"),
+        (
+            Decimal("1234567890123456789012345.123456789012"),
+            "1234567890123456789012345.123456789012",
+        ),
+        (None, None),
+    ]
+    for raw, expected in cases:
+        bucket = PlanBucket(
+            plant="SYN-PLANT",
+            target_id="000012",
+            demand_id="000034",
+            workorder_number="000056",
+            production_line="SYN-LINE",
+            day=date(2026, 6, 15),
+            quantity=raw,
+            origins=[],
+        )
+        payload = bucket.model_dump(mode="json")
+        assert payload["quantity"] == expected
+        if expected is not None:
+            assert "E" not in payload["quantity"] and "e" not in payload["quantity"]

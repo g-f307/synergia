@@ -9,7 +9,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from app.authorization import ActorContext, AuthorizationRepo, require_permission
 from app.errors import ApiError, ErrorResponse
@@ -115,6 +122,12 @@ class PlanBucket(BaseModel):
     day: date
     quantity: Decimal | None
     origins: list[BucketOrigin]
+
+    @field_serializer("quantity")
+    def serialize_quantity(self, value: Decimal | None) -> str | None:
+        if value is None:
+            return None
+        return format(value, "f")
 
 
 class BucketPage(BaseModel):

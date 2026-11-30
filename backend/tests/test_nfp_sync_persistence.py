@@ -262,3 +262,33 @@ def test_disable_stops_future_days_and_preserves_history(sync):
             ]
             == 1
         )
+
+
+def test_pending_run_rolls_over_to_new_daily_cycle_without_concurrent_runs(sync):
+    configure(sync)
+    # Day 1 (2026-06-15): starts run and completes only 1 of 32 days.
+    sync[0].tick(NOW)
+    run(sync[4], handler)
+    # Next daily cycle (2026-06-16 after 02:00 America/Manaus -> 06:00 UTC).
+    next_cycle = datetime(2026, 6, 16, 6, 5, tzinfo=UTC)
+    sync[0].tick(next_cycle)
+
+    with sync[0].connect() as c:
+        runs = c.execute(
+            "SELECT to_date,state,finished_at FROM synergia.nfp_sync_runs ORDER BY created_at"
+        ).fetchall()
+        collections = c.execute(
+            "SELECT from_date,state,sync_run_id FROM synergia.nfp_collections ORDER BY created_at"
+        ).fetchall()
+
+    assert len(runs) == 2
+    assert str(runs[0]["to_date"]) == "2026-06-15"
+    assert runs[0]["state"] == "partial"
+    assert runs[0]["finished_at"] is not None
+    assert str(runs[1]["to_date"]) == "2026-06-16"
+    assert runs[1]["state"] == "running"
+    assert runs[1]["finished_at"] is None
+    assert len(collections) == 2
+    assert str(collections[0]["from_date"]) == "2026-06-15"
+    assert str(collections[1]["from_date"]) == "2026-06-16"
+    assert collections[1]["state"] == "queued"

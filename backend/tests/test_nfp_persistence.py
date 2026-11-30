@@ -468,3 +468,81 @@ def test_backup_includes_response_needed_to_resume_an_incomplete_collection(
     response = next(item for item in entries if item["relative_path"] == key)
     assert _source_path(config, response).is_file()
     assert _archive_member_name(response).startswith("imports/accepted/")
+
+
+def test_reused_publication_a_b_a_restores_current_workorder_snapshot_without_mutating_history(
+    nfp_dataset,
+):
+    from datetime import UTC, datetime
+
+    from app.execution_filters import ExecutionQueryFilters
+    from app.workorder_indicators import read_current_workorder_indicators
+    from app.workorder_snapshots import workorder_snapshot_query
+
+    def version_b(request):
+        if request.method == "GET":
+            return handler(request)
+        p = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json=envelope(
+                p["targetOrgId"], p["fromDate"], version="SYN-V2", rows=[row(Qty=9)]
+            ),
+        )
+
+    c1 = create(nfp_dataset)
+    run(nfp_dataset, handler)
+    exec_a = nfp_dataset[0].get(c1["id"], None)["execution_id"]
+    orig_a_updated = sql(
+        nfp_dataset,
+        "SELECT updated_at FROM synergia.workorders WHERE execution_id=%s",
+        (exec_a,),
+    )[0]["updated_at"]
+
+    c2 = create(nfp_dataset)
+    run(nfp_dataset, version_b)
+    exec_b = nfp_dataset[0].get(c2["id"], None)["execution_id"]
+    assert exec_b != exec_a
+    between_b_and_a2 = datetime.now(UTC)
+
+    c3 = create(nfp_dataset)
+    run(nfp_dataset, handler)
+    assert nfp_dataset[0].get(c3["id"], None)["execution_id"] == exec_a
+
+    # History is immutable: still 2 executions and original snapshot timestamp intact.
+    assert len(sql(nfp_dataset, "SELECT id FROM synergia.executions")) == 2
+    assert (
+        sql(
+            nfp_dataset,
+            "SELECT updated_at FROM synergia.workorders WHERE execution_id=%s",
+            (exec_a,),
+        )[0]["updated_at"]
+        == orig_a_updated
+    )
+
+    scopes = frozenset({nfp_dataset[2]})
+    with psycopg.connect(nfp_dataset[0].database_url, row_factory=psycopg.rows.dict_row) as conn:
+        current_rows, current_total = workorder_snapshot_query(
+            organization_scopes=scopes, view="current", workorder_number="000056"
+        ).page(conn, page=1, page_size=10, sort="updated_desc")
+        assert current_total == 1
+        assert current_rows[0]["execution_id"] == exec_a
+
+        history_rows, history_total = workorder_snapshot_query(
+            organization_scopes=scopes, view="history", workorder_number="000056"
+        ).page(conn, page=1, page_size=10, sort="updated_desc")
+        assert history_total == 2
+        assert {r["execution_id"] for r in history_rows} == {exec_a, exec_b}
+
+        bounded_rows, _ = workorder_snapshot_query(
+            organization_scopes=scopes,
+            filters=ExecutionQueryFilters(date_to=between_b_and_a2),
+            view="current",
+            workorder_number="000056",
+        ).page(conn, page=1, page_size=10, sort="updated_desc")
+        assert bounded_rows[0]["execution_id"] == exec_b
+
+        indicators = read_current_workorder_indicators(
+            conn, organization_scopes=scopes
+        )
+        assert indicators.total == 1
