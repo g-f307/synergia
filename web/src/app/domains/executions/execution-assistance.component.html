@@ -4,7 +4,7 @@
       <h3 id="assistance-title">{{ i18n.t('assistance.title') }}</h3>
       @if (result(); as analysis) {
         <syn-badge [tone]="analysis.provenance.origin === 'model' ? 'success' : 'partial'">{{ i18n.t(analysis.provenance.origin === 'model' ? 'assistance.origin.model' : 'assistance.origin.deterministic') }}</syn-badge>
-        <time [attr.datetime]="analysis.created_at">{{ i18n.formatDate(analysis.created_at, { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
+        <time [attr.datetime]="i18n.toIsoDateTime(analysis.created_at)">{{ i18n.formatDetailDateTime(analysis.created_at) }}</time>
       }
     </header>
     <p>{{ i18n.t('assistance.notice') }}</p>

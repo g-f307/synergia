@@ -40,7 +40,7 @@
                   <div class="admin-email-status-block">
                     <span class="admin-email-verification" [attr.data-verification-status]="verificationStatus(email)">{{ verificationLabel(verificationStatus(email)) }}</span>
                     @if (legacyAttestedAt(email); as attestedAt) {
-                      <small class="admin-email-attested-at">{{ i18n.t('adminUi.emailStatus.legacyAttestedAt') }} <time [attr.datetime]="attestedAt">{{ i18n.formatDate(attestedAt, { dateStyle: 'medium', timeStyle: 'short' }) }}</time></small>
+                      <small class="admin-email-attested-at">{{ i18n.t('adminUi.emailStatus.legacyAttestedAt') }} <time [attr.datetime]="i18n.toIsoDateTime(attestedAt)">{{ i18n.formatDetailDateTime(attestedAt, false) }}</time></small>
                     }
                   </div>
                   <button type="button" class="secondary" [disabled]="emails.length === 1" (click)="removeEmail(index)">{{ i18n.t('adminUi.removeEmail') }}</button>
@@ -83,7 +83,7 @@
               @if (effectiveLoading()) { <p role="status">{{ i18n.t('admin.loading') }}</p> }
               @else if (effectiveFailure()) { <div role="alert"><p>{{ i18n.t(effectiveFailureKey()) }}</p><button type="button" (click)="loadEffective()">{{ i18n.t('adminUi.retry') }}</button></div> }
               @else if (!effective().length) { <p>{{ i18n.t('adminUi.noPermissions') }}</p> }
-              @else { <ul>@for (permission of effective(); track permission.permission_key + permission.source_id + permission.organization_id) { <li><strong>{{ permission.permission_key }}</strong><span>{{ sourceLabel(permission.source) }}</span><small>{{ permission.organization_code || i18n.t('adminUi.global') }}</small></li> }</ul> }
+              @else { <ul>@for (permission of effective(); track permission.permission_key + permission.source_id + permission.organization_id) { <li><strong>{{ permissionLabel(permission.permission_key) }}</strong><small class="technical">{{ permission.permission_key }}</small><span>{{ sourceLabel(permission.source) }}</span><small>{{ permission.organization_code || i18n.t('adminUi.global') }}</small></li> }</ul> }
             </div>
           </details>
         </section>

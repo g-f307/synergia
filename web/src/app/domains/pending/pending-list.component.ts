@@ -4,10 +4,10 @@ import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { catchError, map, of, switchMap, tap } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
+import { businessRuleLabel, priorityLabel as businessPriorityLabel, processingStatusLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { PaginationComponent, StateComponent, UiState } from '../../shared/ui/ui-kit';
 import { PendingFilters, PendingItem, PendingPage, PendingSort } from './pending.models';
-import { PENDING_PRIORITY_KEYS, PENDING_STATUS_KEYS } from './pending-labels';
 import { PendingService } from './pending.service';
 import { pendingIsStale, pendingKind } from './pending-state';
 
@@ -16,7 +16,7 @@ import { pendingIsStale, pendingKind } from './pending-state';
   template: `
     <section class="pending-page" aria-labelledby="pending-title">
       <h1 id="pending-title" class="sr-only">{{ i18n.t('pending.title') }}</h1>
-      <header class="pending-heading"><div><h2>{{ i18n.t('pending.queue') }}</h2>@if(result();as current){<p>{{ i18n.t('queries.total', { count: i18n.formatNumber(current.pagination.total) }) }}</p>}</div>@if(result();as current){<time [attr.datetime]="current.generated_at">{{ i18n.formatDate(current.generated_at,{dateStyle:'short',timeStyle:'short'}) }}</time>}</header>
+      <header class="pending-heading"><div><h2>{{ i18n.t('pending.queue') }}</h2>@if(result();as current){<p>{{ i18n.plural(current.pagination.total, { zero: 'queries.total.zero', one: 'queries.total.one', other: 'queries.total.other' }) }}</p>}</div>@if(result();as current){<time [attr.datetime]="i18n.toIsoDateTime(current.generated_at)">{{ i18n.formatTableDateTime(current.generated_at) }}</time>}</header>
       <details class="pending-filters">
         <summary><span class="filter-summary-title"><span class="filter-toggle-icon" aria-hidden="true">▶</span>{{ i18n.t('executions.filtersTitle') }}</span><small>{{ i18n.t('pending.help') }}</small></summary>
         <form class="filters" (submit)="submit($event)">
@@ -38,7 +38,7 @@ import { pendingIsStale, pendingKind } from './pending-state';
         @if (isStale(current)) { <syn-state state="stale" [title]="i18n.t('queries.staleTitle')" [message]="i18n.t('queries.stale')" /> }
         <section class="pending-results">
           @if (!current.items.length) { <syn-state state="empty" [title]="i18n.t('pending.emptyTitle')" [message]="i18n.t('pending.empty')" /> }
-          @else { <div class="pending-list">@for(item of current.items;track item.id){<a class="pending-row" [routerLink]="['/pending-items',item.id]" [queryParams]="{from:currentUrl()}"><span class="pending-identity"><strong class="technical">{{ item.category }}</strong><small><span class="kind-pill" [attr.data-pending-kind]="kind(item)">{{ kindLabel(item) }}</span></small></span><span><strong class="technical">{{ item.workorder_number }}</strong><small>{{ item.lot_number || item.serial_number || i18n.t('common.notAvailable') }}</small></span><span><strong class="priority-pill" [attr.data-priority]="item.priority">{{ priorityLabel(item.priority) }}</strong><small>{{ item.responsible_area || i18n.t('common.notAvailable') }}</small></span><span><strong>{{ statusLabel(item.status) }}</strong><small><time [attr.datetime]="item.updated_at">{{ i18n.formatDate(item.updated_at,{dateStyle:'short',timeStyle:'short'}) }}</time></small></span><span class="row-chevron" aria-hidden="true">›</span></a>}</div> }
+          @else { <div class="pending-list">@for(item of current.items;track item.id){<a class="pending-row" [routerLink]="['/pending-items',item.id]" [queryParams]="{from:currentUrl()}"><span class="pending-identity"><strong>{{ categoryLabel(item.category) }}</strong><small><span class="kind-pill" [attr.data-pending-kind]="kind(item)">{{ kindLabel(item) }}</span></small></span><span><strong class="technical">{{ item.workorder_number }}</strong><small>{{ item.lot_number || item.serial_number || i18n.t('common.notAvailable') }}</small></span><span><strong class="priority-pill" [attr.data-priority]="item.priority">{{ priorityLabel(item.priority) }}</strong><small>{{ item.responsible_area || i18n.t('common.notAvailable') }}</small></span><span><strong>{{ statusLabel(item.status) }}</strong><small><time [attr.datetime]="i18n.toIsoDateTime(item.updated_at)">{{ i18n.formatTableDateTime(item.updated_at) }}</time></small></span><span class="row-chevron" aria-hidden="true">›</span></a>}</div> }
           @if(current.pagination.pages){<syn-pagination [page]="current.pagination.page" [pages]="current.pagination.pages" (pageChange)="changePage($event)" />}
         </section>
       }
@@ -58,8 +58,9 @@ export class PendingListComponent {
   constructor(){this.route.queryParamMap.pipe(tap(params=>this.readParams(params)),switchMap(params=>this.api.list(this.filters(params)).pipe(map(value=>({value,failure:null})),catchError((failure:ApiFailure)=>of({value:null,failure})))),takeUntilDestroyed()).subscribe(({value,failure})=>{this.result.set(value);this.failure.set(failure);this.loading.set(false)})}
   submit(event:Event):void{event.preventDefault();this.navigate(1)}changePage(page:number):void{this.navigate(page)}currentUrl():string{return this.router.url}kind(item:PendingItem){return pendingKind(item)}
   kindLabel(item:PendingItem):string{const kind=pendingKind(item);if(kind==='pre-release')return this.i18n.t('pending.kind.preRelease');if(kind==='post-release')return this.i18n.t('pending.kind.postRelease');if(kind==='technical')return this.i18n.t('pending.kind.technical');if(kind==='partial')return this.i18n.t('pending.kind.partial');return this.i18n.t('pending.kind.operational')}
-  priorityLabel(priority:string):string{return this.i18n.t(PENDING_PRIORITY_KEYS[priority]??'pending.priority.normal')}
-  statusLabel(status:string):string{return this.i18n.t(PENDING_STATUS_KEYS[status]??'pending.status.open')}
+  categoryLabel(category:string):string{return businessRuleLabel(this.i18n,category)}
+  priorityLabel(priority:string):string{return businessPriorityLabel(this.i18n,priority)}
+  statusLabel(status:string):string{return processingStatusLabel(this.i18n,status)}
   isStale(page:PendingPage):boolean{return pendingIsStale(page.generated_at)}
   failureTitle():string{return this.i18n.t(this.failure()?.kind==='forbidden'?'pending.forbiddenTitle':this.failure()?.kind==='unavailable'?'pending.unavailableTitle':'pending.errorTitle')}
   failureMessage():string{return this.i18n.t(this.failure()?.kind==='forbidden'?'pending.forbidden':this.failure()?.kind==='unavailable'?'pending.unavailable':'pending.error')}

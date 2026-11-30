@@ -4,6 +4,7 @@ import { catchError, combineLatest, EMPTY, map, of, switchMap } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiFailure } from '../../shared/api/api-error';
+import { businessRuleLabel, classificationStateLabel as businessClassificationStateLabel, dataQualityLabel, freeTextDisplay, priorityLabel as businessPriorityLabel, processingStatusLabel, sourceDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { StateComponent, UiState } from '../../shared/ui/ui-kit';
 import { ConsolidatedWorkorder, Workorder, WorkorderCoverageStatus, WorkorderDataCoverage } from './query.models';
@@ -36,7 +37,7 @@ import { QueryService } from './query.service';
               <div><dt>{{ i18n.t('queries.organization') }}</dt><dd>{{ current.workorder.organization_name || current.workorder.organization_id }}</dd></div>
               <div><dt>{{ i18n.t('queries.organizationCode') }}</dt><dd>{{ current.workorder.organization_code || i18n.t('common.notAvailable') }}</dd></div>
               <div><dt>{{ i18n.t('queries.execution') }}</dt><dd><a class="technical" [routerLink]="['/executions',current.workorder.execution_id]" [queryParams]="{from:returnUrl()}">{{ current.workorder.execution_id }}</a></dd></div>
-              <div><dt>{{ i18n.t('queries.updatedAt') }}</dt><dd><time [attr.datetime]="current.workorder.updated_at">{{ i18n.formatDate(current.workorder.updated_at,{dateStyle:'medium',timeStyle:'short'}) }}</time></dd></div>
+              <div><dt>{{ i18n.t('queries.updatedAt') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(current.workorder.updated_at)">{{ i18n.formatDetailDateTime(current.workorder.updated_at) }}</time></dd></div>
             </dl>
           </section>
 
@@ -56,7 +57,7 @@ import { QueryService } from './query.service';
                   @if (cov.missing_sources.length) {
                     <div class="coverage-group" data-coverage-group="missing-sources">
                       <h3>{{ i18n.t('queries.dataCoverage.missingSources') }} <span>{{ cov.missing_sources.length }}</span></h3>
-                      <ul class="coverage-chips">@for (source of cov.missing_sources; track source) {<li>{{ source }}</li>}</ul>
+                      <ul class="coverage-chips">@for (source of cov.missing_sources; track source) {<li>{{ sourceLabel(source) }}</li>}</ul>
                     </div>
                   }
                   @if (cov.quantity_fields_missing.length) {
@@ -102,19 +103,19 @@ import { QueryService } from './query.service';
           <section class="detail-section">
             <header><h2>{{ i18n.t('queries.classifications') }}</h2><span class="count">{{ current.classifications.length }}</span></header>
             @if(!current.classifications.length){<p class="empty-copy">{{ i18n.t('queries.none') }}</p>}
-            <div class="record-list">@for(item of current.classifications;track item.classification_id){<article><div><strong>{{ item.rule_id }}</strong><span class="record-state">{{ item.state }}</span></div><p>{{ item.justification }}</p><small>{{ item.data_quality }}</small></article>}</div>
+            <div class="record-list">@for(item of current.classifications;track item.classification_id){<article><div><strong>{{ ruleLabel(item.rule_id) }}</strong><span class="record-state">{{ classificationStateLabel(item.state) }}</span></div><p>{{ item.justification }}</p><small>{{ qualityLabel(item.data_quality) }}</small></article>}</div>
           </section>
 
           <section class="detail-section">
             <header><h2>{{ i18n.t('queries.pending') }}</h2><span class="count">{{ current.pending_items.length }}</span></header>
             @if(!current.pending_items.length){<p class="empty-copy">{{ i18n.t('queries.none') }}</p>}
-            <div class="record-list">@for(item of current.pending_items;track item.id){<article><div><strong>{{ item.category }}</strong><span class="record-state">{{ item.status }}</span></div><p>{{ item.reason || i18n.t('common.notAvailable') }}</p><small>{{ item.priority }} · {{ i18n.formatDate(item.updated_at,{dateStyle:'short',timeStyle:'short'}) }}</small></article>}</div>
+            <div class="record-list">@for(item of current.pending_items;track item.id){<article><div><strong>{{ ruleLabel(item.category) }}</strong><span class="record-state">{{ statusLabel(item.status) }}</span></div><p>{{ reasonLabel(item.reason) }}</p><small>{{ priorityLabel(item.priority) }} · <time [attr.datetime]="i18n.toIsoDateTime(item.updated_at)">{{ i18n.formatTableDateTime(item.updated_at) }}</time></small></article>}</div>
           </section>
 
           <section class="detail-section provenance-section">
             <header><div><h2>{{ i18n.t('queries.provenance') }}</h2><p>{{ i18n.t('queries.provenanceHelp') }}</p></div><span class="count">{{ current.provenance.length }}</span></header>
             @if(!current.provenance.length){<p class="empty-copy">{{ i18n.t('queries.none') }}</p>}
-            <dl class="provenance">@for(item of current.provenance;track $index){<div><dt>{{ item.field_name }}</dt><dd><strong>{{ item.source }}</strong><span>{{ observed(item.observed_value) }}</span><time [attr.datetime]="item.created_at">{{ i18n.formatDate(item.created_at,{dateStyle:'short',timeStyle:'short'}) }}</time></dd></div>}</dl>
+            <dl class="provenance">@for(item of current.provenance;track $index){<div><dt>{{ item.field_name }}</dt><dd><strong>{{ sourceLabel(item.source) }}</strong><span>{{ observed(item.observed_value) }}</span><time [attr.datetime]="i18n.toIsoDateTime(item.created_at)">{{ i18n.formatTableDateTime(item.created_at) }}</time></dd></div>}</dl>
           </section>
         }
       </div>
@@ -181,13 +182,25 @@ export class WorkorderDetailComponent {
     return 'pending';
   }
   statusLabel(status: string): string {
-    const labels: Record<string, 'queries.processingStatus.consolidated' | 'queries.processingStatus.validated' | 'queries.processingStatus.pending' | 'queries.processingStatus.failed'> = {
-      consolidated: 'queries.processingStatus.consolidated',
-      validated: 'queries.processingStatus.validated',
-      pending: 'queries.processingStatus.pending',
-      failed: 'queries.processingStatus.failed'
-    };
-    return labels[status] ? this.i18n.t(labels[status]) : status;
+    return processingStatusLabel(this.i18n, status);
+  }
+  classificationStateLabel(state: string | null | undefined): string {
+    return businessClassificationStateLabel(this.i18n, state);
+  }
+  ruleLabel(code: string | null | undefined): string {
+    return businessRuleLabel(this.i18n, code);
+  }
+  reasonLabel(reason: string | null | undefined): string {
+    return freeTextDisplay(this.i18n, reason);
+  }
+  priorityLabel(priority: string | null | undefined): string {
+    return businessPriorityLabel(this.i18n, priority);
+  }
+  qualityLabel(quality: string | null | undefined): string {
+    return dataQualityLabel(this.i18n, quality);
+  }
+  sourceLabel(source: string | null | undefined): string {
+    return sourceDisplayLabel(this.i18n, source, true);
   }
   coverage(current: ConsolidatedWorkorder): WorkorderDataCoverage {
     const provided = current.data_coverage ?? current.workorder.data_coverage;

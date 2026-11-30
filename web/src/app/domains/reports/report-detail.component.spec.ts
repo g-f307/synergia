@@ -91,7 +91,7 @@ describe('ReportDetailComponent', () => {
     const cases = [
       { report: reportDetail({ state: 'generating', completed_at: null, data: null, created_at: new Date().toISOString() }), expected: 'Em geração' },
       { report: reportDetail(), expected: 'Gerado' },
-      { report: reportDetail({ completeness: 'partial' }), expected: 'Parciais' },
+      { report: reportDetail({ completeness: 'partial' }), expected: 'Cobertura parcial' },
       { report: reportDetail({ state: 'generating', completed_at: null, data: null, created_at: '2020-01-01T00:00:00Z' }), expected: 'Geração possivelmente interrompida' },
       { report: reportDetail({ state: 'failed', completeness: null, data: null, failure_code: 'generation_failed', failure_message: 'internal' }), expected: 'Geração não concluída' }
     ];
@@ -102,7 +102,7 @@ describe('ReportDetailComponent', () => {
     params.next(convertToParamMap({ version: '1', tab: 'summary' }));
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Parciais');
+    expect(fixture.nativeElement.textContent).toContain('Cobertura parcial');
     expect(fixture.nativeElement.querySelector('syn-state [data-state="partial"]')).toBeNull();
   });
   it('represents forbidden, not-found and unavailable report responses distinctly', () => {

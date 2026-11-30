@@ -42,7 +42,7 @@ describe('NotificationCenterComponent', () => {
 
     expect(heading.textContent).toContain('Sua caixa de notificações');
     expect(heading.textContent).toContain('Acompanhe eventos operacionais respeitando seu acesso atual.');
-    expect(heading.textContent).toContain('1 resultado(s)');
+    expect(heading.textContent).toContain('1 resultado');
     expect(heading.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.toolbar-icon')).toBeNull();
     expect(filters.querySelector('.filter-toggle-icon')?.textContent).toContain('▶');

@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiFailure } from '../../shared/api/api-error';
+import { permissionDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
 import { AdminUser, EffectivePermission, EmailVerificationStatus, UserEmail, UserEmailWrite } from './admin.models';
@@ -148,6 +149,9 @@ export class AdminUserEditorComponent {
   statusLabel(status: AdminUser['status']): string {
     const keys = { pending: 'userStatus.pending', active: 'userStatus.active', blocked: 'userStatus.blocked', inactive: 'userStatus.inactive' } as const;
     return this.i18n.t(keys[status]);
+  }
+  permissionLabel(permissionKey: string): string {
+    return permissionDisplayLabel(this.i18n, permissionKey);
   }
   loadEffective(): void {
     if (!this.id) return;

@@ -27,7 +27,7 @@ def _scoped_actor(actor: ActorContext, permission: str) -> ActorContext:
     execution = actor.scopes_for("execution.read")
     assistance = actor.scopes_for(permission)
     if not execution or not assistance:
-        raise ApiError(403, "access_denied", "Acao nao autorizada")
+        raise ApiError(403, "access_denied", "Ação não autorizada")
     if None in execution:
         scopes = assistance
     elif None in assistance:

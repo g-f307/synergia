@@ -2,6 +2,7 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { catchError, from, mergeMap, of, throwError } from 'rxjs';
 
+import { apiErrorLabelKey } from '../i18n/business-labels';
 import { I18nService } from '../i18n/i18n.service';
 import { ApiErrorKind, ApiFailure } from './api-error';
 
@@ -18,11 +19,13 @@ export const apiErrorInterceptor: HttpInterceptorFn = (request, next) => {
         .filter((key) => typeof rawDetails[key] === 'string' || typeof rawDetails[key] === 'number')
         .map((key) => [key, rawDetails[key]])
     );
+    const code = String(body.error?.code ?? body.code ?? 'unexpected_error');
+    const mappedMessageKey = apiErrorLabelKey(code);
     const failure: ApiFailure = {
       kind: kinds[status] ?? (status === 0 || status >= 500 ? 'unavailable' : 'internal'),
       status,
-      code: String(body.error?.code ?? body.code ?? 'unexpected_error'),
-      message: i18n.t(status >= 500 || status === 0 ? 'error.unavailable' : 'error.generic'),
+      code,
+      message: i18n.t(mappedMessageKey ?? (status >= 500 || status === 0 ? 'error.unavailable' : 'error.generic')),
       correlationId: error.headers.get('x-correlation-id') ?? body.correlation_id ?? null,
       fields: Array.isArray(body.error?.fields) ? body.error.fields : [],
       details

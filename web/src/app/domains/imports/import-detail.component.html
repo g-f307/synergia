@@ -19,9 +19,9 @@
             @if (canOpenExecution()) { <a data-testid="related-execution" class="technical metadata-link" [routerLink]="['/executions',current.execution_id]" [queryParams]="{from:'/imports/'+current.execution_id}">{{ current.execution_id }}<span aria-hidden="true">›</span></a> }
             @else { <span class="technical">{{ current.execution_id }}</span> }
           </dd></div>
-          <div><dt>{{ i18n.t('imports.source') }}</dt><dd>{{ current.source }}</dd></div>
+          <div><dt>{{ i18n.t('imports.source') }}</dt><dd>{{ current.source ? i18n.t('common.sourceWithCode', { code: current.source }) : i18n.t('executions.scope.noSource') }}</dd></div>
           <div><dt>{{ i18n.t('imports.file') }}</dt><dd>{{ current.file_name || i18n.t('common.notAvailable') }}</dd></div>
-          <div><dt>{{ i18n.t('imports.startedAt') }}</dt><dd>{{ i18n.formatDate(current.started_at, { dateStyle: 'medium', timeStyle: 'short' }) }}</dd></div>
+          <div><dt>{{ i18n.t('imports.startedAt') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(current.started_at)">{{ i18n.formatDetailDateTime(current.started_at) }}</time></dd></div>
         </dl>
       </section>
       @if (partial()) { <div class="partial-notice" role="status"><strong>{{ i18n.t('imports.partialTitle') }}</strong><span>{{ i18n.t('imports.partialMessage') }}</span></div> }
@@ -139,7 +139,7 @@
           <div class="inspection-list">@for (inspection of inspections(); track inspection.inspection_id) {
             <article><div><strong>{{ inspection.original_file_name }}</strong><p>{{ reasonLabel(inspection.reason_code) }}</p></div>
               <span class="decision-pill" [attr.data-decision]="inspection.decision">{{ decisionLabel(inspection) }}</span>
-              @if (isQuarantined(inspection)) { <p class="inspection-alert">{{ i18n.t('imports.quarantinedUntil', { date: i18n.formatDate(inspection.retained_until!, { dateStyle: 'medium', timeStyle: 'short' }) }) }}</p> }
+              @if (isQuarantined(inspection)) { <p class="inspection-alert">{{ i18n.t('imports.quarantinedUntil', { date: i18n.formatDetailDateTime(inspection.retained_until!) }) }}</p> }
               @if (inspection.discarded_at) { <p class="inspection-alert">{{ i18n.t('imports.quarantineDiscarded') }}</p> }
             </article>
           }</div>

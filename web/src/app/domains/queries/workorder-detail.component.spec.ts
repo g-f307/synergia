@@ -36,7 +36,7 @@ describe('WorkorderDetailComponent', () => {
 
   it('shows related records and sanitized logical provenance',()=>{
     response.next(result());fixture.detectChanges();const text=fixture.nativeElement.textContent as string;
-    expect(text).toContain('LOT-001');expect(text).toContain('SER-001');expect(text).toContain('OWM');expect(text).toContain('oqc_pending');
+    expect(text).toContain('LOT-001');expect(text).toContain('SER-001');expect(text).toContain('OWM');expect(text).toContain('Decisão OQC pendente');
     expect(text).not.toContain('/internal/imports');expect(text).not.toContain('source_file_id');
   });
 
@@ -216,6 +216,20 @@ describe('WorkorderDetailComponent', () => {
     expect(el.querySelector('.coverage-pill')?.textContent?.trim()).toBe('Dados completos');
     expect(el.querySelector('.coverage-groups')).toBeNull();
     expect(el.querySelector('details.coverage-details')).toBeNull();
+  });
+
+  it('renders active, closed, and unknown classification states with domain labels', () => {
+    const payload = result();
+    payload.classifications = [
+      { classification_id: 'c-active', rule_id: 'oqc_hold', state: 'active', entity_type: 'workorder', entity_id: 'WO-001', justification: 'Ativa', reason: null, data_quality: 'complete' },
+      { classification_id: 'c-closed', rule_id: 'oqc_pass', state: 'closed', entity_type: 'workorder', entity_id: 'WO-001', justification: 'Encerrada', reason: null, data_quality: 'complete' },
+      { classification_id: 'c-unknown', rule_id: 'oqc_pending', state: 'mystery_state', entity_type: 'workorder', entity_id: 'WO-001', justification: 'Desconhecida', reason: null, data_quality: 'partial' }
+    ];
+    response.next(payload); fixture.detectChanges();
+    const states = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.detail-section:nth-of-type(4) .record-state')
+    ).map((node) => node.textContent?.trim());
+    expect(states).toEqual(['Ativa', 'Encerrada', 'Tipo não reconhecido']);
   });
 });
 

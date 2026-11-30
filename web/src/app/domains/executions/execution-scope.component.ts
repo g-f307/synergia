@@ -32,6 +32,6 @@ export class ExecutionScopeComponent {
   readonly status = executionStatusLabel;
   readonly legacy = legacyLifecycleLabel;
   date(value: string | null): string {
-    return value ? this.i18n.formatDate(value, { dateStyle: 'short', timeStyle: 'short' }) : this.i18n.t('executions.scope.unbounded');
+    return value ? this.i18n.formatTableDateTime(value) : this.i18n.t('executions.scope.unbounded');
   }
 }

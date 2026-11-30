@@ -29,10 +29,10 @@ def _integer(name: str, default: int, minimum: int) -> int:
         value = int(raw)
     except ValueError as exc:
         raise ApiError(
-            503, "auth_configuration_invalid", "Autenticacao indisponivel"
+            503, "auth_configuration_invalid", "Autenticação indisponível"
         ) from exc
     if value < minimum:
-        raise ApiError(503, "auth_configuration_invalid", "Autenticacao indisponivel")
+        raise ApiError(503, "auth_configuration_invalid", "Autenticação indisponível")
     return value
 
 
@@ -47,13 +47,13 @@ def _local_login_expiry(environment: str, local_enabled: bool) -> datetime | Non
         expires = datetime.fromisoformat(raw)
     except ValueError as exc:
         raise ApiError(
-            503, "auth_configuration_invalid", "Autenticacao indisponivel"
+            503, "auth_configuration_invalid", "Autenticação indisponível"
         ) from exc
     if expires.tzinfo is None:
-        raise ApiError(503, "auth_configuration_invalid", "Autenticacao indisponivel")
+        raise ApiError(503, "auth_configuration_invalid", "Autenticação indisponível")
     horizon = datetime.now(UTC) + timedelta(days=LOCAL_LOGIN_MAX_DAYS)
     if expires > horizon:
-        raise ApiError(503, "auth_configuration_invalid", "Autenticacao indisponivel")
+        raise ApiError(503, "auth_configuration_invalid", "Autenticação indisponível")
     return expires
 
 
@@ -108,7 +108,7 @@ class AuthConfig:
             identity_mode = CorporateIdentityConfig.from_env(environment).mode
         except IdentityConfigurationError as exc:
             raise ApiError(
-                503, "auth_configuration_invalid", "Autenticacao indisponivel"
+                503, "auth_configuration_invalid", "Autenticação indisponível"
             ) from exc
 
         algorithm = os.getenv("AUTH_JWT_ALGORITHM", "HS256").strip()
@@ -123,20 +123,20 @@ class AuthConfig:
         )
         if invalid_crypto:
             raise ApiError(
-                503, "auth_configuration_invalid", "Autenticacao indisponivel"
+                503, "auth_configuration_invalid", "Autenticação indisponível"
             )
 
         try:
             origins = configured_allowed_origins()
         except ValueError as exc:
             raise ApiError(
-                503, "auth_configuration_invalid", "Autenticacao indisponivel"
+                503, "auth_configuration_invalid", "Autenticação indisponível"
             ) from exc
 
         cookie_secure = _boolean("AUTH_REFRESH_COOKIE_SECURE", True)
         if environment == "production" and not cookie_secure:
             raise ApiError(
-                503, "auth_configuration_invalid", "Autenticacao indisponivel"
+                503, "auth_configuration_invalid", "Autenticação indisponível"
             )
 
         access_minutes = _integer("AUTH_ACCESS_TOKEN_MINUTES", 15, 1)
@@ -144,13 +144,13 @@ class AuthConfig:
         absolute_hours = _integer("AUTH_REFRESH_ABSOLUTE_HOURS", 24, 1)
         if absolute_hours < idle_hours:
             raise ApiError(
-                503, "auth_configuration_invalid", "Autenticacao indisponivel"
+                503, "auth_configuration_invalid", "Autenticação indisponível"
             )
         if environment == "production" and (
             access_minutes != 15 or idle_hours != 8 or absolute_hours != 24
         ):
             raise ApiError(
-                503, "auth_configuration_invalid", "Autenticacao indisponivel"
+                503, "auth_configuration_invalid", "Autenticação indisponível"
             )
 
         return cls(

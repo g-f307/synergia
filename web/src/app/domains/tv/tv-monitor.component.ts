@@ -3,6 +3,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 
 import { ThemeService } from '../../core/theme.service';
+import { sourceDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { ApiFailure } from '../../shared/api/api-error';
 import { EXECUTION_OUTCOMES, ExecutionCatalogItem, ExecutionFrame, ExecutionScopeFilters } from '../executions/execution.models';
@@ -59,7 +60,7 @@ export class TvMonitorComponent implements OnInit, OnDestroy {
   readonly sourceSummaries = computed<SourceSummary[]>(() => {
     const total = this.aggregate()?.total ?? 0;
     return (this.aggregate()?.by_source ?? []).map(source => ({
-      name: source.source ?? this.i18n.t('executions.scope.noSource'),
+      name: sourceDisplayLabel(this.i18n, source.source, true),
       executions: source.total, rowsRead: source.rows_read, latestAt: source.latest_started_at,
       attention: source.by_outcome.failed + source.by_outcome.partial,
       executionShare: total ? Math.round(source.total / total * 100) : 0,
@@ -149,12 +150,7 @@ export class TvMonitorComponent implements OnInit, OnDestroy {
   label(value: string): string { return this.i18n.t(outcomeLabel(value)); }
 
   clockLabel(): string {
-    return new Intl.DateTimeFormat(this.i18n.locale(), {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      timeZone: this.i18n.timezone()
-    }).format(this.now());
+    return this.i18n.formatTimeOnly(this.now(), true);
   }
 
   private readonly handleVisibility = (): void => {
