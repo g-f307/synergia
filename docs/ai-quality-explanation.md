@@ -49,10 +49,11 @@ explicitamente que ela não pode ser determinada.
 
 ## Execução reproduzível
 
-Use Python 3.11+ e as dependências de desenvolvimento já existentes:
+Use Python 3.12 e o lock portátil das PoCs com hashes verificados (compatível com Linux, macOS e Windows/PowerShell):
 
 ```bash
-python -m pip install -r backend/requirements-dev.txt
+python -m pip install --require-hashes -r backend/requirements-ai-poc-py312.lock
+python -m pip check
 python scripts/run_ai_quality_explanation.py --freeze artifacts/quality-explanation-freeze.json
 python scripts/run_ai_quality_explanation.py \
   --execute artifacts/quality-explanation-freeze.json \

@@ -19,9 +19,9 @@
         <a routerLink="/profile" routerLinkActive="active" [attr.aria-label]="i18n.t('navigation.profile')"><img src="/assets/icons/settings.svg" alt="" aria-hidden="true"><span>{{ i18n.t('navigation.profile') }}</span></a>
         @if (session.isAdministrator()) { <a routerLink="/admin" routerLinkActive="active" [attr.aria-label]="i18n.t('navigation.admin')"><img src="/assets/icons/shield.svg" alt="" aria-hidden="true"><span>{{ i18n.t('navigation.admin') }}</span></a> }
       </nav>
-      <a class="sidebar-account" routerLink="/profile" [attr.aria-label]="i18n.t('navigation.profile')">
+      <a class="sidebar-account" routerLink="/profile">
         <span class="account-avatar" aria-hidden="true">{{ session.profile()?.display_name?.charAt(0) || 'S' }}</span>
-        <span class="account-copy"><strong>{{ session.profile()?.display_name }}</strong><small>{{ i18n.t('navigation.profile') }}</small></span>
+        <span class="account-copy"><strong>{{ session.profile()?.display_name }}{{ session.profile()?.display_name ? ' ' : '' }}</strong><small>{{ i18n.t('navigation.profile') }}</small></span>
         <span class="account-chevron" aria-hidden="true">›</span>
       </a>
     </aside>
