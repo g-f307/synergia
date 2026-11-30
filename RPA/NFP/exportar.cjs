@@ -34,8 +34,10 @@ async function exportRound(report, directory, python, notify = console.log) {
 }
 
 async function batchPython() {
-  const localPython = path.join(__dirname, '..', '.venv', 'bin', 'python');
-  const python = process.env.NFP_PYTHON || (fs.existsSync(localPython) ? localPython : 'python3');
+  const windows = process.platform === 'win32';
+  const localPython = path.join(__dirname, '..', '.venv', windows ? 'Scripts/python.exe' : 'bin/python');
+  const systemPython = windows ? 'python' : 'python3';
+  const python = process.env.NFP_PYTHON || (fs.existsSync(localPython) ? localPython : systemPython);
   try {
     await run(python, ['-c', 'import openpyxl']);
   } catch {
@@ -48,16 +50,16 @@ async function main(args) {
   const all = args[0] === '--todas';
   const match = /^--nwm?(\d+)$/.exec(args[0] || '--nwm1');
   if ((!all && !match) || args.length > 1) throw new FlowError('Uso: node RPA/NFP/exportar.cjs [--todas | --nwm4]');
-  process.umask(0o077);
+  if (process.platform !== 'win32') process.umask(0o077);
   if (fs.existsSync(path.resolve(__dirname, '../.env'))) {
     let local;
     try {
       local = require('./linux.cjs');
     } catch (error) {
       if (error.code !== 'MODULE_NOT_FOUND') throw error;
-      throw new FlowError('O login com RPA/.env precisa da cópia local de RPA/NFP/linux.cjs e de seus auxiliares.');
+      console.log('O auxiliar local de SSO está indisponível.');
     }
-    return local.main(['--login', ...args]);
+    if (local) return local.main(['--login', ...args]);
   }
 
   const python = all ? await batchPython() : null;
@@ -65,7 +67,7 @@ async function main(args) {
   try {
     const context = await browser.newContext({ viewport: null, acceptDownloads: true });
     const page = await context.newPage();
-    console.log('RPA/.env ausente. Conclua a autenticação na janela do Chromium.');
+    console.log('Conclua a autenticação na janela do Chromium.');
     try {
       await page.goto('http://sso.lge.com/', { waitUntil: 'commit', timeout: 30000 });
     } catch {

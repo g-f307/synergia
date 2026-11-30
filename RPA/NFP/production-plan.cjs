@@ -267,13 +267,19 @@ async function unlabelledPlantOptions(report, plantCode) {
 }
 
 const PLANT_CODE = /^N[A-Z0-9]+$/;
-const PLANT_INPUT = 'input[role="combobox"], input.q-field__input[type="search"]';
+const PLANT_INPUT = 'input[role="combobox"], input.q-field__input';
 const PLANT_POPUP = '.q-menu, .q-select__dialog';
 
 async function plantSearchInput(report, field) {
   const inputs = await visibleItems(field.and(report.locator(PLANT_INPUT)).or(field.locator(PLANT_INPUT)));
   if (inputs.length > 1) throw new FlowError('Campo de busca do filtro Plant ambíguo.');
   return inputs[0] || null;
+}
+
+async function reopenPlantMenu(control) {
+  if (await control.getAttribute('aria-expanded') === 'false') {
+    await control.press('ArrowDown', { timeout: 5000 });
+  }
 }
 
 async function linkedPlantMenu(report, control) {
@@ -307,8 +313,23 @@ async function listPlantCodes(report) {
   const control = input || field;
   if (await control.getAttribute('aria-expanded') !== 'true') await control.click({ timeout: 15000 });
   try {
-    if (input && await input.isEditable() && await input.inputValue()) await input.fill('');
-    const menu = await waitFor(() => plantMenu(report, control), 15000);
+    const findMenu = () => plantMenu(report, control);
+    let menu;
+    if (input && await input.isEditable()) {
+      if (await input.inputValue()) await input.fill('');
+      // Clearing the search can close the popup or leave it empty until a query.
+      await reopenPlantMenu(control);
+      menu = await waitFor(findMenu, 3000).catch(error => {
+        if (!(error instanceof WaitTimeout)) throw error;
+        return null;
+      });
+      if (!menu) {
+        // All eligible Plant codes start with N.
+        await input.fill('N');
+        await reopenPlantMenu(control);
+      }
+    }
+    menu ??= await waitFor(findMenu, 15000);
     return await menu.evaluate(async (root, popupSelector) => {
       const elements = () => [...root.querySelectorAll('*')];
       const popup = root.closest(popupSelector) || root.closest('[role="listbox"]') || root;
@@ -371,24 +392,37 @@ async function exportProductionPlan(report, directory, plantCode, notify = conso
   } else {
     const input = await plantSearchInput(report, plant);
     const control = input || plant;
-    if (await control.getAttribute('aria-expanded') !== 'true') await control.click();
-    if (input && await input.isEditable()) {
-      notify(`Filtrando a lista de plantas por ${plantCode}.`);
-      await input.fill(plantCode);
+    try {
+      if (await control.getAttribute('aria-expanded') !== 'true') await control.click();
+      if (input && await input.isEditable()) {
+        notify(`Filtrando a lista de plantas por ${plantCode}.`);
+        await input.fill(plantCode);
+      }
+      await reopenPlantMenu(control);
+    } catch (error) {
+      if (error.name === 'TimeoutError') throw new FlowError(`O filtro Plant não respondeu ao preparar a seleção de ${plantCode}.`);
+      throw error;
     }
-    const option = await waitFor(async () => {
+    await waitFor(async () => {
       const menu = await plantMenu(report, control, plantCode);
       const namedItems = await visibleItems((menu || report).getByRole('option', { name: plantCode, exact: true }));
       const items = namedItems.length ? namedItems : menu
         ? await visibleItems(menu.getByText(plantCode, { exact: true }))
         : await unlabelledPlantOptions(report, plantCode);
       if (items.length > 1) throw new FlowError(`Opção ${plantCode} ambígua.`);
-      return items[0] || null;
+      if (!items.length) return false;
+      try {
+        await items[0].click({ timeout: 2500 });
+        return true;
+      } catch (error) {
+        // Re-resolve the option if the dropdown changes while the click waits.
+        if (error.name === 'TimeoutError') return false;
+        throw error;
+      }
     }, 15000).catch(error => {
-      if (error instanceof WaitTimeout) throw new FlowError(`Abri o filtro Plant, mas não encontrei a opção ${plantCode}.`);
+      if (error instanceof WaitTimeout) throw new FlowError(`O filtro Plant não apresentou uma opção clicável para ${plantCode}.`);
       throw error;
     });
-    await option.click();
     if (input) {
       await waitFor(async () => await input.getAttribute('aria-expanded') !== 'true', 15000).catch(error => {
         if (error instanceof WaitTimeout) throw new FlowError(`A lista de plantas não fechou após clicar em ${plantCode}.`);

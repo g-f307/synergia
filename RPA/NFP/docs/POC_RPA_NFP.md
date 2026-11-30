@@ -6,29 +6,36 @@ Atualizado em 30/11/2026. A PoC extrai o **Production Plan [R+F]** pelo portal c
 
 | Etapa | O que o executor faz |
 | --- | --- |
-| Autenticação | `RPA/NFP/exportar.cjs` abre o Chromium do Playwright. Com `RPA/.env`, o executor encaminha o comando para o fluxo de login já configurado em `RPA/NFP/linux.cjs`. Sem o arquivo, o operador conclui todo o SSO no navegador. |
+| Autenticação | O executor abre o Chromium do Playwright e aguarda o operador concluir o SSO e o OTP. Em estações com o auxiliar local `RPA/NFP/linux.cjs`, seus módulos e o `RPA/.env` configurado, o comando usa o login assistido da estação. |
 | Navegação | Abre **My System → N-FP (GERP) → Analysis → Production Plan [R+F]**. Confirma o destino pela rota do relatório e pelos controles de consulta. |
 | Seleção | A execução individual trabalha com códigos `NW` numéricos. Em `--todas`, o executor lê as opções elegíveis do filtro **Plant**, incluindo códigos alfanuméricos que começam com `N`. O período e os demais filtros seguem os valores exibidos no relatório. |
 | Consulta e download | Confirma a plant selecionada, aciona **Search** e espera o carregamento ou a transição do botão **Download** antes de salvar o XLSX. |
 | Consolidação | `RPA/NFP/consolidar.py` verifica a estrutura e as datas das planilhas, consolida os arquivos da rodada e registra a origem de cada linha no JSON. |
 
-O executor principal usa o fluxo local de `RPA/NFP/linux.cjs` para o login assistido e a exportação. O login assistido depende dos arquivos locais de autenticação. Nesse modo, a janela permanece aberta para conferência após o término da coleta. `RPA/NFP/browser.cjs` abre o navegador para inspeção.
-
 ## Executar a PoC
 
-Na raiz do repositório, use a versão de Node indicada em `web/.nvmrc`, as dependências de `web/` e acesso autorizado ao portal corporativo. Para o login assistido, preencha as quatro variáveis de `RPA/.env` e disponibilize a cópia local de `RPA/NFP/linux.cjs`. [Modelo de configuração](../../.env-example)
+Na raiz do repositório, use a versão de Node indicada em `web/.nvmrc`, uma sessão gráfica e acesso autorizado ao portal pela rede corporativa ou VPN. Instale o Chromium correspondente ao Playwright do projeto.
 
 ```bash
 npm ci --prefix web
 node web/node_modules/playwright/cli.js install chromium
 ```
 
-O lote e a conversão manual usam Python 3.12 com `openpyxl`. `RPA/requirements.txt` reúne as dependências do ambiente compartilhado em `RPA/.venv`. O executor usa `NFP_PYTHON` quando definido. Caso contrário, procura `RPA/.venv/bin/python` e usa `python3` se o ambiente compartilhado estiver ausente.
+O lote e a conversão manual usam Python 3.12 com `openpyxl`. Em Linux, instale as dependências do ambiente compartilhado.
 
 ```bash
 python3.12 -m venv RPA/.venv
 RPA/.venv/bin/python -m pip install -r RPA/requirements.txt
 ```
+
+No Windows, para a coleta com SSO no navegador, instale o leitor de planilhas no ambiente local.
+
+```powershell
+py -3.12 -m venv RPA/.venv
+.\RPA\.venv\Scripts\python.exe -m pip install openpyxl==3.1.5
+```
+
+O executor prioriza `NFP_PYTHON`, depois o Python de `RPA/.venv` e, por fim, o Python do sistema. Execute o mesmo comando em qualquer estação preparada. Quando solicitado, conclua o SSO e o OTP na janela aberta.
 
 ```bash
 node RPA/NFP/exportar.cjs --nwm4
@@ -56,11 +63,10 @@ RPA/.venv/bin/python RPA/NFP/consolidar.py \
 
 O piloto real anterior abriu o relatório e baixou XLSX. A planilha da consulta NW5 incluía linhas de outras plantas. A homologação ainda precisa confrontar a grade com o XLSX para o mesmo filtro e confirmar a cobertura por planta e a interpretação dos subtotais.
 
-Nesta raiz, passaram **13 testes sintéticos** de navegação, exportação e consolidação com o Chromium, além do teste rápido de abertura do navegador. O cenário em lote usa três plantas. A validação corporativa após a troca para Chromium e a homologação do login assistido seguem pendentes. [PR da PoC](https://github.com/g-f307/synergia/pull/246)
+Em 30/11/2026, a execução corporativa em Linux com `node RPA/NFP/exportar.cjs --todas` descobriu 19 plantas, baixou 19 XLSX e consolidou 5.658 registros. O resultado ficou como `review_required` pela ausência da planta solicitada em dois arquivos e pelo alerta de fórmula de subtotal. A automação de coleta foi exercitada com o auxiliar de SSO disponível naquela estação. A equivalência dos valores com a API segue em validação.
 
 ```bash
 node --test RPA/NFP/navigation.test.cjs RPA/NFP/export.test.cjs
-node RPA/NFP/linux.cjs --smoke-browser
 ```
 
 Mantenha arquivos operacionais, credenciais, capturas reais e diagnósticos no ambiente autorizado.

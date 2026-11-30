@@ -115,6 +115,42 @@ test('descobre as plantas do menu Quasar sem vínculo válido no campo Plant', {
   } finally { await browser.close(); }
 });
 
+test('recupera a lista de Plant quando limpar o campo fecha o menu e a lista exige busca', { timeout: 25000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext();
+    await context.route('**/*', route => route.fulfill({ contentType: 'text/html', body: `
+      <input id="plant" aria-label="Plant" class="q-field__input" aria-expanded="false" value="NW1">
+      <div id="plants" role="listbox" hidden></div>
+      <table><tr><td>NW9</td></tr></table>
+      <script>
+        function toggle(open) {
+          plants.hidden = !open;
+          plant.setAttribute('aria-expanded', String(open));
+        }
+        function render() {
+          const options = plant.value === 'N' ? ['NW1', 'NW4', 'NWX'] : [];
+          plants.replaceChildren(...options.map(code => {
+            const option = document.createElement('div');
+            option.textContent = code;
+            return option;
+          }));
+        }
+        plant.onclick = () => toggle(true);
+        plant.oninput = () => { toggle(false); render(); };
+        plant.onkeydown = event => {
+          if (event.key === 'ArrowDown') toggle(true);
+          if (event.key === 'Escape') { toggle(false); plant.value = 'NW1'; }
+        };
+      </script>` }));
+    const report = await context.newPage();
+    await report.goto('https://nfp.lge.com/#/nfp/planning/production-plan-rf');
+    assert.deepEqual(await listPlantCodes(report), ['NW1', 'NW4', 'NWX']);
+    assert.equal(await report.locator('#plants').isVisible(), false);
+    assert.equal(await report.getByLabel('Plant').inputValue(), 'NW1');
+  } finally { await browser.close(); }
+});
+
 test('demo local: autenticação fictícia, download e consolidação', { timeout: 25000 }, async () => {
   const { execFileSync } = require('node:child_process');
   const { exportRound, batchPython } = require('./exportar.cjs');
@@ -203,8 +239,11 @@ for plant in ('NW1', 'NWA', 'NW5'):
             }));
           }
           plant.onclick = () => { toggle(true); render(plant.value); };
-          plant.oninput = () => render(plant.value);
-          plant.onkeydown = event => { if (event.key === 'Escape') toggle(false); };
+          plant.oninput = () => { toggle(false); render(plant.value); };
+          plant.onkeydown = event => {
+            if (event.key === 'ArrowDown') toggle(true);
+            if (event.key === 'Escape') toggle(false);
+          };
           search.onclick = () => {
             searched = selected;
             loading.hidden = false;
