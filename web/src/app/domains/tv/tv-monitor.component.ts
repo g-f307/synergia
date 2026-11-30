@@ -4,6 +4,7 @@ import { Subscription } from 'rxjs';
 
 import { ThemeService } from '../../core/theme.service';
 import { sourceDisplayLabel } from '../../shared/i18n/business-labels';
+import { executionContextSummary } from '../../shared/i18n/display-context';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { ApiFailure } from '../../shared/api/api-error';
 import { EXECUTION_OUTCOMES, ExecutionCatalogItem, ExecutionFrame, ExecutionScopeFilters } from '../executions/execution.models';
@@ -146,6 +147,9 @@ export class TvMonitorComponent implements OnInit, OnDestroy {
 
   statusLabel(item: ExecutionCatalogItem): string {
     return this.label(item.outcome);
+  }
+  executionLabel(item: ExecutionCatalogItem): string {
+    return executionContextSummary(this.i18n, item, false);
   }
   label(value: string): string { return this.i18n.t(outcomeLabel(value)); }
 

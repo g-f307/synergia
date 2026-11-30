@@ -61,6 +61,13 @@
             @case ('not_applicable') {
               @if (result.reason_code === 'duplicate') {
                 <syn-state state="empty" [title]="i18n.t('imports.state.duplicate.title')" [message]="i18n.t('imports.state.duplicate.message')">
+                  @if (result.duplicate_of; as origin) {
+                    <dl class="duplicate-origin" [attr.aria-label]="i18n.t('imports.duplicate.originHeading')">
+                      <div><dt>{{ i18n.t('imports.duplicate.submittedBy') }}</dt><dd>{{ duplicateActor(origin) }}</dd></div>
+                      @if (origin.started_at) { <div><dt>{{ i18n.t('imports.duplicate.submittedAt') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(origin.started_at)">{{ i18n.formatDetailDateTime(origin.started_at) }}</time></dd></div> }
+                      <div><dt>{{ i18n.t('imports.duplicate.outcome') }}</dt><dd>{{ duplicateOutcome(origin) }}</dd></div>
+                    </dl>
+                  }
                   @if (result.duplicate_of_execution_id; as previous) { <a class="previous-import" [routerLink]="['/imports',previous]">{{ i18n.t('imports.previousImport') }}</a> }
                 </syn-state>
               } @else {

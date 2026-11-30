@@ -2,6 +2,7 @@ import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiFailure } from '../../shared/api/api-error';
 import { sourceDisplayLabel } from '../../shared/i18n/business-labels';
+import { executionContextSummary, executionFileLabel } from '../../shared/i18n/display-context';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { PaginationComponent, StateComponent } from '../../shared/ui/ui-kit';
 import { ExecutionCatalogFilters, ExecutionCatalogItem } from './execution.models';
@@ -49,10 +50,10 @@ import { profileInput } from '../../shared/i18n/profile-time';
   @else if(!result()?.items?.length){<syn-state state="empty" [title]="i18n.t('executions.emptyTitle')" [message]="i18n.t('executions.empty')"/>}
   @else {
    <div class="results">@for(item of result()!.items;track item.execution_id){
-    <button type="button" class="execution-row" (click)="open(item)">
-     <span class="execution-identity"><strong class="technical">{{item.execution_id}}</strong><small><time [attr.datetime]="i18n.toIsoDateTime(item.started_at)">{{i18n.formatTableDateTime(item.started_at)}}</time></small></span>
+    <button type="button" class="execution-row" [attr.data-execution-id]="item.execution_id" (click)="open(item)">
+     <span class="execution-identity"><strong>{{contextTitle(item)}}</strong><small><time [attr.datetime]="i18n.toIsoDateTime(item.started_at)">{{i18n.formatTableDateTime(item.started_at)}}</time></small></span>
      <span><strong class="status-pill" [attr.data-state]="item.outcome">{{publicState(item)}}</strong><small [attr.title]="item.status">{{technicalState(item)}}</small></span>
-     <span><strong>{{sourceLabel(item.source)}}</strong><small>{{item.file_types.join(', ')||i18n.t('common.notAvailable')}}</small></span>
+     <span><strong>{{sourceLabel(item.source)}}</strong><small>{{fileLabel(item)}}</small></span>
      <span class="row-metric"><strong>{{i18n.formatNumber(item.rows_read)}}</strong><small>{{i18n.t('executions.count.rowsRead')}}</small></span>
      <span class="row-chevron" aria-hidden="true">›</span>
     </button>
@@ -91,6 +92,8 @@ export class ExecutionSearchComponent implements OnInit, OnDestroy {
  technicalState(item:ExecutionCatalogItem):string{return this.i18n.t(executionStatusLabel(item.status))}
  label(value:string):string{return this.i18n.t(outcomeLabel(value))}
  sourceLabel(value:string|null|undefined):string{return sourceDisplayLabel(this.i18n,value,true)}
+ fileLabel(item:ExecutionCatalogItem):string{return executionFileLabel(this.i18n,item.display_context,item.file_count)}
+ contextTitle(item:ExecutionCatalogItem):string{return executionContextSummary(this.i18n,item,false)}
  private filters(page:number):ExecutionCatalogFilters{const date=(bound:'start'|'end')=>{const old=bound==='start'?this.requested.dateFrom:this.requested.dateTo;const value=bound==='start'?this.dateFrom():this.dateTo();return value===profileInput(old,this.i18n.timezone())?old:value};return {...normalizedExecutionFilters({executionId:this.executionId(),organizationId:this.organizationId(),status:this.status(),lifecycle:(this.outcome()||undefined)!==this.requested.outcome?undefined:this.requested.lifecycle,outcome:this.outcome()||undefined,source:this.source(),fileType:this.fileType(),dateFrom:date('start'),dateTo:date('end')},this.i18n.timezone()),page,pageSize:20,sort:this.sort()}}
  private key(f:ExecutionScopeFilters,page:number,sort:string):string{return JSON.stringify({...executionUrlParams(f),page,sort})}
  private page(value:string|null):number{const parsed=Number(value??1);return Number.isInteger(parsed)&&parsed>0?parsed:1}

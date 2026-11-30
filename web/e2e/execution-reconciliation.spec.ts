@@ -83,8 +83,8 @@ test('reconciles 3/2/9 across the real dashboard, catalog, detail and TV, preser
   await assertCut(page);
   await assertCategories(page, '.outcome-totals div');
   await expect(page.locator('.execution-row')).toHaveCount(14);
-  await expect(page.locator('.execution-row').filter({ hasText: 'e2e193-b-' })).toHaveCount(0);
-  await page.locator('.execution-row').filter({ hasText: 'e2e193-a-13' }).click();
+  await expect(page.locator('.execution-row[data-execution-id^="e2e193-b-"]')).toHaveCount(0);
+  await page.locator('.execution-row[data-execution-id="e2e193-a-13"]').click();
   await expect(page.locator('.lifecycle-badge')).toHaveText('Ignoradas por duplicidade');
   await expect(page.locator('.persisted-state')).toHaveAttribute('title', 'duplicate');
   await page.getByRole('button', { name: /voltar ao monitor/i }).click();

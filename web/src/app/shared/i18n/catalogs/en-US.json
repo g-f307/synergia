@@ -1233,5 +1233,17 @@
   "imports.issueReason.invalid_value": "Invalid value in the indicated field.",
   "executions.technicalDetails": "Technical details",
   "business.classificationState.active": "Active",
-  "business.classificationState.closed": "Closed"
+  "business.classificationState.closed": "Closed",
+  "displayContext.fileUnavailable": "File unavailable",
+  "displayContext.filesCount.one": "{count} file",
+  "displayContext.filesCount.other": "{count} files",
+  "displayContext.userUnavailable": "User unavailable",
+  "displayContext.copyId": "Copy technical identifier",
+  "displayContext.copiedId": "Identifier copied",
+  "displayContext.copyFailed": "Could not copy the identifier. Select the code to copy it manually.",
+  "displayContext.technicalId": "Technical identifier",
+  "imports.duplicate.originHeading": "Previous submission",
+  "imports.duplicate.submittedBy": "Submitted by",
+  "imports.duplicate.submittedAt": "Submitted at",
+  "imports.duplicate.outcome": "Outcome"
 }

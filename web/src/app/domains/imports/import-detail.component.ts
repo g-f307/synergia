@@ -5,6 +5,8 @@ import { Subscription } from 'rxjs';
 
 import { SessionService } from '../../core/session.service';
 import { ApiFailure } from '../../shared/api/api-error';
+import { processingStatusLabel } from '../../shared/i18n/business-labels';
+import { DuplicateOriginContext, actorDisplayName } from '../../shared/i18n/display-context';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
 import { BadgeComponent, PaginationComponent, ResponsiveTableComponent, StateComponent, UiState } from '../../shared/ui/ui-kit';
@@ -165,6 +167,8 @@ export class ImportDetailComponent implements OnInit {
   }
 
   refreshResult(): void { this.loadSummary(); this.loadInspections(); this.loadIssues(true); }
+  duplicateActor(origin: DuplicateOriginContext): string { return actorDisplayName(this.i18n, origin.submitted_by_display_name); }
+  duplicateOutcome(origin: DuplicateOriginContext): string { return processingStatusLabel(this.i18n, origin.outcome || origin.status); }
 
   loadIssues(force = false): void {
     if (!this.item()) return;

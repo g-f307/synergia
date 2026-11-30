@@ -1,7 +1,9 @@
-import { Component, HostListener, inject, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
+import { RouteContextService } from '../../core/route-context.service';
 import { ApiFailure } from '../../shared/api/api-error';
 import { permissionDisplayLabel } from '../../shared/i18n/business-labels';
 import { I18nService } from '../../shared/i18n/i18n.service';
@@ -23,6 +25,8 @@ export class AdminUserEditorComponent {
   private readonly api = inject(AdminService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly routeContext = inject(RouteContextService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly id = this.route.snapshot.paramMap.get('userId');
   readonly loading = signal(!!this.id);
   readonly busy = signal(false);
@@ -42,13 +46,16 @@ export class AdminUserEditorComponent {
   lifecycleReason = '';
   private originalEmails = new Map<string, UserEmail>();
 
-  constructor() { if (this.id) this.reload(); }
+  constructor() {
+    this.destroyRef.onDestroy(() => this.routeContext.clear());
+    if (this.id) this.reload();
+  }
 
   reload(): void {
     if (!this.id) return;
     this.loading.set(true);
     this.failure.set(null);
-    this.api.user(this.id).subscribe({
+    this.api.user(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (user) => { this.accept(user); this.loading.set(false); this.loadEffective(); },
       error: (failure: ApiFailure) => { this.failure.set(failure); this.loading.set(false); }
     });
@@ -74,7 +81,7 @@ export class AdminUserEditorComponent {
     const request = this.id && this.user()
       ? this.api.updateUser(this.id, { version: this.user()!.version, display_name: this.displayName.trim(), emails, reason: this.reason.trim() })
       : this.api.createUser({ display_name: this.displayName.trim(), status: this.status, emails, reason: this.reason.trim() });
-    request.subscribe({
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (user) => {
         this.busy.set(false);
         this.reason = '';
@@ -90,7 +97,7 @@ export class AdminUserEditorComponent {
     this.formError.set(null); this.failure.set(null);
     if (this.reason.trim().length < 3) { this.formError.set('adminUi.reasonRequired'); return; }
     this.busy.set(true);
-    this.api.changeUserStatus(this.id, action, this.user()!.version, this.reason.trim()).subscribe({
+    this.api.changeUserStatus(this.id, action, this.user()!.version, this.reason.trim()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (user) => { this.accept(user); this.reason = ''; this.busy.set(false); this.closeLifecycle(); },
       error: (failure: ApiFailure) => { this.busy.set(false); this.failure.set(failure); }
     });
@@ -156,7 +163,7 @@ export class AdminUserEditorComponent {
   loadEffective(): void {
     if (!this.id) return;
     this.effectiveLoading.set(true); this.effectiveFailure.set(null);
-    this.api.effectivePermissions(this.id).subscribe({
+    this.api.effectivePermissions(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => { this.effective.set(result.permissions); this.effectiveLoading.set(false); },
       error: (failure: ApiFailure) => { this.effectiveFailure.set(failure); this.effectiveLoading.set(false); }
     });
@@ -167,6 +174,7 @@ export class AdminUserEditorComponent {
   }
   private accept(user: AdminUser): void {
     this.user.set(user);
+    this.routeContext.setDetail(user.display_name);
     this.displayName = user.display_name;
     this.originalEmails = new Map(
       user.emails.map((email) => [email.email.trim().toLowerCase(), { ...email }])

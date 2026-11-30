@@ -2,10 +2,12 @@ import { Component, DestroyRef, ElementRef, HostListener, computed, effect, inje
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 
+import { RouteContextService } from './core/route-context.service';
 import { SessionService } from './core/session.service';
 import { ThemeService } from './core/theme.service';
 import { NotificationService } from './domains/notifications/notification.service';
 import { BreadcrumbsComponent } from './layout/breadcrumbs.component';
+import { isUuidSegment } from './shared/i18n/display-context';
 import { I18nService } from './shared/i18n/i18n.service';
 import { TranslationKey } from './shared/i18n/i18n.models';
 
@@ -16,6 +18,7 @@ type NavigationContext = Pick<NavigationItem, 'label' | 'icon'> & { detail?: str
 export class AppComponent {
   readonly title = 'SYNERGIA';
   readonly i18n = inject(I18nService);
+  readonly routeContext = inject(RouteContextService);
   readonly session = inject(SessionService);
   readonly theme = inject(ThemeService);
   readonly notifications = inject(NotificationService);
@@ -39,6 +42,8 @@ export class AppComponent {
   ];
   readonly visibleItems = computed(() => this.items.filter((item) => item.implemented && this.session.hasPermission(item.permission)));
 
+  private currentRoutePath = '';
+
   constructor() {
     effect(() => {
       if (this.session.isAuthenticated() && this.session.hasPermission('notification.read')) this.notifications.refreshUnreadCount();
@@ -46,9 +51,15 @@ export class AppComponent {
     });
     this.mobileQuery.addEventListener('change', this.syncMobile);
     this.destroyRef.onDestroy(() => this.mobileQuery.removeEventListener('change', this.syncMobile));
+    this.currentRoutePath = this.router.url.split(/[?#]/)[0];
     this.router.events.pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd)).subscribe((event) => {
+      const nextPath = event.urlAfterRedirects.split(/[?#]/)[0];
       this.menuOpen.set(false);
-      this.tvMode.set(event.urlAfterRedirects.split('?')[0] === '/tv');
+      if (nextPath !== this.currentRoutePath) {
+        this.currentRoutePath = nextPath;
+        this.routeContext.clear();
+      }
+      this.tvMode.set(nextPath === '/tv');
       this.currentNavigation.set(this.navigationContextFor(event.urlAfterRedirects));
       if (this.session.isAuthenticated() && this.session.hasPermission('notification.read')) this.notifications.refreshUnreadCount();
       setTimeout(() => document.getElementById('main-content')?.focus({ preventScroll: true }));
@@ -84,7 +95,8 @@ export class AppComponent {
   navigationDetail(): string | undefined {
     const context = this.currentNavigation();
     const section = context.detailKey ? this.i18n.t(context.detailKey) : undefined;
-    return section && context.detail ? `${section} / ${context.detail}` : section || context.detail;
+    const resolvedDetail = this.routeContext.detailLabel() ?? (isUuidSegment(context.detail) ? undefined : context.detail);
+    return section && resolvedDetail ? `${section} / ${resolvedDetail}` : section || resolvedDetail;
   }
 
   @HostListener('document:keydown.escape')

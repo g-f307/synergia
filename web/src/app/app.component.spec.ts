@@ -1,9 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { NavigationEnd, provideRouter, Router } from '@angular/router';
+import { of, Subject } from 'rxjs';
 
 import { AppComponent } from './app.component';
+import { RouteContextService } from './core/route-context.service';
 import { SessionService } from './core/session.service';
 import { NotificationService } from './domains/notifications/notification.service';
 
@@ -458,5 +459,29 @@ describe('AppComponent', () => {
     profile.set(null);
     fixture.detectChanges();
     expect(accountCopy.textContent?.replace(/\s+/g, ' ').trim()).toBe('Profile');
+  });
+
+  it('preserves readable route context across query parameter changes and clears it on resource change', () => {
+    authenticated.set(true);
+    const router = TestBed.inject(Router);
+    const routeContext = TestBed.inject(RouteContextService);
+    const events = router.events as unknown as Subject<NavigationEnd>;
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+
+    events.next(new NavigationEnd(1, '/executions/exec-1?tab=summary', '/executions/exec-1?tab=summary'));
+    routeContext.setDetail('Fonte N-FP • lote_204.csv • 29/11/2026, 11:00');
+    fixture.detectChanges();
+    expect(routeContext.detailLabel()).toBe('Fonte N-FP • lote_204.csv • 29/11/2026, 11:00');
+
+    // Switching tabs or filters keeps the same pathname and must preserve detailLabel
+    events.next(new NavigationEnd(2, '/executions/exec-1?tab=divergences&severity=error', '/executions/exec-1?tab=divergences&severity=error'));
+    fixture.detectChanges();
+    expect(routeContext.detailLabel()).toBe('Fonte N-FP • lote_204.csv • 29/11/2026, 11:00');
+
+    // Navigating to a different execution or route clears detailLabel
+    events.next(new NavigationEnd(3, '/executions/exec-2?tab=summary', '/executions/exec-2?tab=summary'));
+    fixture.detectChanges();
+    expect(routeContext.detailLabel()).toBeNull();
   });
 });

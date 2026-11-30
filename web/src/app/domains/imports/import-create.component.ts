@@ -4,6 +4,8 @@ import { finalize } from 'rxjs';
 
 import { SessionService } from '../../core/session.service';
 import { ApiFailure } from '../../shared/api/api-error';
+import { processingStatusLabel } from '../../shared/i18n/business-labels';
+import { DuplicateOriginContext, actorDisplayName } from '../../shared/i18n/display-context';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import { TranslationKey } from '../../shared/i18n/i18n.models';
 import { ImportSource, OrganizationOption, UploadPolicy, UploadState, importSources } from './import.models';
@@ -102,6 +104,15 @@ const REJECTION_KEYS: Record<string, TranslationKey> = {
           <h2>{{ stateTitle() }}</h2>
           <p>{{ stateMessage() }}</p>
           @if (rejectionReason()) { <p class="error"><strong>{{ rejectionReason() }}</strong></p> }
+          @if (state() === 'duplicate') {
+            @if (duplicateOrigin(); as origin) {
+              <dl class="duplicate-origin" [attr.aria-label]="i18n.t('imports.duplicate.originHeading')">
+                <div><dt>{{ i18n.t('imports.duplicate.submittedBy') }}</dt><dd>{{ duplicateActor(origin) }}</dd></div>
+                @if (origin.started_at) { <div><dt>{{ i18n.t('imports.duplicate.submittedAt') }}</dt><dd><time [attr.datetime]="i18n.toIsoDateTime(origin.started_at)">{{ i18n.formatDetailDateTime(origin.started_at) }}</time></dd></div> }
+                <div><dt>{{ i18n.t('imports.duplicate.outcome') }}</dt><dd>{{ duplicateOutcome(origin) }}</dd></div>
+              </dl>
+            }
+          }
           @if (state() === 'uploading') {
             <progress [attr.aria-label]="i18n.t('imports.progressLabel')" [value]="progress() ?? undefined" [max]="progress() === null ? undefined : 100">
               {{ progress() === null ? i18n.t('imports.progressUnknown') : progress() + '%' }}
@@ -135,6 +146,7 @@ export class ImportCreateComponent implements OnInit {
   readonly correlationId = signal<string | null>(null);
   readonly rejectionReason = signal('');
   readonly targetExecutionId = signal<string | null>(null);
+  readonly duplicateOrigin = signal<DuplicateOriginContext | null>(null);
   readonly policies = signal<UploadPolicy[]>([]);
   readonly policyLoading = signal(true);
   readonly policyFailure = signal<ApiFailure | null>(null);
@@ -189,6 +201,7 @@ export class ImportCreateComponent implements OnInit {
     this.fileError.set(this.validate(selected));
     this.state.set('idle');
     this.targetExecutionId.set(null);
+    this.duplicateOrigin.set(null);
   }
 
   submit(event: Event): void {
@@ -199,6 +212,8 @@ export class ImportCreateComponent implements OnInit {
     this.progress.set(0);
     this.correlationId.set(null);
     this.rejectionReason.set('');
+    this.targetExecutionId.set(null);
+    this.duplicateOrigin.set(null);
     this.imports.upload(this.source(), file, this.organizationId()).pipe(finalize(() => {
       if (this.state() === 'uploading') this.state.set('inspecting');
     })).subscribe({
@@ -234,12 +249,18 @@ export class ImportCreateComponent implements OnInit {
     return '';
   }
 
+  duplicateActor(origin: DuplicateOriginContext): string { return actorDisplayName(this.i18n, origin.submitted_by_display_name); }
+  duplicateOutcome(origin: DuplicateOriginContext): string { return processingStatusLabel(this.i18n, origin.outcome || origin.status); }
+
   private handleFailure(failure: ApiFailure): void {
     this.correlationId.set(failure.correlationId);
     const inspectionRejection = failure.code in REJECTION_KEYS;
     this.rejectionReason.set(inspectionRejection ? this.i18n.t(REJECTION_KEYS[failure.code]) : '');
     const executionId = String(failure.details?.['execution_id'] ?? '');
     const duplicateId = String(failure.details?.['duplicate_of_execution_id'] ?? '');
+    const rawOrigin = failure.details?.['duplicate_of'];
+    const origin = rawOrigin && typeof rawOrigin === 'object' ? (rawOrigin as DuplicateOriginContext) : null;
+    this.duplicateOrigin.set(failure.kind === 'conflict' && failure.code === 'duplicate_file' ? origin : null);
     this.targetExecutionId.set(duplicateId || executionId || null);
     this.state.set(failure.kind === 'conflict' && failure.code === 'duplicate_file'
       ? 'duplicate'

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
+import { RouteContextService } from '../../core/route-context.service';
 import { ApiFailure } from '../../shared/api/api-error';
 import { AdminUser } from './admin.models';
 import { AdminService } from './admin.service';
@@ -209,5 +210,39 @@ describe('AdminUserEditorComponent', () => {
     expect(getComputedStyle(root.querySelector('.admin-record-form') as HTMLElement).borderTopWidth).toBe('0px');
     expect(getComputedStyle(root.querySelector('.admin-change-section') as HTMLElement).borderTopWidth).toBe('0px');
     expect(getComputedStyle(root.querySelector('.admin-lifecycle') as HTMLElement).borderTopWidth).toBe('0px');
+  });
+
+  it('ignores delayed user responses after navigation away without overwriting route context or throwing NG0911', () => {
+    const delayed = new Subject<AdminUser>();
+    const api = {
+      user: jasmine.createSpy().and.returnValue(delayed.asObservable()),
+      createUser: jasmine.createSpy(),
+      updateUser: jasmine.createSpy(),
+      changeUserStatus: jasmine.createSpy(),
+      effectivePermissions: jasmine.createSpy().and.returnValue(of({ user_id: id, permissions: [] })),
+      associations: jasmine.createSpy().and.returnValue(of(emptyPage)),
+      groups: jasmine.createSpy().and.returnValue(of(emptyPage)),
+      roles: jasmine.createSpy().and.returnValue(of(emptyPage)),
+      permissions: jasmine.createSpy().and.returnValue(of([])),
+      organizations: jasmine.createSpy().and.returnValue(of(emptyPage))
+    };
+    TestBed.configureTestingModule({
+      imports: [AdminUserEditorComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ userId: id }) } } },
+        { provide: AdminService, useValue: api }
+      ]
+    });
+    const routeContext = TestBed.inject(RouteContextService);
+    const fixture = TestBed.createComponent(AdminUserEditorComponent);
+    fixture.detectChanges();
+
+    // User navigates away before the delayed user response arrives
+    fixture.destroy();
+    routeContext.setDetail('Novo contexto ativo');
+
+    expect(() => delayed.next(user())).not.toThrow();
+    expect(routeContext.detailLabel()).toBe('Novo contexto ativo');
   });
 });
