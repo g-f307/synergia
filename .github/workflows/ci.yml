@@ -351,9 +351,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validar configuração
-        run: docker compose config
+        run: |
+          docker compose config
+          docker compose --profile nfp config > /dev/null
       - name: Construir imagens
-        run: docker compose build
+        run: |
+          docker compose build
+          docker compose --profile nfp build nfp-worker
       - name: Conferir SBOM contra a imagem final do backend
         run: python scripts/security_release.py sbom --backend-image synergia-backend:local
       - name: Verificar vulnerabilidades do backend
@@ -370,6 +374,26 @@ jobs:
           format: table
           severity: CRITICAL,HIGH
           exit-code: "1"
+      - name: Verificar vulnerabilidades do nfp-worker
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: synergia-nfp-worker:local
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Gerar SBOM CycloneDX do nfp-worker
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: synergia-nfp-worker:local
+          format: cyclonedx
+          output: nfp-worker-image-sbom.cdx.json
+          scan-type: image
+      - name: Confirmar runtime headless e UID não-root do nfp-worker
+        run: |
+          test "$(docker run --rm --entrypoint id synergia-nfp-worker:local -u)" = "10001"
+          docker run --rm --entrypoint node synergia-nfp-worker:local -e \
+            "const { chromium } = require('/opt/synergia/web/node_modules/playwright'); (async () => { const b = await chromium.launch({ headless: true, executablePath: process.env.E2E_BROWSER_EXECUTABLE_PATH, args: ['--no-sandbox', '--disable-dev-shm-usage'] }); const p = await b.newPage(); await p.setContent('<h1>ok</h1>'); if (await p.textContent('h1') !== 'ok') process.exit(1); await b.close(); })()"
       - name: Iniciar aplicação completa
         run: docker compose up -d
       - name: Executar smoke test
