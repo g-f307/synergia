@@ -192,6 +192,7 @@ na rede autorizada; não registrar token real em repositório ou evidência.
 | `NFP_RPA_FALLBACK_AFTER_ATTEMPTS` | backend e nfp-worker | 3 | Inteiro positivo de tentativas elegíveis com falha da API antes do fallback RPA automático. |
 | `NFP_RPA_COMMAND` | nfp-worker | vazio | Comando opcional executado pelo worker para rodar o fallback RPA e gerar o JSON `nfp-rpa@1.0.0`. |
 | `NFP_RPA_TIMEOUT_SECONDS` | nfp-worker | 600 | Prazo máximo em segundos por execução do comando RPA no worker. |
+| `NFP_RPA_CONFIG_DIR` | Compose / mount somente no nfp-worker | vazio | Diretório privado opcional contendo `.env` do fallback RPA, montado somente para leitura em `/run/synergia-nfp-rpa` (referenciado por symlink em `/opt/synergia/integrations/nfp-rpa/.env`). |
 | `NFP_BASE_URL` | backend e nfp-worker | vazio | Origem HTTPS sem caminho, query, fragmento ou credencial. |
 | `NFP_TOKEN` | backend e nfp-worker | vazio | Segredo Bearer fornecido pela implantação; obrigatório se ativo. |
 | `NFP_HTTP_APPROVED_ORIGIN` | backend e nfp-worker | vazio | HTTP exige correspondência exata com a origem aprovada pela TI. |

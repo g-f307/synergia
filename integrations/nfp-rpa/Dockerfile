@@ -1,3 +1,5 @@
+FROM docker.io/library/node:22-bookworm-slim AS node-runtime
+
 FROM docker.io/library/python:3.12-slim-bookworm
 
 ARG SYNERGIA_BUILD_REVISION=unknown
@@ -13,19 +15,26 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /opt/synergia/backend
 
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         ca-certificates \
         chromium \
         fonts-liberation \
-        nodejs \
-        npm \
+        libglib2.0-0 \
+        libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements-py312.lock requirements-py312.lock
 RUN python -m pip install --no-cache-dir --require-hashes -r requirements-py312.lock \
     && python -m pip check \
-    && python -m pip uninstall --yes pip
+    && python -m pip uninstall --yes pip \
+    && mkdir -p /opt/synergia/backend/.venv/bin \
+    && ln -sf /usr/local/bin/python /opt/synergia/backend/.venv/bin/python
 
 RUN mkdir -p /opt/synergia/web \
     && npm --prefix /opt/synergia/web install --no-save --no-audit --no-fund playwright@1.63.0 \
@@ -39,6 +48,8 @@ RUN groupadd --gid 10001 --system synergia \
         /var/lib/synergia/avatars \
         /var/lib/synergia/email-capture \
         /opt/synergia/integrations/nfp-rpa/downloads \
+        /run/synergia-nfp-rpa \
+    && ln -s /run/synergia-nfp-rpa/.env /opt/synergia/integrations/nfp-rpa/.env \
     && chown -R synergia:synergia /var/lib/synergia /opt/synergia/integrations
 
 COPY --chown=synergia:synergia backend/app app

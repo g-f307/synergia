@@ -184,6 +184,10 @@ services:
       NFP_RPA_COMMAND: ${NFP_RPA_COMMAND:-node /opt/synergia/integrations/nfp-rpa/src/export.cjs --all}
     volumes:
       - synergia-application-data:/var/lib/synergia
+      - type: bind
+        source: ${NFP_RPA_CONFIG_DIR:-/dev/null}
+        target: /run/synergia-nfp-rpa
+        read_only: true
     depends_on:
       postgres:
         condition: service_healthy
