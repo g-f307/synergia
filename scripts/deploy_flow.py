@@ -225,7 +225,11 @@ class ApplyWorkflow:
                     or isinstance(manifest["revision"], str)
                     and REVISION.fullmatch(manifest["revision"])
                 )
-                or set(manifest["images"]) != {"backend", "web", "postgres"}
+                or set(manifest["images"])
+                not in (
+                    {"backend", "web", "postgres"},
+                    {"backend", "web", "postgres", "nfp-worker"},
+                )
                 or not all(
                     IMAGE_ID.fullmatch(value) for value in manifest["images"].values()
                 )
@@ -306,7 +310,7 @@ class ApplyWorkflow:
                 original_config = copy.deepcopy(self.config)
                 self.before = {
                     name: self.runtime(self.containers[name])
-                    for name in ("postgres", "backend", "web")
+                    for name in ("postgres", "backend", "web", "nfp-worker")
                     if name in self.containers
                 }
                 if self.before:
@@ -329,7 +333,7 @@ class ApplyWorkflow:
                             "use a separate database procedure"
                         )
                 atomic_json(self.release_dir / "before-runtime.json", self.before)
-                for name in ("backend", "web"):
+                for name in ("backend", "web", "nfp-worker"):
                     if name in self.before:
                         self.run(
                             [
@@ -353,7 +357,11 @@ class ApplyWorkflow:
                 ):
                     if name not in services:
                         continue
-                    kind = "web" if name == "web" else "backend"
+                    kind = (
+                        "web"
+                        if name == "web"
+                        else ("nfp-worker" if name == "nfp-worker" else "backend")
+                    )
                     services[name]["image"] = (
                         f"synergia-{kind}:deploy-{operation['id']}"
                     )
@@ -363,12 +371,15 @@ class ApplyWorkflow:
                         ] = chosen
                 self.save_config()
                 store.stage(operation, "build")
+                build_targets = ["backend", "web"]
+                if "nfp-worker" in services and "build" in services["nfp-worker"]:
+                    build_targets.append("nfp-worker")
                 self.compose(
-                    "build", "backend", "web", step="build candidate", timeout=1800
+                    "build", *build_targets, step="build candidate", timeout=1800
                 )
                 images = {
                     name: self.inspect_image(services[name]["image"], revision=chosen)
-                    for name in ("backend", "web")
+                    for name in build_targets
                 }
                 if not self.before:
                     self.run(
@@ -386,7 +397,15 @@ class ApplyWorkflow:
                     service["image"] = images[
                         "web"
                         if name == "web"
-                        else ("postgres" if name == "postgres" else "backend")
+                        else (
+                            "postgres"
+                            if name == "postgres"
+                            else (
+                                "nfp-worker"
+                                if name == "nfp-worker" and "nfp-worker" in images
+                                else "backend"
+                            )
+                        )
                     ]
                 self.save_config()
                 # Catch source edits while Docker was reading the build contexts.
@@ -643,6 +662,13 @@ class ApplyWorkflow:
                 raise DeploymentError(
                     f"verification: {name} published ports differ from release"
                 )
+        if "nfp-worker" in images and "nfp-worker" in self.containers:
+            if self.containers["nfp-worker"]["State"] == "running":
+                runtime = self.runtime(self.containers["nfp-worker"])
+                if runtime["image"] != images["nfp-worker"]:
+                    raise DeploymentError(
+                        "verification: nfp-worker image differs from candidate"
+                    )
         if self.ledger() != migrations:
             raise DeploymentError(
                 "verification: migration history differs from release"

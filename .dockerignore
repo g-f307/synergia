@@ -16,6 +16,11 @@ docs
 data
 observability
 web
+RPA
+integrations/nfp-rpa/.env
+integrations/nfp-rpa/downloads
+integrations/nfp-rpa/src/downloads
+integrations/nfp-rpa/**/diagnostic*.json*
 !database/migrations
 !scripts/apply_migrations.py
 !backend/app

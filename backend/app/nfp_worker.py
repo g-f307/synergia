@@ -33,6 +33,13 @@ from app.nfp_contract import (
     validate_response,
 )
 from app.nfp_repository import NfpRepository
+from app.nfp_rpa_contract import RPA_ADAPTER
+from app.nfp_rpa_fallback import (
+    NfpRpaFallbackConfig,
+    maybe_run_automatic_fallback,
+    run_rpa_command,
+)
+from app.nfp_rpa_repository import NfpRpaRepository
 from app.nfp_storage import read_artifact, write_artifact
 from app.nfp_sync import SyncRepository
 from app.observability.telemetry import (
@@ -223,8 +230,21 @@ async def _collect(repo, collection, config, root, transport):
             raise NfpError("nfp_units_incomplete")
 
 
-async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=None):
-    if not config.enabled:
+async def run_once(
+    repo: NfpRepository,
+    config: NfpConfig,
+    root,
+    *,
+    transport=None,
+    rpa_config: NfpRpaFallbackConfig | None = None,
+    rpa_runner=run_rpa_command,
+):
+    rpa_cfg = (
+        rpa_config
+        if rpa_config is not None
+        else NfpRpaFallbackConfig.from_environment(os.environ)
+    )
+    if not config.enabled and not rpa_cfg.enabled:
         return None
     # Session lock is retained on a separate autocommit connection, not a long
     # transaction. Process death closes it; another worker resumes persisted state.
@@ -235,9 +255,18 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
             return None
         try:
             with repo.connect() as c:
-                collection = c.execute("""SELECT * FROM synergia.nfp_collections
+                if config.enabled and rpa_cfg.enabled:
+                    executor_filter = ""
+                elif rpa_cfg.enabled:
+                    executor_filter = "AND executor = 'nfp-rpa:fallback'"
+                else:
+                    executor_filter = "AND executor <> 'nfp-rpa:fallback'"
+                collection = c.execute(
+                    f"""SELECT * FROM synergia.nfp_collections
                     WHERE state IN ('queued','collecting','processing')
-                    ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
+                    {executor_filter}
+                    ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED"""
+                ).fetchone()
                 if collection is None:
                     return None
                 c.execute(
@@ -247,6 +276,23 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
                 repo.event(c, collection, "started")
             token = bind_correlation_id(collection["correlation_id"])
             try:
+                if collection.get("executor") == "nfp-rpa:fallback":
+                    if (
+                        collection["adapter_version"] != RPA_ADAPTER
+                        or collection["pipeline_version"] != PIPELINE_VERSION
+                        or collection["rule_catalog_version"] != RULE_CATALOG["version"]
+                    ):
+                        raise NfpError("nfp_contract_version")
+                    rpa_repo = NfpRpaRepository(repo.database_url)
+                    # Revalidate live authorization before running the RPA executor.
+                    rpa_repo.revalidate_collection_actor(collection)
+                    batch = rpa_runner(rpa_cfg)
+                    rpa_repo.complete_queued(
+                        collection=collection,
+                        batch=batch,
+                        storage_root=root,
+                    )
+                    return collection["id"]
                 if (
                     collection["contract_version"] != VERSION
                     or collection["adapter_version"] != VERSION
@@ -295,6 +341,15 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
                 repo.publish(collection, result, root)
             except NfpError as exc:
                 repo.set_incomplete(collection, exc.code)
+                if collection.get("executor") != "nfp-rpa:fallback":
+                    maybe_run_automatic_fallback(
+                        repo,
+                        collection,
+                        exc.code,
+                        root,
+                        runner=rpa_runner,
+                        config=rpa_cfg,
+                    )
             except Exception as exc:
                 repo.set_incomplete(collection, "nfp_processing_failed")
                 safe_log(
@@ -310,13 +365,25 @@ async def run_once(repo: NfpRepository, config: NfpConfig, root, *, transport=No
             lock.execute("SELECT pg_advisory_unlock(234,1)")
 
 
+def resolve_worker_configs(env) -> tuple[NfpConfig, NfpRpaFallbackConfig]:
+    rpa_config = NfpRpaFallbackConfig.from_environment(env)
+    try:
+        api_config = NfpConfig.from_environment(env)
+    except NfpError:
+        if not rpa_config.enabled:
+            raise
+        safe_log(logging.WARNING, "nfp.worker.api_config_invalid_rpa_only")
+        api_config = NfpConfig(enabled=False)
+    return api_config, rpa_config
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     configure_logging()
-    config = NfpConfig.from_environment(os.environ)
-    if not config.enabled:
+    config, rpa_config = resolve_worker_configs(os.environ)
+    if not config.enabled and not rpa_config.enabled:
         safe_log(logging.INFO, "nfp.worker.disabled")
         return
     repo = NfpRepository(os.environ["DATABASE_URL"])
@@ -331,9 +398,9 @@ def main():
 
     async def serve():
         while not stopping:
-            if not args.once:
+            if not args.once and config.enabled:
                 SyncRepository(repo.database_url).tick()
-            await run_once(repo, config, storage_root())
+            await run_once(repo, config, storage_root(), rpa_config=rpa_config)
             if args.once:
                 return
             await asyncio.sleep(2)

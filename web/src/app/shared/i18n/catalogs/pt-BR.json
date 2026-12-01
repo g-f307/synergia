@@ -1216,6 +1216,8 @@
   "nfpSync.help": "Ao ativar e salvar, a carga inicial começa imediatamente. Depois, todos os dias da janela são revisados no horário configurado. Exemplos de fuso: America/Manaus, America/Sao_Paulo. Desativar interrompe novos trabalhos, sem apagar o histórico. A delegação permanece após logout e é bloqueada se o gestor perder as permissões.",
   "nfpSync.save": "Salvar configuração",
   "nfpSync.run": "Sincronizar agora",
+  "nfpSync.runRpa": "Executar fallback RPA",
+  "nfpSync.rpaQueued": "Coleta fallback RPA enfileirada.",
   "nfpSync.details": "Detalhes da coleta",
   "nfpSync.failure": "Não foi possível atender à solicitação. Verifique permissões, horário e fuso. A cobertura não foi considerada completa.",
   "nfpSync.noOrganizations": "Nenhum destino interno disponível para acompanhamento.",

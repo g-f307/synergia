@@ -10,7 +10,7 @@ export interface NfpUnit {
   attempts: number; row_count: number | null; error_code: string | null; plan_version: string | null; duration_ms: number;
 }
 export interface NfpCollection {
-  id: string; organization_id: string; from_date: string; to_date: string; state: NfpState;
+  id: string; organization_id: string; executor?: string | null; from_date: string; to_date: string; state: NfpState;
   organizations: string[] | null; execution_id: string | null; error_code: string | null;
   replay_of: string | null; accepted: number; rejected: number; duplicates: number;
   units_expected: number; units_done: number; units_empty: number; units_failed: number;
@@ -41,6 +41,13 @@ export class NfpService {
     return this.http.put<NfpSyncStatus>(`${this.base}/synchronizations/${encodeURIComponent(id)}`, settings);
   }
   runSync(id: string) { return this.http.post<NfpSyncStatus>(`${this.base}/synchronizations/${encodeURIComponent(id)}/run`, {}); }
+  triggerRpa(organizationId: string, idempotencyKey: string, referenceDate: string) {
+    return this.http.post<{ collection_id: string; state: string }>(`${this.base}/rpa/trigger`, {
+      organization_id: organizationId,
+      idempotency_key: idempotencyKey,
+      reference_date: referenceDate,
+    });
+  }
   configuration() { return this.http.get<NfpConfiguration>(`${this.base}/configuration`); }
   create(request: NfpRequest) { return this.http.post<NfpCollection>(`${this.base}/collections`, request); }
   get(id: string) { return this.http.get<NfpCollection>(`${this.base}/collections/${encodeURIComponent(id)}`); }

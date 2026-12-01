@@ -1,5 +1,14 @@
 # Convenções de versionamento
 
+A API `0.24.0` acrescenta o fallback RPA para a fonte N-FP (`nfp-rpa@1.0.0`,
+#245): `POST /integrations/nfp/rpa/ingest` (`201`, ingestão idempotente de lote
+consolidado) e `POST /integrations/nfp/rpa/trigger` (`202`, enfileiramento
+manual independente da disponibilidade da API principal), ambas sob
+`NFP_RPA_FALLBACK_ENABLED=true` e permissão `import.create`. `CollectionStatus`
+expõe o campo opcional `executor`, e `POST /integrations/nfp/collections/{id}/replay`
+recusa coletas RPA com `409 nfp_replay_not_supported`. Não há migration nova.
+Ver [guia de fallback RPA](nfp-rpa-fallback.md).
+
 A API `0.23.0` acrescenta coleta N-FP, sincronização mensal por gestor e leitura
 autorizada de buckets diários (#234). As migrations `0044` e `0045` são
 aditivas: fila durável, publicações idempotentes, buckets imutáveis, projeção

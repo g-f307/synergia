@@ -478,3 +478,41 @@ def test_provision_database_roles_runs_before_and_after_migrations_via_stdin(
     assert pre_payload["DB_MIGRATOR_PASSWORD"] not in " ".join(pre[1])
     assert pre_payload["DB_RUNTIME_PASSWORD"] not in " ".join(pre[1])
 
+
+def test_deploy_flow_preserves_dedicated_nfp_worker_image(flow_factory):
+    flow = flow_factory()
+    nfp_image = "sha256:" + "7" * 64
+    flow.runner.config["services"]["nfp-worker"] = {
+        "environment": copy.deepcopy(
+            flow.runner.config["services"]["backend"]["environment"]
+        ),
+        "image": "synergia-nfp-worker:local",
+        "build": {
+            "context": flow.runner.config["services"]["backend"]["build"]["context"],
+            "dockerfile": "integrations/nfp-rpa/Dockerfile",
+        },
+    }
+    original = flow.runner.run
+
+    def run(args, *, step, timeout=60, input_text=None):
+        if step == "resolve immutable image" and "synergia-nfp-worker:" in args[-1]:
+            return json.dumps(
+                {
+                    "id": nfp_image,
+                    "labels": {"org.opencontainers.image.revision": COMMIT},
+                }
+            )
+        return original(args, step=step, timeout=timeout, input_text=input_text)
+
+    flow.runner.run = run
+    manifest = flow.apply(COMMIT, initialize=True)
+    assert manifest["images"]["nfp-worker"] == nfp_image
+    assert manifest["images"]["nfp-worker"] != manifest["images"]["backend"]
+    saved = private_json(flow.compose_file)
+    assert saved["services"]["nfp-worker"]["image"] == nfp_image
+    assert "build" not in saved["services"]["nfp-worker"]
+    build_call = next(
+        args for args, step in flow.runner.calls if step == "build candidate"
+    )
+    assert "nfp-worker" in build_call
+

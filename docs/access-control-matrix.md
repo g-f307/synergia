@@ -92,6 +92,8 @@ entrar no inventário antes do merge.
 | `PUT /integrations/nfp/synchronizations/{organization_id}` | `nfp.manage + import.create + import.read` | configuração de sincronização | `org` | gestor |
 | `POST /integrations/nfp/synchronizations/{organization_id}/run` | `nfp.manage + import.create + import.read` | sincronização imediata | `org` | gestor |
 | `POST /integrations/nfp/collections` | `import.create` | coleta | `org` | gestor, operador |
+| `POST /integrations/nfp/rpa/ingest` | `import.create` | ingestão de lote consolidado do fallback RPA N-FP | `org` | gestor, operador |
+| `POST /integrations/nfp/rpa/trigger` | `import.create` | acionamento manual do fallback RPA N-FP na fila | `org` | gestor, operador |
 | `GET /integrations/nfp/collections` | `import.read` | coletas | `org` | gestor, analista, operador |
 | `GET /integrations/nfp/collections/{collection_id}` | `import.read` | coleta | `org` | gestor, analista, operador |
 | `POST /integrations/nfp/collections/{collection_id}/resume` | `import.create` | coleta | `org` | gestor, operador |

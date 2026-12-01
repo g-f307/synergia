@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from pathlib import Path
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -24,6 +25,7 @@ from app.imports import OrganizationOptionResponse
 from app.nfp_client import NfpClient, NfpConfig
 from app.nfp_contract import NfpError, discover_organizations
 from app.nfp_repository import NfpRepository
+from app.nfp_rpa_repository import NfpRpaRepository
 from app.nfp_sync import ScheduleInput, SyncRepository
 
 router = APIRouter(prefix="/integrations/nfp", tags=["N-FP"])
@@ -72,6 +74,7 @@ class CollectionUnit(BaseModel):
 class CollectionStatus(BaseModel):
     id: UUID
     organization_id: UUID
+    executor: str | None = None
     from_date: date
     to_date: date
     state: Literal[
@@ -205,13 +208,41 @@ def configuration():
     return result
 
 
+def get_nfp_rpa_repository():
+    url = os.getenv("DATABASE_URL", "")
+    if not url:
+        raise ApiError(
+            503, "nfp_storage_unavailable", "Armazenamento da coleta indisponível"
+        )
+    return NfpRpaRepository(url)
+
+
+def rpa_fallback_enabled() -> None:
+    if os.getenv("NFP_RPA_FALLBACK_ENABLED", "false").strip().lower() != "true":
+        raise ApiError(
+            503,
+            "nfp_rpa_disabled",
+            (
+                "Fallback RPA N-FP desabilitado; habilite "
+                "NFP_RPA_FALLBACK_ENABLED na implantação"
+            ),
+        )
+
+
 def translate_error(exc):
     status = {
         "nfp_not_found": 404,
         "nfp_access_denied": 403,
         "nfp_idempotency_conflict": 409,
         "nfp_not_resumable": 409,
+        "nfp_replay_not_supported": 409,
         "nfp_invalid_period": 422,
+        "nfp_response_contract": 422,
+        "nfp_contract_version": 422,
+        "nfp_invalid_date": 422,
+        "nfp_invalid_value": 422,
+        "nfp_invalid_quantity": 422,
+        "nfp_collection_limit": 413,
     }.get(exc.code, 503)
     return ApiError(status, exc.code, "Não foi possível atender a solicitação N-FP")
 
@@ -486,5 +517,90 @@ def replay_collection(
         return CollectionStatus.model_validate(
             repo.replay(collection_id, actor, payload.idempotency_key)
         )
+    except NfpError as exc:
+        raise translate_error(exc) from None
+
+
+class RpaIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    organization_id: UUID
+    idempotency_key: UUID
+    reference_date: date
+    batch: dict[str, Any]
+
+
+class RpaIngestResponse(BaseModel):
+    collection_id: UUID
+    execution_id: str | None
+    state: str
+    reused_execution: bool
+    accepted: int
+    rejected: int
+    duplicates: int
+    warnings: list[dict[str, Any]]
+    requested_plants: list[str]
+
+
+@router.post(
+    "/rpa/ingest",
+    response_model=RpaIngestResponse,
+    status_code=201,
+    responses=ERRORS,
+    summary="Ingerir lote consolidado do fallback RPA N-FP no pipeline",
+)
+def ingest_rpa_batch(
+    payload: RpaIngestRequest,
+    actor: Creator,
+    repo: Annotated[NfpRpaRepository, Depends(get_nfp_rpa_repository)],
+):
+    rpa_fallback_enabled()
+    storage_root = Path(os.getenv("IMPORT_STORAGE_DIR", ".data/imports"))
+    try:
+        result = repo.ingest(
+            actor=actor,
+            organization_id=payload.organization_id,
+            idempotency_key=payload.idempotency_key,
+            reference_date=payload.reference_date,
+            batch=payload.batch,
+            storage_root=storage_root,
+        )
+        return RpaIngestResponse.model_validate(result)
+    except NfpError as exc:
+        raise translate_error(exc) from None
+
+
+class RpaTriggerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    organization_id: UUID
+    idempotency_key: UUID
+    reference_date: date
+
+
+class RpaTriggerResponse(BaseModel):
+    collection_id: UUID
+    state: str
+
+
+@router.post(
+    "/rpa/trigger",
+    response_model=RpaTriggerResponse,
+    status_code=202,
+    responses=ERRORS,
+    summary="Acionar manualmente a coleta fallback RPA N-FP na fila durável",
+)
+def trigger_rpa_fallback(
+    payload: RpaTriggerRequest,
+    actor: Creator,
+    repo: Annotated[NfpRpaRepository, Depends(get_nfp_rpa_repository)],
+):
+    rpa_fallback_enabled()
+    try:
+        result = repo.enqueue_manual(
+            actor=actor,
+            organization_id=payload.organization_id,
+            idempotency_key=payload.idempotency_key,
+            reference_date=payload.reference_date,
+        )
+        return RpaTriggerResponse.model_validate(result)
     except NfpError as exc:
         raise translate_error(exc) from None
