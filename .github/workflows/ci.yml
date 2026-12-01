@@ -397,7 +397,7 @@ jobs:
             -v "$PWD/integrations/nfp-rpa/tests:/opt/synergia/integrations/nfp-rpa/tests:ro" \
             synergia-nfp-worker:local --test \
             /opt/synergia/integrations/nfp-rpa/tests/navigation.test.cjs \
-            /opt/synergia/integrations/nfp-rpa/tests/export.test.cjs
+            /opt/synergia/integrations/nfp-rpa/tests/export.test.cjs \
       - name: Iniciar aplicação completa
         run: docker compose up -d
       - name: Executar smoke test

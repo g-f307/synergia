@@ -46,7 +46,11 @@ test('OTP alfanumérico preserva caixa e rejeita mensagens', () => {
 });
 for (const [otpHost, emptyErrors, automated = false] of [['otp.lge.com', 0], ['otpauth.lge.com:8090', 0], ['otpauth.lge.com:8090', 1], ['otpauth.lge.com:8090', 2], ['otpauth.lge.com:8090', 0, true], ['otpauth.lge.com:8090', 1, true], ['otpauth.lge.com:8090', 2, true]]) {
 test(`fluxo Linux: OTP ${otpHost}, erros de matrícula=${emptyErrors}, CAPTCHA automático=${automated}`, {timeout: 30000}, async () => {
-  const browser = await chromium.launch({headless: true});
+  const browser = await chromium.launch({
+    headless: true,
+    ...(process.env.E2E_BROWSER_EXECUTABLE_PATH ? { executablePath: process.env.E2E_BROWSER_EXECUTABLE_PATH } : {}),
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
   const context = await browser.newContext();
   const messages = [];
   const notify = text => messages.push(text);
@@ -93,7 +97,7 @@ test(`fluxo Linux: OTP ${otpHost}, erros de matrícula=${emptyErrors}, CAPTCHA a
   try {
     let ocrCalls = 0;
     const pending = login(context, credentials, notify, 10000, {
-      manualCaptcha: !automated,
+      manualCaptcha: automated,
       captchaReader: async image => { assert.ok(Buffer.isBuffer(image) && image.length > 100); ocrCalls++; return 'Ab3dE'; },
     });
     // Attach rejection handler immediately while simulating the manual challenge.
