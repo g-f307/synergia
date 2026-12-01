@@ -648,7 +648,18 @@ async function main(args = process.argv.slice(2)) {
   }
 
   const credentials = args[0].startsWith('--login') || args[0] === '--captcha-auto' ? loadCredentials() : null;
-  const browser = await chromium.launch({ headless: args[0] === '--smoke-browser' });
+  const executablePath = process.env.E2E_BROWSER_EXECUTABLE_PATH || undefined;
+  const headless =
+    args[0] === '--smoke-browser' ||
+    process.env.NFP_RPA_HEADLESS === 'true' ||
+    (process.platform === 'linux' && !process.env.DISPLAY);
+  const browser = await chromium.launch({
+    headless,
+    ...(executablePath ? { executablePath } : {}),
+    ...(headless && process.platform === 'linux'
+      ? { args: ['--no-sandbox', '--disable-dev-shm-usage'] }
+      : {}),
+  });
   const context = await browser.newContext({ viewport: null, acceptDownloads: exportPlant });
   context.setDefaultTimeout(15000);
   const close = () => { browser.close().catch(() => {}); };

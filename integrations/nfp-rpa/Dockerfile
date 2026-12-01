@@ -36,8 +36,8 @@ RUN apt-get update \
 COPY backend/requirements-py312.lock requirements-py312.lock
 RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 --require-hashes -r requirements-py312.lock
 
-COPY integrations/nfp-rpa/requirements-ocr.txt requirements-ocr.txt
-RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 -r requirements-ocr.txt \
+COPY integrations/nfp-rpa/requirements-ocr.lock requirements-ocr.lock
+RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 --require-hashes -r requirements-ocr.lock \
     && python -m pip check \
     && python -m pip uninstall --yes pip \
     && mkdir -p /opt/synergia/backend/.venv/bin \
