@@ -193,7 +193,22 @@ def test_automatic_fallback_eligibility_respects_attempt_threshold_and_error_typ
     )
     assert is_fallback_eligible("nfp_network", 2, cfg) is False
     assert is_fallback_eligible("nfp_network", 3, cfg) is True
-    assert is_fallback_eligible("nfp_units_incomplete", 3, cfg) is True
+    assert is_fallback_eligible("nfp_timeout", 3, cfg) is True
+    assert is_fallback_eligible("nfp_upstream", 3, cfg) is True
+    assert is_fallback_eligible("nfp_rate_limited", 3, cfg) is True
+    assert is_fallback_eligible("nfp_units_incomplete", 3, cfg) is False
+    assert (
+        is_fallback_eligible(
+            "nfp_units_incomplete", 3, cfg, unit_error_codes=("nfp_timeout",)
+        )
+        is True
+    )
+    assert (
+        is_fallback_eligible(
+            "nfp_units_incomplete", 3, cfg, unit_error_codes=("nfp_response_contract",)
+        )
+        is False
+    )
     assert is_fallback_eligible("nfp_credentials", 3, cfg) is True
     assert is_fallback_eligible("nfp_delegation_revoked", 5, cfg) is False
     assert is_fallback_eligible("nfp_contract_version", 5, cfg) is False
