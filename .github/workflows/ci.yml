@@ -398,6 +398,8 @@ jobs:
             synergia-nfp-worker:local --test \
             /opt/synergia/integrations/nfp-rpa/tests/navigation.test.cjs \
             /opt/synergia/integrations/nfp-rpa/tests/export.test.cjs \
+            /opt/synergia/integrations/nfp-rpa/tests/linux.test.cjs \
+            /opt/synergia/integrations/nfp-rpa/tests/ocr.test.cjs
       - name: Iniciar aplicação completa
         run: docker compose up -d
       - name: Executar smoke test

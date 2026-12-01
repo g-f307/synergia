@@ -29,7 +29,19 @@ test(`não submete CAPTCHA quando ${condition}`, {timeout: 45000}, async () => {
   const context = await browser.newContext();
   const image = text => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="50"><rect width="180" height="50" fill="white"/><text x="10" y="35" font-size="28">${text}</text></svg>`).toString('base64');
   try {
-    await context.route('**/*', route => route.fulfill({contentType:'text/html', body:`<img id="photo_imageE" src="${image('k7m3r')}"><input id="answerE"><button onclick="window.submitted=true">Ok</button>`}));
+    const svgBody = text => `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="50"><rect width="180" height="50" fill="white"/><text x="10" y="35" font-size="28">${text}</text></svg>`;
+    await context.route('**/*', route => {
+      if (route.request().url().includes('/captcha.svg')) {
+        return route.fulfill({
+          contentType: 'image/svg+xml',
+          body: svgBody(route.request().url().includes('changed=') ? '12345' : 'k7m3r'),
+        });
+      }
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<img id="photo_imageE" src="http://otpauth.lge.com:8090/captcha.svg"><input id="answerE"><button onclick="window.submitted=true">Ok</button>',
+      });
+    });
     const page = await context.newPage();
     await page.goto('http://otpauth.lge.com:8090/temporary');
 
@@ -37,7 +49,7 @@ test(`não submete CAPTCHA quando ${condition}`, {timeout: 45000}, async () => {
       if (condition === 'uncertain') return null; // OCR falha (imagem ilegível)
       if (condition === 'changed') {
         // Muda a imagem enquanto o OCR tenta ler
-        await page.locator('#photo_imageE').evaluate((el, src) => { el.src = src; }, image('12345'));
+        await page.locator('#photo_imageE').evaluate(el => { el.src = 'http://otpauth.lge.com:8090/captcha.svg?changed=' + Date.now(); });
         await page.locator('#photo_imageE').evaluate(el => el.decode());
       }
       if (condition === 'manual') {
