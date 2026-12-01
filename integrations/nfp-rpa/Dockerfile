@@ -1,0 +1,55 @@
+FROM docker.io/library/python:3.12-slim-bookworm
+
+ARG SYNERGIA_BUILD_REVISION=unknown
+LABEL org.opencontainers.image.revision=$SYNERGIA_BUILD_REVISION
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/opt/synergia/backend \
+    SYNERGIA_BUILD_REVISION=$SYNERGIA_BUILD_REVISION \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+    E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium \
+    NFP_PYTHON=/usr/local/bin/python
+
+WORKDIR /opt/synergia/backend
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        ca-certificates \
+        chromium \
+        fonts-liberation \
+        nodejs \
+        npm \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements-py312.lock requirements-py312.lock
+RUN python -m pip install --no-cache-dir --require-hashes -r requirements-py312.lock \
+    && python -m pip check \
+    && python -m pip uninstall --yes pip
+
+RUN mkdir -p /opt/synergia/web \
+    && npm --prefix /opt/synergia/web install --no-save --no-audit --no-fund playwright@1.63.0 \
+    && npm cache clean --force
+
+RUN groupadd --gid 10001 --system synergia \
+    && useradd --uid 10001 --gid 10001 --system \
+        --home-dir /opt/synergia --no-create-home synergia \
+    && mkdir -p \
+        /var/lib/synergia/imports \
+        /var/lib/synergia/avatars \
+        /var/lib/synergia/email-capture \
+        /opt/synergia/integrations/nfp-rpa/downloads \
+    && chown -R synergia:synergia /var/lib/synergia /opt/synergia/integrations
+
+COPY --chown=synergia:synergia backend/app app
+COPY --chown=synergia:synergia scripts/apply_migrations.py scripts/apply_migrations.py
+COPY --chown=synergia:synergia scripts/provision_db_roles.py scripts/provision_db_roles.py
+COPY --chown=synergia:synergia scripts/container_entrypoint.py scripts/container_entrypoint.py
+COPY --chown=synergia:synergia scripts/smoke_containers.py scripts/smoke_containers.py
+COPY --chown=synergia:synergia database/migrations database/migrations
+COPY --chown=synergia:synergia integrations/nfp-rpa/src /opt/synergia/integrations/nfp-rpa/src
+
+USER 10001:10001
+
+ENTRYPOINT ["python", "scripts/container_entrypoint.py"]
+CMD ["python", "-m", "app.nfp_worker"]

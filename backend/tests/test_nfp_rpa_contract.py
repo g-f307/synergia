@@ -170,3 +170,141 @@ def test_adapt_rpa_batch_rejects_invalid_contract_and_negative_quantity() -> Non
             date(2026, 11, 30),
         )
     assert exc2.value.code == "nfp_invalid_quantity"
+
+
+def test_decimal_quantity_preserves_precision_above_28_digits() -> None:
+    valid_source = {
+        "id": 1,
+        "file": "Production_Plan_NW1.xlsx",
+        "sha256": "a" * 64,
+        "requested_plant": "NW1",
+    }
+    # 37 significant digits (25 integer + 12 fractional): exact fit for numeric(37,12),
+    # well above Python's default 28-digit Decimal context precision.
+    exact_37 = "1234567890123456789012345.123456789012"
+    reconciled = adapt_rpa_batch(
+        {
+            "schema_version": RPA_ADAPTER,
+            "report": "Production Plan [R+F]",
+            "day_format": "MM/DD",
+            "date_columns": ["11/30"],
+            "sources": [valid_source],
+            "records": [
+                {
+                    "source_id": 1,
+                    "source_row": 2,
+                    "plant": "NW1",
+                    "target_id": "000101",
+                    "quantities_by_day": {"11/30": exact_37},
+                }
+            ],
+        },
+        date(2026, 11, 30),
+    )
+    assert reconciled["accepted"][0]["values"]["nfp_daily_quantity"] == exact_37
+
+    # Reject > 25 integer digits or > 12 fractional digits.
+    for invalid in (
+        "10000000000000000000000000",  # 26 integer digits
+        "1.0000000000001",  # 13 fractional digits
+        "NaN",
+        "Infinity",
+        True,
+    ):
+        with pytest.raises(NfpError) as exc:
+            adapt_rpa_batch(
+                {
+                    "schema_version": RPA_ADAPTER,
+                    "report": "Production Plan [R+F]",
+                    "day_format": "MM/DD",
+                    "date_columns": ["11/30"],
+                    "sources": [valid_source],
+                    "records": [
+                        {
+                            "source_id": 1,
+                            "source_row": 2,
+                            "plant": "NW1",
+                            "target_id": "000101",
+                            "quantities_by_day": {"11/30": invalid},
+                        }
+                    ],
+                },
+                date(2026, 11, 30),
+            )
+        assert exc.value.code == "nfp_invalid_quantity"
+
+
+def test_fallback_error_classification_and_worker_config_independence() -> None:
+    from app.nfp_rpa_fallback import NfpRpaFallbackConfig, is_fallback_eligible
+    from app.nfp_worker import resolve_worker_configs
+
+    cfg = NfpRpaFallbackConfig(
+        enabled=True, after_attempts=3, command=("node", "export.cjs")
+    )
+    for code in (
+        "nfp_network",
+        "nfp_timeout",
+        "nfp_upstream",
+        "nfp_rate_limited",
+        "nfp_retry_after_exceeded",
+        "nfp_attempts_exhausted",
+        "nfp_credentials",
+        "nfp_disabled",
+    ):
+        assert is_fallback_eligible(code, 3, cfg) is True
+        assert is_fallback_eligible(code, 2, cfg) is False
+
+    # Contract/deterministic errors must never trigger RPA fallback.
+    for code in (
+        "nfp_response_contract",
+        "nfp_discovery_contract",
+        "nfp_filter_mismatch",
+        "nfp_json",
+        "nfp_forbidden",
+        "nfp_delegation_revoked",
+        "nfp_collection_limit",
+    ):
+        assert is_fallback_eligible(code, 5, cfg) is False
+
+    # nfp_units_incomplete requires failed unit causes and rejects contract errors.
+    assert is_fallback_eligible("nfp_units_incomplete", 3, cfg) is False
+    assert (
+        is_fallback_eligible(
+            "nfp_units_incomplete",
+            3,
+            cfg,
+            unit_error_codes=("nfp_timeout", "nfp_upstream"),
+        )
+        is True
+    )
+    assert (
+        is_fallback_eligible(
+            "nfp_units_incomplete",
+            3,
+            cfg,
+            unit_error_codes=("nfp_timeout", "nfp_response_contract"),
+        )
+        is False
+    )
+
+    # Worker config starts in RPA-only mode even when API is disabled or invalid.
+    api_cfg, rpa_cfg = resolve_worker_configs(
+        {
+            "NFP_ENABLED": "false",
+            "NFP_RPA_FALLBACK_ENABLED": "true",
+            "NFP_RPA_COMMAND": "node export.cjs --all",
+        }
+    )
+    assert api_cfg.enabled is False
+    assert rpa_cfg.enabled is True
+
+    api_cfg2, rpa_cfg2 = resolve_worker_configs(
+        {
+            "NFP_ENABLED": "true",
+            "NFP_BASE_URL": "not-a-valid-url",
+            "NFP_RPA_FALLBACK_ENABLED": "true",
+            "NFP_RPA_COMMAND": "node export.cjs --all",
+        }
+    )
+    assert api_cfg2.enabled is False
+    assert rpa_cfg2.enabled is True

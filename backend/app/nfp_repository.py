@@ -197,6 +197,8 @@ class NfpRepository:
             "execution.reprocess", row["organization_id"]
         ):
             raise NfpError("nfp_not_found")
+        if row.get("executor") == "nfp-rpa:fallback":
+            raise NfpError("nfp_replay_not_supported")
         if row["state"] not in TERMINAL:
             raise NfpError("nfp_not_resumable")
         replay = self.create(

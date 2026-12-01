@@ -4,7 +4,8 @@ Módulo oficial de **fallback via RPA** para a fonte **N-FP (`Production Plan [R
 
 ## Escopo e princípios
 
-- **SSO/OTP assistido pelo operador**: o navegador abre em modo visível para autenticação corporativa. Nenhuma automação/OCR de CAPTCHA ou credencial é armazenada no repositório.
+- **Execução automatizada configurável**: quando `integrations/nfp-rpa/.env` está configurado localmente (a partir de `.env.example`), o fluxo Linux executa autenticação, navegação, extração e consolidação de ponta a ponta; nenhuma credencial real é armazenada no repositório.
+- **Runtime reproduzível em container**: [Dockerfile](Dockerfile) empacota Python 3.12 (`backend/requirements-py312.lock`), Node.js, Playwright e Chromium para o serviço `nfp-worker` do `docker-compose.yml`.
 - **Descoberta dinâmica de plantas**: o lote (`--all` / `--todas`) enumera automaticamente os códigos elegíveis no filtro **Plant** do portal N-FP (GERP) e confirma o ciclo de busca antes de cada download.
 - **Consolidação determinística (`nfp-rpa@1.0.0`)**: `src/consolidate.py` valida integridade ZIP/XLSX, aba `Production_Plan_R+F`, cabeçalhos `MM/DD`, exclusão segura de subtotais `SUMIFS`, deduplicação com proveniências adicionais, conflito explícito de quantidades e alertas (`requested_plant_absent`, `subtotal_formula_null_reference`).
 - **Ingestão no SYNERGIA**: o JSON consolidado pode ser publicado no pipeline existente pelo endpoint privado `POST /integrations/nfp/rpa/ingest` (sob `NFP_RPA_FALLBACK_ENABLED=true`, permissão `import.create` e destino IAM explícito).

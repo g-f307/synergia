@@ -1,5 +1,17 @@
 # Contratos da API
 
+A API `0.24.0` acrescenta o fallback RPA para N-FP (#245):
+`POST /integrations/nfp/rpa/ingest` (`201`, ingestão idempotente de lotes
+`nfp-rpa@1.0.0` com revalidação de delegação e lock atômico por chave e
+fingerprint) e `POST /integrations/nfp/rpa/trigger` (`202`, enfileiramento
+manual na fila durável, consumido pelo `nfp-worker` mesmo quando
+`NFP_ENABLED=false`). Ambas exigem `NFP_RPA_FALLBACK_ENABLED=true` (fail-closed
+`503 nfp_rpa_disabled`) e permissão `import.create` na organização ativa.
+`CollectionStatus` passa a expor `executor` opcional, e
+`POST /integrations/nfp/collections/{collection_id}/replay` retorna
+`409 nfp_replay_not_supported` para coletas `nfp-rpa:fallback`. Ver
+[fallback RPA N-FP](nfp-rpa-fallback.md).
+
 A API `0.20.0` acrescenta a coleta N-FP assíncrona sob `/integrations/nfp`
 (#234), sem alterar uploads manuais ou quantidades de indicadores. Solicitação
 estrita recebe IAM, período inclusivo e UUID idempotente e retorna 202 durável.

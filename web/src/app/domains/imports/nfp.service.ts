@@ -10,7 +10,7 @@ export interface NfpUnit {
   attempts: number; row_count: number | null; error_code: string | null; plan_version: string | null; duration_ms: number;
 }
 export interface NfpCollection {
-  id: string; organization_id: string; from_date: string; to_date: string; state: NfpState;
+  id: string; organization_id: string; executor?: string | null; from_date: string; to_date: string; state: NfpState;
   organizations: string[] | null; execution_id: string | null; error_code: string | null;
   replay_of: string | null; accepted: number; rejected: number; duplicates: number;
   units_expected: number; units_done: number; units_empty: number; units_failed: number;

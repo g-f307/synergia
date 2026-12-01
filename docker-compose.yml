@@ -174,13 +174,14 @@ services:
 
   nfp-worker:
     profiles: [nfp]
-    image: synergia-backend:${SYNERGIA_IMAGE_TAG:-local}
+    image: synergia-nfp-worker:${SYNERGIA_IMAGE_TAG:-local}
     build:
       context: .
-      dockerfile: backend/Dockerfile
+      dockerfile: integrations/nfp-rpa/Dockerfile
     command: ["python", "-m", "app.nfp_worker"]
     environment:
       <<: [*common-backend-environment, *runtime-db-environment, *nfp-environment]
+      NFP_RPA_COMMAND: ${NFP_RPA_COMMAND:-node /opt/synergia/integrations/nfp-rpa/src/export.cjs --all}
     volumes:
       - synergia-application-data:/var/lib/synergia
     depends_on:

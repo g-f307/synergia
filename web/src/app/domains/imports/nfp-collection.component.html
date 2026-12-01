@@ -41,7 +41,7 @@
       <div class="actions">
         @if (canResume()) { <button type="button" [disabled]="busy()" (click)="resume()">{{ i18n.t('nfp.resume') }}</button> }
         @if (item.execution_id && session.hasPermission('import.read')) { <a [routerLink]="['/imports', item.execution_id]">{{ i18n.t('imports.viewResult') }}</a> }
-        @if (finished() && session.hasPermission('execution.reprocess') && session.hasPermission('import.create')) { <button type="button" class="secondary" [disabled]="busy()" (click)="replay()">{{ i18n.t('nfp.replay') }}</button> }
+        @if (finished() && item.executor !== 'nfp-rpa:fallback' && session.hasPermission('execution.reprocess') && session.hasPermission('import.create')) { <button type="button" class="secondary" [disabled]="busy()" (click)="replay()">{{ i18n.t('nfp.replay') }}</button> }
       </div>
     </section>
     @if (item.units.length) {

@@ -74,6 +74,7 @@ class CollectionUnit(BaseModel):
 class CollectionStatus(BaseModel):
     id: UUID
     organization_id: UUID
+    executor: str | None = None
     from_date: date
     to_date: date
     state: Literal[
@@ -234,6 +235,7 @@ def translate_error(exc):
         "nfp_access_denied": 403,
         "nfp_idempotency_conflict": 409,
         "nfp_not_resumable": 409,
+        "nfp_replay_not_supported": 409,
         "nfp_invalid_period": 422,
         "nfp_response_contract": 422,
         "nfp_contract_version": 422,

@@ -8,14 +8,13 @@ import os
 import shlex
 import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from app.authorization import ActorContext
 from app.nfp_contract import NfpError
 from app.nfp_rpa_repository import NfpRpaRepository
 from app.observability.telemetry import safe_log
@@ -23,10 +22,12 @@ from app.observability.telemetry import safe_log
 FALLBACK_ELIGIBLE_ERRORS = frozenset(
     {
         "nfp_network",
-        "nfp_http_status",
-        "nfp_retry_after",
+        "nfp_timeout",
+        "nfp_upstream",
+        "nfp_rate_limited",
+        "nfp_retry_after_exceeded",
+        "nfp_attempts_exhausted",
         "nfp_credentials",
-        "nfp_units_incomplete",
         "nfp_disabled",
     }
 )
@@ -72,14 +73,20 @@ class NfpRpaFallbackConfig:
 
 
 def is_fallback_eligible(
-    error_code: str, attempts: int, config: NfpRpaFallbackConfig
+    error_code: str,
+    attempts: int,
+    config: NfpRpaFallbackConfig,
+    *,
+    unit_error_codes: Iterable[str] = (),
 ) -> bool:
-    return (
-        config.enabled
-        and bool(config.command)
-        and error_code in FALLBACK_ELIGIBLE_ERRORS
-        and attempts >= config.after_attempts
-    )
+    if not config.enabled or not config.command or attempts < config.after_attempts:
+        return False
+    if error_code in FALLBACK_ELIGIBLE_ERRORS:
+        return True
+    if error_code == "nfp_units_incomplete":
+        codes = tuple(c for c in unit_error_codes if c)
+        return bool(codes) and all(c in FALLBACK_ELIGIBLE_ERRORS for c in codes)
+    return False
 
 
 def run_rpa_command(config: NfpRpaFallbackConfig) -> dict[str, Any]:
@@ -134,14 +141,16 @@ def _api_attempts_for_collection(repo: Any, collection: dict[str, Any]) -> int:
     )
 
 
-def _actor_for_collection(collection: dict[str, Any]) -> ActorContext:
-    org_id = UUID(str(collection["organization_id"]))
-    return ActorContext(
-        user_id=UUID(str(collection["requested_by"])),
-        session_id=UUID(str(collection["session_id"])),
-        token_id=None,
-        permissions={"import.create": frozenset({org_id})},
-        correlation_id=UUID(str(collection["correlation_id"])),
+def _failed_unit_error_codes(repo: Any, collection: dict[str, Any]) -> tuple[str, ...]:
+    with repo.connect() as c:
+        rows = c.execute(
+            """SELECT DISTINCT error_code
+            FROM synergia.nfp_collection_units
+            WHERE collection_id = %s AND state = 'failed'""",
+            (collection["id"],),
+        ).fetchall()
+    return tuple(
+        str(row["error_code"]) for row in rows if row.get("error_code") is not None
     )
 
 
@@ -152,24 +161,46 @@ def maybe_run_automatic_fallback(
     storage_root: Path,
     env: Mapping[str, str] | None = None,
     runner=run_rpa_command,
+    config: NfpRpaFallbackConfig | None = None,
 ) -> dict[str, Any] | None:
-    config = NfpRpaFallbackConfig.from_environment(env or os.environ)
+    resolved_config = (
+        config
+        if config is not None
+        else NfpRpaFallbackConfig.from_environment(env or os.environ)
+    )
     attempts = _api_attempts_for_collection(repo, collection)
-    if not is_fallback_eligible(error_code, attempts, config):
+    unit_codes = (
+        _failed_unit_error_codes(repo, collection)
+        if error_code == "nfp_units_incomplete"
+        else ()
+    )
+    if not is_fallback_eligible(
+        error_code, attempts, resolved_config, unit_error_codes=unit_codes
+    ):
         return None
     try:
-        batch = runner(config)
         rpa_repo = NfpRpaRepository(repo.database_url)
+        # Revalidate live authorization and sync revision BEFORE running RPA.
+        live_actor = rpa_repo.revalidate_collection_actor(collection)
+        batch = runner(resolved_config)
         ref_date = collection["to_date"]
         if isinstance(ref_date, str):
             ref_date = date.fromisoformat(ref_date)
+        sync_run_id = (
+            UUID(str(collection["sync_run_id"]))
+            if collection.get("sync_run_id")
+            else None
+        )
+        # Revalidate AGAIN transactionally during publication (locking sync_run).
         result = rpa_repo.ingest(
-            actor=_actor_for_collection(collection),
+            actor=live_actor,
             organization_id=UUID(str(collection["organization_id"])),
             idempotency_key=uuid4(),
             reference_date=ref_date,
             batch=batch,
             storage_root=storage_root,
+            sync_run_id=sync_run_id,
+            revalidate_actor=True,
         )
         safe_log(
             logging.INFO,

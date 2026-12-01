@@ -64,19 +64,41 @@ def _clean_text(value: Any, *, max_len: int = 128) -> str:
     return cleaned
 
 
+MAX_QUANTITY_INT_DIGITS = 25
+MAX_QUANTITY_FRAC_DIGITS = 12
+
+
 def _decimal_quantity(value: Any) -> str:
     if isinstance(value, bool) or not isinstance(value, int | float | str | Decimal):
         raise NfpError("nfp_invalid_quantity")
+    raw = str(value).strip()
+    if not raw or len(raw) > 64:
+        raise NfpError("nfp_invalid_quantity")
     try:
-        dec = Decimal(str(value).strip())
+        dec = Decimal(raw)
     except InvalidOperation:
         raise NfpError("nfp_invalid_quantity") from None
     if not dec.is_finite() or dec < 0:
         raise NfpError("nfp_invalid_quantity")
-    normalized = dec.normalize()
-    if normalized == 0:
+    if dec == 0:
         return "0"
-    return format(normalized, "f")
+    # Canonicalize without Decimal.normalize() so values above the 28-digit
+    # default Decimal context precision are never silently rounded.
+    text = format(dec, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+        int_part, _, frac_part = text.partition(".")
+    else:
+        int_part, frac_part = text, ""
+    int_part = int_part.lstrip("0") or "0"
+    if (
+        len(int_part) > MAX_QUANTITY_INT_DIGITS
+        or len(frac_part) > MAX_QUANTITY_FRAC_DIGITS
+    ):
+        raise NfpError("nfp_invalid_quantity")
+    if int_part == "0" and not frac_part:
+        return "0"
+    return f"{int_part}.{frac_part}" if frac_part else int_part
 
 
 def adapt_rpa_batch(document: Any, reference_date: date) -> dict[str, Any]:

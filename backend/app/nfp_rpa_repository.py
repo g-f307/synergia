@@ -11,7 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.authorization import ActorContext
+from app.authorization import ActorContext, AuthorizationRepository
 from app.business_rules import RULE_CATALOG
 from app.execution import PIPELINE_VERSION
 from app.nfp_contract import NfpError, canonical, digest
@@ -21,6 +21,7 @@ from app.nfp_repository import (
 )
 from app.nfp_rpa_contract import RPA_ADAPTER, adapt_rpa_batch, rpa_pipeline_input
 from app.nfp_storage import write_artifact
+from app.nfp_sync import SyncRepository
 from app.pipeline import run_pipeline_batch
 
 
@@ -30,6 +31,99 @@ class NfpRpaRepository:
 
     def connect(self) -> psycopg.Connection:
         return psycopg.connect(self.database_url, row_factory=dict_row)
+
+    @staticmethod
+    def _lock_idempotency(
+        c: psycopg.Connection, organization_id: UUID, idempotency_key: UUID
+    ) -> None:
+        c.execute(
+            "SELECT pg_advisory_xact_lock("
+            "234, hashtext('rpa_idem:' || %s || ':' || %s))",
+            (str(organization_id), str(idempotency_key)),
+        )
+
+    @staticmethod
+    def _lock_publication(
+        c: psycopg.Connection, organization_id: UUID, fingerprint: str
+    ) -> None:
+        c.execute(
+            "SELECT pg_advisory_xact_lock("
+            "234, hashtext('rpa_pub:' || %s || ':' || %s))",
+            (str(organization_id), fingerprint),
+        )
+
+    def _assert_live_authorization(
+        self,
+        c: psycopg.Connection,
+        *,
+        organization_id: UUID,
+        user_id: UUID,
+        session_id: UUID,
+        correlation_id: UUID,
+        sync_run_id: UUID | None,
+        now: datetime,
+    ) -> ActorContext:
+        active_org = c.execute(
+            "SELECT 1 FROM synergia.iam_organizations WHERE id=%s AND is_active",
+            (organization_id,),
+        ).fetchone()
+        if active_org is None:
+            raise NfpError("nfp_delegation_revoked")
+        if sync_run_id is not None:
+            setting = c.execute(
+                """SELECT s.* FROM synergia.nfp_sync_settings s
+                JOIN synergia.nfp_sync_runs r
+                  ON r.organization_id = s.organization_id AND r.revision = s.revision
+                JOIN synergia.iam_organizations o
+                  ON o.id = s.organization_id AND o.is_active
+                WHERE r.id = %s AND r.state = 'running' AND s.enabled
+                FOR SHARE OF s, r""",
+                (sync_run_id,),
+            ).fetchone()
+            if setting is None:
+                raise NfpError("nfp_delegation_revoked")
+            delegated = SyncRepository(self.database_url).delegation(setting, now)
+            if delegated is None:
+                raise NfpError("nfp_delegation_revoked")
+            return ActorContext(
+                user_id=delegated.user_id,
+                session_id=delegated.session_id,
+                token_id=None,
+                permissions=delegated.permissions,
+                correlation_id=correlation_id,
+            )
+        grants = AuthorizationRepository(self.database_url).delegated_permissions(
+            user_id, now
+        )
+        live_actor = ActorContext(
+            user_id=user_id,
+            session_id=session_id,
+            token_id=None,
+            permissions=grants or {},
+            correlation_id=correlation_id,
+        )
+        if not live_actor.allows("import.create", organization_id):
+            raise NfpError("nfp_delegation_revoked")
+        return live_actor
+
+    def revalidate_collection_actor(
+        self, collection: dict[str, Any], now: datetime | None = None
+    ) -> ActorContext:
+        ts = now or datetime.now(UTC)
+        with self.connect() as c:
+            return self._assert_live_authorization(
+                c,
+                organization_id=UUID(str(collection["organization_id"])),
+                user_id=UUID(str(collection["requested_by"])),
+                session_id=UUID(str(collection["session_id"])),
+                correlation_id=UUID(str(collection["correlation_id"])),
+                sync_run_id=(
+                    UUID(str(collection["sync_run_id"]))
+                    if collection.get("sync_run_id")
+                    else None
+                ),
+                now=ts,
+            )
 
     def _event(
         self,
@@ -71,6 +165,8 @@ class NfpRpaRepository:
         reference_date: date,
         batch: dict[str, Any],
         storage_root: Path,
+        sync_run_id: UUID | None = None,
+        revalidate_actor: bool = False,
     ) -> dict[str, Any]:
         if not actor.allows("import.create", organization_id):
             raise NfpError("nfp_access_denied")
@@ -111,46 +207,40 @@ class NfpRpaRepository:
         )
 
         with self.connect() as c:
-            active_org = c.execute(
-                "SELECT 1 FROM synergia.iam_organizations WHERE id=%s AND is_active",
-                (organization_id,),
-            ).fetchone()
-            if active_org is None:
-                raise NfpError("nfp_access_denied")
+            if revalidate_actor or sync_run_id is not None:
+                actor = self._assert_live_authorization(
+                    c,
+                    organization_id=organization_id,
+                    user_id=actor.user_id,
+                    session_id=actor.session_id,
+                    correlation_id=actor.correlation_id,
+                    sync_run_id=sync_run_id,
+                    now=datetime.now(UTC),
+                )
+            else:
+                active_org = c.execute(
+                    "SELECT 1 FROM synergia.iam_organizations "
+                    "WHERE id=%s AND is_active",
+                    (organization_id,),
+                ).fetchone()
+                if active_org is None:
+                    raise NfpError("nfp_access_denied")
 
-            existing = c.execute(
-                """SELECT * FROM synergia.nfp_collections
-                WHERE organization_id=%s AND idempotency_key=%s""",
-                (organization_id, idempotency_key),
-            ).fetchone()
-            if existing is not None:
-                if existing["request_hash"] != request_hash:
-                    raise NfpError("nfp_idempotency_conflict")
-                return {
-                    "collection_id": existing["id"],
-                    "execution_id": existing["execution_id"],
-                    "state": existing["state"],
-                    "reused_execution": True,
-                    "accepted": existing["accepted"],
-                    "rejected": existing["rejected"],
-                    "duplicates": existing["duplicates"],
-                    "warnings": reconciled["warnings"],
-                    "requested_plants": reconciled["requested_plants"],
-                }
-
+            self._lock_idempotency(c, organization_id, idempotency_key)
             collection_id = uuid4()
             discovery_sha = digest(reconciled["requested_plants"])
-            collection = c.execute(
+            inserted = c.execute(
                 """INSERT INTO synergia.nfp_collections (
                     id, organization_id, requested_by, session_id,
                     correlation_id, executor, idempotency_key, request_hash,
                     from_date, to_date, state, adapter_version,
                     pipeline_version, rule_catalog_version,
-                    organizations, discovery_sha256
+                    organizations, discovery_sha256, sync_run_id
                 ) VALUES (
                     %s, %s, %s, %s, %s, 'nfp-rpa:fallback', %s, %s,
-                    %s, %s, 'processing', %s, %s, %s, %s, %s
-                ) RETURNING *""",
+                    %s, %s, 'processing', %s, %s, %s, %s, %s, %s
+                ) ON CONFLICT (organization_id, idempotency_key) DO NOTHING
+                RETURNING *""",
                 (
                     collection_id,
                     organization_id,
@@ -166,9 +256,31 @@ class NfpRpaRepository:
                     RULE_CATALOG["version"],
                     Jsonb(reconciled["requested_plants"]),
                     discovery_sha,
+                    sync_run_id,
                 ),
             ).fetchone()
+            if inserted is None:
+                existing = c.execute(
+                    """SELECT * FROM synergia.nfp_collections
+                    WHERE organization_id=%s AND idempotency_key=%s""",
+                    (organization_id, idempotency_key),
+                ).fetchone()
+                if existing["request_hash"] != request_hash:
+                    raise NfpError("nfp_idempotency_conflict")
+                return {
+                    "collection_id": existing["id"],
+                    "execution_id": existing["execution_id"],
+                    "state": existing["state"],
+                    "reused_execution": True,
+                    "accepted": existing["accepted"],
+                    "rejected": existing["rejected"],
+                    "duplicates": existing["duplicates"],
+                    "warnings": reconciled["warnings"],
+                    "requested_plants": reconciled["requested_plants"],
+                }
+            collection = inserted
 
+            self._lock_publication(c, organization_id, fingerprint)
             previous = c.execute(
                 """SELECT execution_id FROM synergia.nfp_publications
                 WHERE organization_id=%s AND fingerprint=%s""",
@@ -261,7 +373,8 @@ class NfpRpaRepository:
                 c.execute(
                     """INSERT INTO synergia.nfp_publications (
                         organization_id, fingerprint, collection_id, execution_id
-                    ) VALUES (%s, %s, %s, %s)""",
+                    ) VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (organization_id, fingerprint) DO NOTHING""",
                     (organization_id, fingerprint, collection_id, execution_id),
                 )
 
@@ -330,20 +443,9 @@ class NfpRpaRepository:
             ).fetchone()
             if active_org is None:
                 raise NfpError("nfp_access_denied")
-            existing = c.execute(
-                """SELECT * FROM synergia.nfp_collections
-                WHERE organization_id=%s AND idempotency_key=%s""",
-                (organization_id, idempotency_key),
-            ).fetchone()
-            if existing is not None:
-                if existing["request_hash"] != request_hash:
-                    raise NfpError("nfp_idempotency_conflict")
-                return {
-                    "collection_id": existing["id"],
-                    "state": existing["state"],
-                }
+            self._lock_idempotency(c, organization_id, idempotency_key)
             collection_id = uuid4()
-            collection = c.execute(
+            inserted = c.execute(
                 """INSERT INTO synergia.nfp_collections (
                     id, organization_id, requested_by, session_id,
                     correlation_id, executor, idempotency_key, request_hash,
@@ -352,7 +454,8 @@ class NfpRpaRepository:
                 ) VALUES (
                     %s, %s, %s, %s, %s, 'nfp-rpa:fallback', %s, %s,
                     %s, %s, 'queued', %s, %s, %s
-                ) RETURNING *""",
+                ) ON CONFLICT (organization_id, idempotency_key) DO NOTHING
+                RETURNING *""",
                 (
                     collection_id,
                     organization_id,
@@ -368,7 +471,19 @@ class NfpRpaRepository:
                     RULE_CATALOG["version"],
                 ),
             ).fetchone()
-            self._event(c, collection, "rpa_manual_queued")
+            if inserted is None:
+                existing = c.execute(
+                    """SELECT * FROM synergia.nfp_collections
+                    WHERE organization_id=%s AND idempotency_key=%s""",
+                    (organization_id, idempotency_key),
+                ).fetchone()
+                if existing["request_hash"] != request_hash:
+                    raise NfpError("nfp_idempotency_conflict")
+                return {
+                    "collection_id": existing["id"],
+                    "state": existing["state"],
+                }
+            self._event(c, inserted, "rpa_manual_queued")
         return {"collection_id": collection_id, "state": "queued"}
 
     def complete_queued(
@@ -380,6 +495,11 @@ class NfpRpaRepository:
     ) -> str:
         organization_id = UUID(str(collection["organization_id"]))
         collection_id = UUID(str(collection["id"]))
+        sync_run_id = (
+            UUID(str(collection["sync_run_id"]))
+            if collection.get("sync_run_id")
+            else None
+        )
         ref_date = collection["to_date"]
         if isinstance(ref_date, str):
             ref_date = date.fromisoformat(ref_date)
@@ -408,6 +528,16 @@ class NfpRpaRepository:
             }
         )
         with self.connect() as c:
+            self._assert_live_authorization(
+                c,
+                organization_id=organization_id,
+                user_id=UUID(str(collection["requested_by"])),
+                session_id=UUID(str(collection["session_id"])),
+                correlation_id=UUID(str(collection["correlation_id"])),
+                sync_run_id=sync_run_id,
+                now=datetime.now(UTC),
+            )
+            self._lock_publication(c, organization_id, fingerprint)
             previous = c.execute(
                 """SELECT execution_id FROM synergia.nfp_publications
                 WHERE organization_id=%s AND fingerprint=%s""",
@@ -498,7 +628,8 @@ class NfpRpaRepository:
                 c.execute(
                     """INSERT INTO synergia.nfp_publications (
                         organization_id, fingerprint, collection_id, execution_id
-                    ) VALUES (%s, %s, %s, %s)""",
+                    ) VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (organization_id, fingerprint) DO NOTHING""",
                     (organization_id, fingerprint, collection_id, execution_id),
                 )
             c.execute(
