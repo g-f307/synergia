@@ -1,4 +1,8 @@
 FROM docker.io/library/node:22-bookworm-slim AS node-runtime
+WORKDIR /opt/synergia/web
+COPY integrations/nfp-rpa/package.json integrations/nfp-rpa/package-lock.json ./
+RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund \
+    && npm cache clean --force
 
 FROM docker.io/library/python:3.12-slim-bookworm
 
@@ -20,11 +24,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /opt/synergia/backend
 
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
-RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+COPY --from=node-runtime /opt/synergia/web/node_modules /opt/synergia/web/node_modules
 
 RUN apt-get update \
+    && apt-get upgrade --yes \
     && apt-get install --yes --no-install-recommends \
         ca-certificates \
         chromium \
@@ -42,10 +45,6 @@ RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 --req
     && python -m pip uninstall --yes pip \
     && mkdir -p /opt/synergia/backend/.venv/bin \
     && ln -sf /usr/local/bin/python /opt/synergia/backend/.venv/bin/python
-
-COPY integrations/nfp-rpa/package.json integrations/nfp-rpa/package-lock.json /opt/synergia/web/
-RUN npm --prefix /opt/synergia/web ci --omit=dev --no-audit --no-fund \
-    && npm cache clean --force
 
 RUN groupadd --gid 10001 --system synergia \
     && useradd --uid 10001 --gid 10001 --system \
