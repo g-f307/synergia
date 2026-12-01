@@ -14,8 +14,8 @@ Os arquivos `.txt` mantêm a **intenção de dependências** (faixas compatívei
 | `py312-dev-win` | `backend/requirements-dev-win.txt` | `backend/requirements-dev-py312-win.lock` | Windows nativo Python 3.12 | Desenvolvimento local PowerShell (sem `uvloop`; inclui `colorama` e `tzdata`) |
 | `py312-ai-poc` | `backend/requirements-ai-poc.txt` | `backend/requirements-ai-poc-py312.lock` | Python 3.12 (Ubuntu e Windows) | CI portátil e roteiros das PoCs (`jsonschema`, `openpyxl`, `pydantic`) |
 | `py312-security` | `backend/requirements-security.txt` | `backend/requirements-security-py312.lock` | `docker.io/library/python:3.12-slim` | CI (`security-release`, inclui `pip-audit==2.10.0` e `pip` com hashes) |
-| `py312-nfp-rpa` | `integrations/nfp-rpa/requirements-ocr.txt` | `integrations/nfp-rpa/requirements-ocr.lock` | `docker.io/library/python:3.12-slim-bookworm` | Runtime adicional do `nfp-worker` (`integrations/nfp-rpa/Dockerfile`, instalado com `--require-hashes` + `pip check`) |
-| `node22-nfp-rpa` | `integrations/nfp-rpa/package.json` | `integrations/nfp-rpa/package-lock.json` | `docker.io/library/node:22-bookworm-slim` | Runtime Playwright do `nfp-worker` (`npm ci --omit=dev`), auditado e coberto por SBOM CycloneDX e Trivy no CI |
+| `py312-nfp-rpa` | `integrations/nfp-rpa/requirements-ocr.txt` | `integrations/nfp-rpa/requirements-ocr.lock` | `cgr.dev/chainguard/wolfi-base` (Python 3.12 glibc) | Runtime adicional do `nfp-worker` (`integrations/nfp-rpa/Dockerfile`, instalado com `--require-hashes` + `pip check`) |
+| `node22-nfp-rpa` | `integrations/nfp-rpa/package.json` | `integrations/nfp-rpa/package-lock.json` | `cgr.dev/chainguard/wolfi-base` (`nodejs-22`) | Runtime Playwright do `nfp-worker` (`npm ci --omit=dev`), auditado e coberto por SBOM CycloneDX e Trivy bloqueante no CI |
 
 ## Instalação reprodutível e verificação
 
