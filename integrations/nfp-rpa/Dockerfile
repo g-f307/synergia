@@ -43,6 +43,7 @@ RUN apk update \
         libnspr \
         libnss \
         libstdc++ \
+        libudev \
         libx11 \
         libxcb \
         libxcomposite \
@@ -51,6 +52,7 @@ RUN apk update \
         libxfixes \
         libxkbcommon \
         libxrandr \
+        libxshmfence \
         mesa-gbm \
         pango \
         python-3.12 \
