@@ -345,6 +345,7 @@ async function login(context, credentials, notify = console.log, timeout = 30000
   await fill(await findControl(context, '#USER', 30000, 'sso.lge.com'), credentials.USERNAME_CREDENTIAL);
   await fill(await findControl(context, '#LDAPPASSWORD', 30000, 'sso.lge.com'), credentials.PASSWORD_CREDENTIAL);
   await fill(await findControl(context, '#OTPPASSWORD', 30000, 'sso.lge.com'), otp);
+  await new Promise(resolve => setTimeout(resolve, 2500));
   await (await findControl(context, '#loginSsobtn', 30000, 'sso.lge.com')).loc.click({ noWaitAfter: true });
   const portal = await waitForAuthenticatedPortal(context, 60000);
   await portal.bringToFront();
