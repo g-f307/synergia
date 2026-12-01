@@ -682,8 +682,6 @@ async function main(args = process.argv.slice(2)) {
         console.log(`Iniciando o teste de exportação da plant ${plantCode}.`);
         await exportProductionPlan(report, path.join(__dirname, 'downloads'), plantCode);
       }
-      console.log('Janela mantida aberta para conferência. Feche o navegador ou use Ctrl+C para encerrar.');
-      if (browser.isConnected()) await new Promise(resolve => browser.once('disconnected', resolve));
     }
   } catch (error) {
     if ((args[0].startsWith('--login') || args[0] === '--captcha-auto') && browser.isConnected()) {
@@ -695,8 +693,6 @@ async function main(args = process.argv.slice(2)) {
         console.log('Diagnóstico sem valores salvo em RPA/NFP/diagnostic.json.');
       } catch { console.log('Não foi possível coletar o diagnóstico local.'); }
       console.log(error instanceof FlowError ? error.message : 'A etapa foi interrompida; confira a janela e o diagnóstico local.');
-      console.log('Janela preservada para inspeção. Nenhum login será repetido. Feche o navegador ou use Ctrl+C para encerrar.');
-      if (browser.isConnected()) await new Promise(resolve => browser.once('disconnected', resolve));
     }
     throw error;
   } finally {

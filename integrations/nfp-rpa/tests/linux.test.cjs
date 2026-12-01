@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { chromium } = require('../../web/node_modules/playwright');
-const { allowed, portalReady, loadCredentials, login, openNfp, diagnose, emptyEmployeeNotice, otpCode, fillCaptcha, readOtp } = require('./linux.cjs');
+const { chromium } = require('../../../web/node_modules/playwright');
+const { allowed, portalReady, loadCredentials, login, openNfp, diagnose, emptyEmployeeNotice, otpCode, fillCaptcha, readOtp } = require('../src/linux.cjs');
 
 test('origens exatas, sem aceitar sufixos, portas ou esquemas inesperados', () => {
   assert.equal(allowed('http://sso.lge.com/'), true);
