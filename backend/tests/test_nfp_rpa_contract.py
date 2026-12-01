@@ -344,3 +344,86 @@ def test_fallback_error_classification_and_worker_config_independence() -> None:
     )
     assert api_cfg2.enabled is False
     assert rpa_cfg2.enabled is True
+
+
+def test_adapt_rpa_batch_rejects_unhashable_dates_and_missing_version() -> None:
+    valid_source = {
+        "id": 1,
+        "file": "Production_Plan_NW1.xlsx",
+        "sha256": "a" * 64,
+        "requested_plant": "NW1",
+    }
+    for bad_cols in ([[]], [{}], [123]):
+        with pytest.raises(NfpError) as exc:
+            adapt_rpa_batch(
+                {
+                    "schema_version": RPA_ADAPTER,
+                    "report": "Production Plan [R+F]",
+                    "day_format": "MM/DD",
+                    "date_columns": bad_cols,
+                    "sources": [valid_source],
+                    "records": [],
+                },
+                date(2026, 11, 30),
+            )
+        assert exc.value.code == "nfp_invalid_date"
+
+    for bad_version in (None, ""):
+        payload = {
+            "report": "Production Plan [R+F]",
+            "day_format": "MM/DD",
+            "date_columns": ["11/30"],
+            "sources": [valid_source],
+            "records": [],
+        }
+        if bad_version is not None:
+            payload["schema_version"] = bad_version
+        with pytest.raises(NfpError) as exc2:
+            adapt_rpa_batch(payload, date(2026, 11, 30))
+        assert exc2.value.code == "nfp_contract_version"
+
+
+def test_run_rpa_command_terminates_process_group_on_timeout(tmp_path: Path) -> None:
+    import os
+    import sys
+    import time
+
+    from app.nfp_rpa_fallback import NfpRpaFallbackConfig, run_rpa_command
+
+    pid_file = tmp_path / "child.pid"
+    script = (
+        "import pathlib, subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid)); "
+        "time.sleep(60)"
+    )
+    cfg = NfpRpaFallbackConfig(
+        enabled=True,
+        after_attempts=3,
+        command=(sys.executable, "-c", script),
+        timeout_seconds=1,
+    )
+    with pytest.raises(NfpError) as exc:
+        run_rpa_command(cfg)
+    assert exc.value.code == "nfp_rpa_timeout"
+
+    if pid_file.is_file():
+        child_pid = int(pid_file.read_text().strip())
+
+        def _is_alive(pid: int) -> bool:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            status_path = Path(f"/proc/{pid}/status")
+            if status_path.is_file():
+                for line in status_path.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("State:") and "Z" in line:
+                        return False
+            return True
+
+        for _ in range(20):
+            if not _is_alive(child_pid):
+                break
+            time.sleep(0.05)
+        assert not _is_alive(child_pid)

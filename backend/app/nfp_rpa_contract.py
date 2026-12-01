@@ -49,6 +49,8 @@ def resolve_mmdd_dates(
         raise NfpError("nfp_response_contract")
     resolved: dict[str, date] = {}
     for label in date_columns:
+        if not isinstance(label, str):
+            raise NfpError("nfp_invalid_date")
         if label in resolved:
             raise NfpError("nfp_response_contract")
         resolved[label] = _resolve_single_mmdd(label, reference_date)
@@ -120,7 +122,7 @@ def adapt_rpa_batch(document: Any, reference_date: date) -> dict[str, Any]:
     if document.get("day_format") != "MM/DD":
         raise NfpError("nfp_response_contract")
     schema_version = document.get("schema_version")
-    if schema_version is not None and schema_version != RPA_ADAPTER:
+    if schema_version != RPA_ADAPTER:
         raise NfpError("nfp_contract_version")
 
     raw_sources = document.get("sources")

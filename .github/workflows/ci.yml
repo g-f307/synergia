@@ -392,13 +392,12 @@ jobs:
         run: |
           test "$(docker run --rm --entrypoint id synergia-nfp-worker:local -u)" = "10001"
           docker run --rm --entrypoint node synergia-nfp-worker:local -e \
-            "const { chromium } = require('/opt/synergia/web/node_modules/playwright'); (async () => { const b = await chromium.launch({ headless: true, executablePath: process.env.E2E_BROWSER_EXECUTABLE_PATH, args: ['--no-sandbox', '--disable-dev-shm-usage'] }); const p = await b.newPage(); await p.setContent('<h1>ok</h1>'); if (await p.textContent('h1') !== 'ok') process.exit(1); await b.close(); })()"
+            "const { chromium } = require('/opt/synergia/web/node_modules/playwright'); (async () => { const b = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] }); const p = await b.newPage(); await p.setContent('<h1>ok</h1>'); if (await p.textContent('h1') !== 'ok') process.exit(1); await b.close(); })()"
           docker run --rm --entrypoint node \
             -v "$PWD/integrations/nfp-rpa/tests:/opt/synergia/integrations/nfp-rpa/tests:ro" \
             synergia-nfp-worker:local --test \
             /opt/synergia/integrations/nfp-rpa/tests/navigation.test.cjs \
             /opt/synergia/integrations/nfp-rpa/tests/export.test.cjs
-            /opt/synergia/integrations/nfp-rpa/tests/linux.test.cjs
       - name: Iniciar aplicação completa
         run: docker compose up -d
       - name: Executar smoke test

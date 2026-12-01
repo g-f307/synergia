@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import shlex
+import signal
 import subprocess
 import tempfile
 from collections.abc import Iterable, Mapping
@@ -89,6 +90,39 @@ def is_fallback_eligible(
     return False
 
 
+def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+    """Terminate the entire process session/group and reap the leader."""
+    if os.name == "posix":
+        try:
+            pgid = os.getpgid(proc.pid)
+        except ProcessLookupError:
+            pgid = None
+        if pgid is not None:
+            try:
+                os.killpg(pgid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            # Ensure no descendant in the session/group survives after leader exit.
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            return
+    proc.kill()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def run_rpa_command(config: NfpRpaFallbackConfig) -> dict[str, Any]:
     if not config.enabled or not config.command:
         raise NfpError("nfp_rpa_disabled")
@@ -98,19 +132,22 @@ def run_rpa_command(config: NfpRpaFallbackConfig) -> dict[str, Any]:
         child_env = os.environ.copy()
         child_env["NFP_RPA_OUTPUT_JSON"] = str(output_path)
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 list(config.command),
                 shell=False,
                 env=child_env,
-                timeout=config.timeout_seconds,
-                check=False,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
+                start_new_session=(os.name == "posix"),
             )
-        except subprocess.TimeoutExpired:
-            raise NfpError("nfp_rpa_timeout") from None
         except OSError:
             raise NfpError("nfp_rpa_failed") from None
+        try:
+            proc.communicate(timeout=config.timeout_seconds)
+        except subprocess.TimeoutExpired:
+            _terminate_process_group(proc)
+            raise NfpError("nfp_rpa_timeout") from None
         if proc.returncode != 0 or not output_path.is_file():
             raise NfpError("nfp_rpa_failed")
         try:
