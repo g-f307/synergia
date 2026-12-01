@@ -203,10 +203,46 @@ def test_decimal_quantity_preserves_precision_above_28_digits() -> None:
     )
     assert reconciled["accepted"][0]["values"]["nfp_daily_quantity"] == exact_37
 
-    # Reject > 25 integer digits or > 12 fractional digits.
+    # Trailing zeros beyond scale 12 on otherwise valid values normalize cleanly.
+    reconciled_tz = adapt_rpa_batch(
+        {
+            "schema_version": RPA_ADAPTER,
+            "report": "Production Plan [R+F]",
+            "day_format": "MM/DD",
+            "date_columns": ["11/30"],
+            "sources": [valid_source],
+            "records": [
+                {
+                    "source_id": 1,
+                    "source_row": 2,
+                    "plant": "NW1",
+                    "target_id": "000102",
+                    "quantities_by_day": {"11/30": "0.00000000000100000"},
+                },
+                {
+                    "source_id": 1,
+                    "source_row": 3,
+                    "plant": "NW1",
+                    "target_id": "000103",
+                    "quantities_by_day": {"11/30": "1000.00000000000000000"},
+                },
+            ],
+        },
+        date(2026, 11, 30),
+    )
+    by_target = {
+        item["values"]["nfp_target_id"]: item["values"]["nfp_daily_quantity"]
+        for item in reconciled_tz["accepted"]
+    }
+    assert by_target == {"000102": "0.000000000001", "000103": "1000"}
+
+    # Reject > 25 integer digits, > 12 fractional digits, or extreme exponents
+    # BEFORE any string expansion.
     for invalid in (
         "10000000000000000000000000",  # 26 integer digits
         "1.0000000000001",  # 13 fractional digits
+        "1e100000000",  # extreme positive exponent
+        "1e-100000000",  # extreme negative exponent
         "NaN",
         "Infinity",
         True,

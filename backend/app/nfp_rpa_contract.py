@@ -82,8 +82,24 @@ def _decimal_quantity(value: Any) -> str:
         raise NfpError("nfp_invalid_quantity")
     if dec == 0:
         return "0"
-    # Canonicalize without Decimal.normalize() so values above the 28-digit
-    # default Decimal context precision are never silently rounded.
+    # Validate effective magnitude and scale from the Decimal digit tuple BEFORE
+    # calling format(dec, "f"), preventing huge allocations on inputs like 1e100000000
+    # while never rounding values above Python's 28-digit default Decimal precision.
+    tup = dec.as_tuple()
+    if not isinstance(tup.exponent, int):
+        raise NfpError("nfp_invalid_quantity")
+    digits = list(tup.digits)
+    exp = tup.exponent
+    while len(digits) > 1 and digits[-1] == 0:
+        digits.pop()
+        exp += 1
+    int_digits = len(digits) + exp if (len(digits) + exp) > 0 else 1
+    frac_digits = -exp if exp < 0 else 0
+    if (
+        int_digits > MAX_QUANTITY_INT_DIGITS
+        or frac_digits > MAX_QUANTITY_FRAC_DIGITS
+    ):
+        raise NfpError("nfp_invalid_quantity")
     text = format(dec, "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")
@@ -91,11 +107,6 @@ def _decimal_quantity(value: Any) -> str:
     else:
         int_part, frac_part = text, ""
     int_part = int_part.lstrip("0") or "0"
-    if (
-        len(int_part) > MAX_QUANTITY_INT_DIGITS
-        or len(frac_part) > MAX_QUANTITY_FRAC_DIGITS
-    ):
-        raise NfpError("nfp_invalid_quantity")
     if int_part == "0" and not frac_part:
         return "0"
     return f"{int_part}.{frac_part}" if frac_part else int_part

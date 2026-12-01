@@ -1,0 +1,10 @@
+# Optional N-FP RPA credentials overlay. Supply a private host directory outside
+# this repository containing .env (copied from integrations/nfp-rpa/.env.example).
+# Without this overlay, nfp-worker still starts cleanly in API-only mode.
+services:
+  nfp-worker:
+    volumes:
+      - type: bind
+        source: ${NFP_RPA_CONFIG_DIR:?Set NFP_RPA_CONFIG_DIR to a private directory containing .env}
+        target: /run/synergia-nfp-rpa
+        read_only: true

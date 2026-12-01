@@ -318,7 +318,8 @@ def test_rpa_worker_runs_with_api_disabled_and_enforces_live_delegation(
     assert row["state"] == "completed"
     assert row["execution_id"] is not None
 
-    # 2. Pausing sync while RPA executor is running blocks publication.
+    # 2a. Active scheduler collection succeeds via automatic RPA fallback without
+    # colliding with unique index nfp_sync_day(sync_run_id, from_date).
     sync_repo = SyncRepository(nfp_repo.database_url)
     now = datetime.now(UTC)
     sync_repo.configure(
@@ -338,6 +339,31 @@ def test_rpa_worker_runs_with_api_disabled_and_enforces_live_delegation(
             (sync_col["id"],),
         )
 
+    active_sync_result = maybe_run_automatic_fallback(
+        nfp_repo,
+        sync_col,
+        "nfp_timeout",
+        storage,
+        config=rpa_cfg,
+        runner=lambda _cfg: _rpa_batch(19),
+    )
+    assert active_sync_result is not None
+    assert active_sync_result["state"] == "completed"
+    assert active_sync_result["collection_id"] != sync_col["id"]
+    with psycopg.connect(nfp_repo.database_url, row_factory=psycopg.rows.dict_row) as c:
+        orig_preserved = c.execute(
+            "SELECT id, sync_run_id FROM synergia.nfp_collections WHERE id=%s",
+            (sync_col["id"],),
+        ).fetchone()
+        fallback_row = c.execute(
+            "SELECT id, sync_run_id, state FROM synergia.nfp_collections WHERE id=%s",
+            (active_sync_result["collection_id"],),
+        ).fetchone()
+    assert orig_preserved["sync_run_id"] == sync_col["sync_run_id"]
+    assert fallback_row["sync_run_id"] is None
+    assert fallback_row["state"] == "completed"
+
+    # 2b. Pausing sync while RPA executor is running blocks publication.
     def _pause_mid_flight(_cfg):
         sync_repo.configure(
             manager_actor,

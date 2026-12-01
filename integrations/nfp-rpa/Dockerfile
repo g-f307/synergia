@@ -8,9 +8,13 @@ LABEL org.opencontainers.image.revision=$SYNERGIA_BUILD_REVISION
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/opt/synergia/backend \
+    HOME=/tmp \
+    XDG_CONFIG_HOME=/tmp/.config \
+    XDG_CACHE_HOME=/tmp/.cache \
     SYNERGIA_BUILD_REVISION=$SYNERGIA_BUILD_REVISION \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
     E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium \
+    NFP_RPA_HEADLESS=true \
     NFP_PYTHON=/usr/local/bin/python
 
 WORKDIR /opt/synergia/backend
@@ -39,8 +43,8 @@ RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 -r re
     && mkdir -p /opt/synergia/backend/.venv/bin \
     && ln -sf /usr/local/bin/python /opt/synergia/backend/.venv/bin/python
 
-RUN mkdir -p /opt/synergia/web \
-    && npm --prefix /opt/synergia/web install --no-save --no-audit --no-fund playwright@1.63.0 \
+COPY integrations/nfp-rpa/package.json integrations/nfp-rpa/package-lock.json /opt/synergia/web/
+RUN npm --prefix /opt/synergia/web ci --omit=dev --no-audit --no-fund \
     && npm cache clean --force
 
 RUN groupadd --gid 10001 --system synergia \

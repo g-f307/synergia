@@ -98,7 +98,16 @@ async function main(args, notify = console.log) {
 
   const python = all ? await batchPython() : null;
   const executablePath = process.env.E2E_BROWSER_EXECUTABLE_PATH || undefined;
-  const browser = await chromium.launch({ headless: false, ...(executablePath ? { executablePath } : {}) });
+  const headless =
+    process.env.NFP_RPA_HEADLESS === 'true' ||
+    (process.platform === 'linux' && !process.env.DISPLAY);
+  const browser = await chromium.launch({
+    headless,
+    ...(executablePath ? { executablePath } : {}),
+    ...(headless && process.platform === 'linux'
+      ? { args: ['--no-sandbox', '--disable-dev-shm-usage'] }
+      : {}),
+  });
   try {
     const context = await browser.newContext({ viewport: null, acceptDownloads: true });
     const page = await context.newPage();

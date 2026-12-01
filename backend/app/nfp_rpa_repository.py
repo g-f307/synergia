@@ -229,16 +229,19 @@ class NfpRpaRepository:
             self._lock_idempotency(c, organization_id, idempotency_key)
             collection_id = uuid4()
             discovery_sha = digest(reconciled["requested_plants"])
+            # Keep sync_run_id NULL on the fallback row so it never collides
+            # with unique index nfp_sync_day(sync_run_id, from_date).
+            # Authorization and sync-revision locking were enforced above.
             inserted = c.execute(
                 """INSERT INTO synergia.nfp_collections (
                     id, organization_id, requested_by, session_id,
                     correlation_id, executor, idempotency_key, request_hash,
                     from_date, to_date, state, adapter_version,
                     pipeline_version, rule_catalog_version,
-                    organizations, discovery_sha256, sync_run_id
+                    organizations, discovery_sha256
                 ) VALUES (
                     %s, %s, %s, %s, %s, 'nfp-rpa:fallback', %s, %s,
-                    %s, %s, 'processing', %s, %s, %s, %s, %s, %s
+                    %s, %s, 'processing', %s, %s, %s, %s, %s
                 ) ON CONFLICT (organization_id, idempotency_key) DO NOTHING
                 RETURNING *""",
                 (
@@ -256,7 +259,6 @@ class NfpRpaRepository:
                     RULE_CATALOG["version"],
                     Jsonb(reconciled["requested_plants"]),
                     discovery_sha,
-                    sync_run_id,
                 ),
             ).fetchone()
             if inserted is None:
