@@ -1,6 +1,8 @@
 .git
 .env
 .env.*
+integrations/gmes-oqc/.env
+integrations/gmes-oqc/downloads/
 .github
 .venv
 **/.venv
