@@ -233,7 +233,7 @@ async function refreshCaptcha(frame) {
   } catch (error) {
     // Se falhar, ignora e tenta o JavaScript
   }
-  
+
   // Fallback: chama a função JavaScript diretamente
   try {
     await frame.evaluate(() => {
@@ -348,7 +348,7 @@ async function login(context, credentials, notify = console.log, timeout = 30000
   await (await findControl(context, '#loginSsobtn', 30000, 'sso.lge.com')).loc.click({ noWaitAfter: true });
   const portal = await waitForAuthenticatedPortal(context, 60000);
   await portal.bringToFront();
-  
+
   // Fecha abas que não sejam o portal (OTP, SSO, etc.)
   for (const page of context.pages()) {
     if (page !== portal && page !== start) {
@@ -357,7 +357,7 @@ async function login(context, credentials, notify = console.log, timeout = 30000
       } catch {}
     }
   }
-  
+
   notify('Login confirmado no portal. Nenhuma exportação iniciada.');
   return portal;
 }
@@ -611,34 +611,34 @@ function loginReporter(directory) {
 
 async function main(args = process.argv.slice(2)) {
   process.umask(0o077);
-  
+
   // Flags de login (agora com nome claro)
   const loginMode = ['--login', '--captcha-auto'].includes(args[0]);
-  
+
   // Captcha sempre resolvido pelo OCR local, tendo igualmente ao GERP.
   const autoCaptcha = true;
-  
+
   // Extrai o número da plant de argumentos como --nw1, --nwm1, --nwm10, etc.
   const plantNumber = /^--nwm?(\d+)$/.exec(args[1] || '')?.[1];
   const allPlants = args[1] === '--todas';
   const plantCode = plantNumber ? `NW${plantNumber}` : 'NW1';
-  
+
   // Validação de argumentos
   const validLoginArgs = loginMode && (
     args.length === 1 ||
     (args.length === 2 && (allPlants || plantNumber || ['--navigation-only', '--export-nw1'].includes(args[1])))
   );
   const validCheckArgs = args.length === 1 && ['--check', '--smoke-browser'].includes(args[0]);
-  
+
   if (!validLoginArgs && !validCheckArgs) {
     console.log('Uso: node RPA/NFP/linux.cjs --check | --smoke-browser | (--login | --captcha-auto) [--todas | --nwm<número> | --navigation-only]');
     return;
   }
-  
+
   const { exportRound, batchPython } = require('./export.cjs');
   const python = allPlants ? await batchPython() : null;
   const exportPlant = loginMode && args[1] !== '--navigation-only';
-  
+
   if (args[0] === '--check') {
     loadCredentials();
     console.log('Credenciais obrigatórias presentes (valores não exibidos).');
@@ -646,7 +646,7 @@ async function main(args = process.argv.slice(2)) {
     console.log(fs.existsSync(path.join(__dirname, '..', '.venv', 'bin', 'python')) ? 'Ambiente OCR local presente.' : 'Ambiente OCR ausente; a leitura automática exigirá instalação.');
     return;
   }
-  
+
   const credentials = args[0].startsWith('--login') || args[0] === '--captcha-auto' ? loadCredentials() : null;
   const browser = await chromium.launch({ headless: args[0] === '--smoke-browser' });
   const context = await browser.newContext({ viewport: null, acceptDownloads: exportPlant });
@@ -654,7 +654,7 @@ async function main(args = process.argv.slice(2)) {
   const close = () => { browser.close().catch(() => {}); };
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
-  
+
   try {
     if (args[0] === '--smoke-browser') {
       const page = await context.newPage();

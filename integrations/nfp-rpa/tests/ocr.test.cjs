@@ -28,7 +28,7 @@ test(`não submete CAPTCHA quando ${condition}`, {timeout: 15000}, async () => {
     await context.route('**/*', route => route.fulfill({contentType:'text/html', body:`<img id="photo_imageE" src="${image('k7m3r')}"><input id="answerE"><button onclick="window.submitted=true">Ok</button>`}));
     const page = await context.newPage();
     await page.goto('http://otpauth.lge.com:8090/temporary');
-    
+
     const reader = async () => {
       if (condition === 'uncertain') return null; // OCR falha (imagem ilegível)
       if (condition === 'changed') {
