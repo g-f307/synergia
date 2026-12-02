@@ -1,5 +1,11 @@
 # Convenções de versionamento
 
+A API `0.26.0` acrescenta a integração híbrida GMES/OQC (#249), com RPA Total
+Decision como canal principal e API GMES Local como canal complementar:
+endpoints `/integrations/gmes-oqc/*` (incluindo cancelamento seguro), permissão
+`gmes.manage` (migration aditiva `0047`), worker dedicado `gmes-worker` e aba
+própria `/integrations/gmes-oqc` no Angular. Ver [guia GMES/OQC](gmes-oqc-integration.md).
+
 A API `0.25.0` adiciona a integração GERP OQC WIP Check (#242). As rotas
 `/integrations/gerp/*` expõem agendamento, execução manual, cancelamento,
 progresso e leitura paginada da publicação `gerp-wip-rpa@1.0.0`. A migration

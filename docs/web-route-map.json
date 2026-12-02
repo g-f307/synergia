@@ -195,6 +195,50 @@
       "owner": "domains/imports"
     },
     {
+      "id": "gmes-sync",
+      "route": "/integrations/gmes-oqc",
+      "status": "implemented",
+      "issue": 249,
+      "prototype_pages": [],
+      "menu": "gmesSync.title",
+      "permission": "import.read",
+      "scope": "org",
+      "evidence": ["web/src/app/domains/imports/gmes.service.ts"],
+      "endpoints": [
+        {"method": "GET", "path": "/integrations/gmes-oqc/configuration", "permission": "import.read"},
+        {"method": "GET", "path": "/integrations/gmes-oqc/source-organizations", "permission": "import.read"},
+        {"method": "GET", "path": "/integrations/gmes-oqc/synchronizations/organizations", "permission": "import.read"},
+        {"method": "GET", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}", "permission": "import.read"},
+        {"method": "PUT", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}", "permission": "gmes.manage + import.create + import.read"},
+        {"method": "POST", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}/run", "permission": "gmes.manage + import.create + import.read"},
+        {"method": "POST", "path": "/integrations/gmes-oqc/rpa/trigger", "permission": "import.create"},
+        {"method": "GET", "path": "/integrations/gmes-oqc/collections", "permission": "import.read"}
+      ],
+      "url_state": [],
+      "states": ["loading", "empty", "error", "forbidden", "unavailable"],
+      "owner": "domains/imports"
+    },
+    {
+      "id": "gmes-detail",
+      "route": "/integrations/gmes-oqc/collections/:collectionId",
+      "status": "implemented",
+      "issue": 249,
+      "prototype_pages": [],
+      "menu": null,
+      "permission": "import.read",
+      "scope": "org",
+      "evidence": ["web/src/app/domains/imports/gmes.service.ts"],
+      "endpoints": [
+        {"method": "GET", "path": "/integrations/gmes-oqc/collections/{collection_id}", "permission": "import.read"},
+        {"method": "GET", "path": "/integrations/gmes-oqc/collections/{collection_id}/production-facts", "permission": "business.read"},
+        {"method": "POST", "path": "/integrations/gmes-oqc/collections/{collection_id}/resume", "permission": "import.create"},
+        {"method": "POST", "path": "/integrations/gmes-oqc/collections/{collection_id}/replay", "permission": "execution.reprocess + import.create"}
+      ],
+      "url_state": ["collectionId"],
+      "states": ["loading", "empty", "partial", "error", "forbidden", "unavailable"],
+      "owner": "domains/imports"
+    },
+    {
       "id": "import-detail",
       "route": "/imports/:executionId",
       "status": "implemented",

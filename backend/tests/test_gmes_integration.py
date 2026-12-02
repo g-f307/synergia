@@ -1,0 +1,271 @@
+"""Unit tests for GMES/OQC hybrid integration (RPA primary + GMES API complementary)."""
+
+from __future__ import annotations
+
+import sys
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from app.gmes_client import GmesApiClient, GmesApiConfig
+from app.gmes_contract import (
+    GMES_RPA_SCHEMA_VERSION,
+    GmesError,
+    calendar_month_window,
+    digest,
+    filter_raw_production_status_rows,
+    parse_non_negative_decimal,
+    partition_date_range,
+    validate_rpa_manifest,
+)
+from app.gmes_reconciliation import reconcile_gmes_channels
+from app.gmes_rpa_runner import GmesRpaConfig, run_gmes_rpa
+from app.main import create_app
+
+
+def test_calendar_month_window_and_partitions() -> None:
+    assert calendar_month_window(date(2026, 3, 31)) == (
+        date(2026, 2, 28),
+        date(2026, 3, 31),
+    )
+    assert calendar_month_window(date(2026, 12, 2)) == (
+        date(2026, 11, 2),
+        date(2026, 12, 2),
+    )
+    parts = partition_date_range(date(2026, 11, 2), date(2026, 11, 16), max_days=7)
+    assert parts == [
+        (date(2026, 11, 2), date(2026, 11, 8)),
+        (date(2026, 11, 9), date(2026, 11, 15)),
+        (date(2026, 11, 16), date(2026, 11, 16)),
+    ]
+
+
+def test_parse_non_negative_decimal_rejects_invalid_and_extreme_exponents() -> None:
+    assert parse_non_negative_decimal("245.5") == Decimal("245.5")
+    assert parse_non_negative_decimal(None) is None
+    with pytest.raises(GmesError):
+        parse_non_negative_decimal(-1)
+    with pytest.raises(GmesError):
+        parse_non_negative_decimal(True)
+    with pytest.raises(GmesError):
+        parse_non_negative_decimal("1e99999")
+
+
+def test_validate_rpa_manifest_requires_schema_version_and_valid_fields() -> None:
+    valid = {
+        "schema_version": GMES_RPA_SCHEMA_VERSION,
+        "status": "ok",
+        "collected_at": "2026-12-02T20:00:00+00:00",
+        "organization": "ALL",
+        "period_from": "2026-11-02",
+        "period_to": "2026-12-02",
+        "searched_rows": 22,
+        "xlsx_filename": "total-decision.xlsx",
+        "xlsx_sha256": "a" * 64,
+        "discovered_organizations": ["NW1", "NWH"],
+        "source_org_ids": ["220922"],
+    }
+    parsed = validate_rpa_manifest(valid)
+    assert parsed["schema_version"] == GMES_RPA_SCHEMA_VERSION
+    assert parsed["searched_rows"] == 22
+
+    missing_version = {k: v for k, v in valid.items() if k != "schema_version"}
+    with pytest.raises(GmesError) as exc:
+        validate_rpa_manifest(missing_version)
+    assert exc.value.code == "gmes_response_contract"
+
+
+def test_filter_raw_production_status_rows_excludes_totals() -> None:
+    rows = [
+        {"FLAG": "1-TOTAL", "WORK_ORDER_NAME": "TOTAL"},
+        {"FLAG": "2-SUBTOTAL", "WORK_ORDER_NAME": "SUB"},
+        {"FLAG": "3-RAW", "WORK_ORDER_NAME": "WO-001"},
+    ]
+    filtered = filter_raw_production_status_rows(rows)
+    assert [r["WORK_ORDER_NAME"] for r in filtered] == ["WO-001"]
+
+
+def test_reconcile_detects_test_invisible_and_api_ok_masking_hold() -> None:
+    rpa_lots = [
+        {"WO_NAME": "WO-HOLD", "TOTAL_DECISION_RESULT": None, "HOLD_QTY": "471"},
+        {"WO_NAME": "WO-TEST", "TOTAL_DECISION_RESULT": "TEST", "HOLD_QTY": "0"},
+        {"WO_NAME": "WO-OK", "TOTAL_DECISION_RESULT": "OK", "HOLD_QTY": "0"},
+    ]
+    api_ps = [
+        {
+            "ORGANIZATION_CODE": "NW1",
+            "WORK_ORDER_NAME": "WO-HOLD",
+            "OQC_RSLT": "OK",
+            "FINISH_QTY": 499,
+        },
+        {
+            "ORGANIZATION_CODE": "NW1",
+            "WORK_ORDER_NAME": "WO-TEST",
+            "OQC_RSLT": None,
+            "FINISH_QTY": 20,
+        },
+        {
+            "ORGANIZATION_CODE": "NWH",
+            "WORK_ORDER_NAME": "WO-OK",
+            "OQC_RSLT": "OK",
+            "FINISH_QTY": 500,
+        },
+        {
+            "ORGANIZATION_CODE": "NW1",
+            "WORK_ORDER_NAME": "WO-NO-LOT",
+            "OQC_RSLT": None,
+            "FINISH_QTY": 120,
+        },
+    ]
+    api_pw = [
+        {
+            "ORGANIZATION_CODE": "NW1",
+            "WORK_ORDER_NAME": "WO-HOLD",
+            "PRODUCTION_PLAN_QTY": 500,
+            "OQC_OK_QTY": 28,
+            "OQC_HOLD_QTY": 0,
+        },
+        {
+            "ORGANIZATION_CODE": "NW1",
+            "WORK_ORDER_NAME": "WO-TEST",
+            "PRODUCTION_PLAN_QTY": 20,
+            "OQC_OK_QTY": 0,
+            "OQC_HOLD_QTY": 0,
+        },
+        {
+            "ORGANIZATION_CODE": "NWH",
+            "WORK_ORDER_NAME": "WO-OK",
+            "PRODUCTION_PLAN_QTY": 500,
+            "OQC_OK_QTY": 500,
+            "OQC_HOLD_QTY": 0,
+        },
+    ]
+
+    result = reconcile_gmes_channels(
+        rpa_lots=rpa_lots,
+        api_prod_status_rows=api_ps,
+        api_pom_wo_rows=api_pw,
+        rpa_available=True,
+        api_available=True,
+    )
+    by_wo = {f.workorder_number: f for f in result.facts}
+    assert by_wo["WO-HOLD"].reconciliation_status == "oqc_rslt_masked_conflict"
+    assert by_wo["WO-TEST"].reconciliation_status == "matched_rpa"
+    assert by_wo["WO-OK"].reconciliation_status == "matched_rpa"
+    assert by_wo["WO-NO-LOT"].reconciliation_status == "api_only_no_oqc_lot"
+    assert result.summary["conflicts"]["oqc_rslt_masked_by_api"] == 1
+    assert result.summary["conflicts"]["test_lots_null_in_api"] == 1
+    assert result.summary["api_coverage"]["matched_with_rpa"] == 3
+    assert result.summary["api_coverage"]["api_only_without_oqc_lot"] == 1
+
+
+def test_gmes_api_client_security_and_error_handling() -> None:
+    with pytest.raises(GmesError) as exc:
+        GmesApiConfig.from_environment(
+            {
+                "GMES_API_ENABLED": "true",
+                "GMES_API_BASE_URL": "http://internal.example.invalid:8001",
+                "GMES_API_TOKEN": "tok-1",
+            }
+        )
+    assert exc.value.code == "gmes_configuration"
+
+    cfg = GmesApiConfig.from_environment(
+        {
+            "GMES_API_ENABLED": "true",
+            "GMES_API_BASE_URL": "http://internal.example.invalid:8001",
+            "GMES_API_HTTP_APPROVED_ORIGIN": "http://internal.example.invalid:8001",
+            "GMES_API_TOKEN": "tok-1",
+            "GMES_API_ATTEMPTS": "1",
+        }
+    )
+
+    def handler_401(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"detail": "unauthorized"})
+
+    client_401 = GmesApiClient(
+        cfg, transport=httpx.MockTransport(handler_401), sleep_fn=lambda _: None
+    )
+    with pytest.raises(GmesError) as exc_401:
+        client_401.discover_organizations()
+    assert exc_401.value.code == "gmes_credentials"
+
+    def handler_ok(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/gmes/org-combo":
+            return httpx.Response(
+                200, json={"data": [{"CBO_CODE": "220922", "CBO_NAME": "[NW1] AZ_LTV"}]}
+            )
+        return httpx.Response(200, json={"data": []})
+
+    client_ok = GmesApiClient(
+        cfg, transport=httpx.MockTransport(handler_ok), sleep_fn=lambda _: None
+    )
+    orgs = client_ok.discover_organizations()
+    assert orgs == [{"organization_id": "220922", "organization_name": "[NW1] AZ_LTV"}]
+
+
+def test_gmes_rpa_runner_fail_closed_and_success(tmp_path: Path) -> None:
+    with pytest.raises(GmesError) as exc:
+        run_gmes_rpa(
+            GmesRpaConfig(enabled=False),
+            from_date=date(2026, 12, 1),
+            to_date=date(2026, 12, 2),
+        )
+    assert exc.value.code == "gmes_rpa_disabled"
+
+    fake_script = tmp_path / "fake_rpa.py"
+    fake_script.write_text(
+        """
+import hashlib, json, os
+from pathlib import Path
+out = Path(os.environ["GMES_RPA_OUTPUT_DIR"])
+xlsx = out / "total-decision.xlsx"
+xlsx.write_bytes(b"fake-xlsx-bytes")
+manifest = {
+    "schema_version": "gmes-rpa@1.0.0",
+    "status": "ok",
+    "collected_at": "2026-12-02T20:00:00+00:00",
+    "organization": "ALL",
+    "period_from": os.environ["GMES_RPA_PERIOD_FROM"],
+    "period_to": os.environ["GMES_RPA_PERIOD_TO"],
+    "searched_rows": 1,
+    "xlsx_filename": "total-decision.xlsx",
+    "xlsx_sha256": hashlib.sha256(b"fake-xlsx-bytes").hexdigest(),
+    "discovered_organizations": ["NW1"],
+}
+Path(os.environ["GMES_RPA_MANIFEST_JSON"]).write_text(json.dumps(manifest),
+encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    cfg = GmesRpaConfig(
+        enabled=True, command=(sys.executable, str(fake_script)), timeout_seconds=30
+    )
+    outcome = run_gmes_rpa(cfg, from_date=date(2026, 12, 1), to_date=date(2026, 12, 2))
+    assert not outcome.awaiting_authentication
+    assert outcome.xlsx_bytes == b"fake-xlsx-bytes"
+    assert outcome.manifest["xlsx_sha256"] == digest(b"fake-xlsx-bytes")
+
+
+def test_openapi_exposes_gmes_oqc_routes() -> None:
+    with patch.dict("os.environ", {"SYNERGIA_ENV": "development"}):
+        app = create_app()
+    paths = app.openapi()["paths"]
+    for expected in (
+        "/integrations/gmes-oqc/configuration",
+        "/integrations/gmes-oqc/source-organizations",
+        "/integrations/gmes-oqc/synchronizations/organizations",
+        "/integrations/gmes-oqc/synchronizations/{organization_id}",
+        "/integrations/gmes-oqc/synchronizations/{organization_id}/run",
+        "/integrations/gmes-oqc/rpa/trigger",
+        "/integrations/gmes-oqc/collections",
+        "/integrations/gmes-oqc/collections/{collection_id}",
+        "/integrations/gmes-oqc/collections/{collection_id}/production-facts",
+        "/integrations/gmes-oqc/collections/{collection_id}/resume",
+        "/integrations/gmes-oqc/collections/{collection_id}/replay",
+    ):
+        assert expected in paths
