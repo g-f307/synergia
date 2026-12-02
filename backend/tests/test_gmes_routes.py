@@ -128,3 +128,70 @@ def test_gmes_routes_require_gmes_manage_for_sync_configuration() -> None:
         json={"enabled": True, "timezone": "America/Manaus", "daily_time": "06:00"},
     )
     assert res.status_code == 403
+
+
+def test_gmes_cancel_collection_requires_import_create_and_returns_cancelled(
+    monkeypatch,
+) -> None:
+    from datetime import UTC, date, datetime
+    from uuid import uuid4
+
+    from app import gmes_routes
+    from app.gmes_contract import GmesError
+
+    col_id = uuid4()
+    reader = _actor({"import.read": {ORG_A}})
+    client_reader = _client_with_actor(reader, {})
+    res_forbidden = client_reader.post(
+        f"/integrations/gmes-oqc/collections/{col_id}/cancel"
+    )
+    assert res_forbidden.status_code == 403
+
+    now = datetime.now(UTC)
+    cancelled_payload = {
+        "id": col_id,
+        "organization_id": ORG_A,
+        "executor": "gmes-worker:hybrid",
+        "from_date": date(2026, 4, 1),
+        "to_date": date(2026, 4, 30),
+        "state": "cancelled",
+        "rpa_state": "skipped",
+        "api_state": "skipped",
+        "source_organizations": [],
+        "rpa_manifest": None,
+        "reconciliation_summary": None,
+        "execution_id": None,
+        "error_code": "gmes_cancelled",
+        "replay_of": None,
+        "accepted": 0,
+        "rejected": 0,
+        "duplicates": 0,
+        "units_expected": 0,
+        "units_done": 0,
+        "units_failed": 0,
+        "units": [],
+        "created_at": now,
+        "updated_at": now,
+        "finished_at": now,
+    }
+
+    class _FakeRepo:
+        def cancel_collection(self, *, actor, collection_id):
+            if collection_id != col_id:
+                raise GmesError("gmes_cancel_not_allowed")
+            return cancelled_payload
+
+    monkeypatch.setattr(gmes_routes, "_repo", lambda: _FakeRepo())
+    operator = _actor({"import.create": {ORG_A}, "import.read": {ORG_A}})
+    client_op = _client_with_actor(operator, {})
+
+    res_ok = client_op.post(f"/integrations/gmes-oqc/collections/{col_id}/cancel")
+    assert res_ok.status_code == 200
+    assert res_ok.json()["state"] == "cancelled"
+    assert res_ok.json()["error_code"] == "gmes_cancelled"
+
+    res_conflict = client_op.post(
+        f"/integrations/gmes-oqc/collections/{uuid4()}/cancel"
+    )
+    assert res_conflict.status_code == 409
+    assert res_conflict.json()["error"]["code"] == "gmes_cancel_not_allowed"

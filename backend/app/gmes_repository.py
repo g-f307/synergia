@@ -1263,6 +1263,79 @@ class GmesRepository:
             revalidate_actor=False,
         )
 
+    def is_collection_cancelled(self, collection_id: UUID) -> bool:
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT state FROM synergia.gmes_collections WHERE id = %s",
+                (collection_id,),
+            ).fetchone()
+            return bool(row and row["state"] == "cancelled")
+
+    def cancel_collection(
+        self, *, actor: ActorContext, collection_id: UUID
+    ) -> dict[str, Any]:
+        cancellable_states = {
+            "queued",
+            "collecting_rpa",
+            "collecting_api",
+            "reconciling",
+            "processing",
+            "awaiting_authentication",
+        }
+        now = datetime.now(UTC)
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT * FROM synergia.gmes_collections WHERE id = %s FOR UPDATE",
+                (collection_id,),
+            ).fetchone()
+            if row is None:
+                raise GmesError("gmes_not_found")
+            org_id = UUID(str(row["organization_id"]))
+            if not actor.allows("import.create", org_id):
+                raise GmesError("gmes_not_found")
+            if row["state"] == "cancelled":
+                return self._format_collection(row, self._load_units(c, collection_id))
+            if row["state"] not in cancellable_states:
+                raise GmesError("gmes_cancel_not_allowed")
+            updated = c.execute(
+                """UPDATE synergia.gmes_collections
+                SET state = 'cancelled',
+                    rpa_state = CASE
+                        WHEN rpa_state = 'pending' THEN 'skipped'
+                        ELSE rpa_state
+                    END,
+                    api_state = CASE
+                        WHEN api_state = 'pending' THEN 'skipped'
+                        ELSE api_state
+                    END,
+                    error_code = 'gmes_cancelled',
+                    updated_at = %s,
+                    finished_at = %s
+                WHERE id = %s
+                RETURNING *""",
+                (now, now, collection_id),
+            ).fetchone()
+            if row.get("sync_run_id") is not None:
+                c.execute(
+                    """UPDATE synergia.gmes_sync_runs
+                    SET state = 'cancelled', finished_at = %s
+                    WHERE id = %s AND state = 'running'""",
+                    (now, row["sync_run_id"]),
+                )
+            self._audit(
+                c,
+                action="collection_cancelled",
+                actor_user_id=actor.user_id,
+                session_id=actor.session_id,
+                organization_id=org_id,
+                entity_id=str(collection_id),
+                correlation_id=actor.correlation_id,
+                payload={"previous_state": row["state"]},
+            )
+            units = self._load_units(c, collection_id)
+            c.commit()
+            return self._format_collection(updated, units)
+
     @staticmethod
     def _load_units(c: psycopg.Connection, collection_id: UUID) -> list[dict[str, Any]]:
         rows = c.execute(

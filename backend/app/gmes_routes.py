@@ -103,6 +103,7 @@ class GmesCollectionResponse(BaseModel):
         "completed",
         "completed_with_errors",
         "validation_failed",
+        "cancelled",
     ]
     rpa_state: Literal[
         "pending", "done", "failed", "awaiting_authentication", "skipped"
@@ -128,7 +129,7 @@ class GmesCollectionResponse(BaseModel):
 
 class GmesSyncRunSummary(BaseModel):
     id: UUID
-    state: Literal["running", "completed", "partial", "abandoned"]
+    state: Literal["running", "completed", "partial", "abandoned", "cancelled"]
     from_date: date
     to_date: date
     created_at: datetime
@@ -229,6 +230,7 @@ def _translate_error(exc: GmesError) -> ApiError:
         "gmes_idempotency_conflict": 409,
         "gmes_replay_not_supported": 409,
         "gmes_resume_not_allowed": 409,
+        "gmes_cancel_not_allowed": 409,
         "gmes_response_contract": 422,
     }
     return ApiError(
@@ -511,6 +513,24 @@ def list_gmes_production_facts(
                 page=page,
                 page_size=page_size,
             )
+        )
+    except GmesError as exc:
+        raise _translate_error(exc) from None
+
+
+@router.post(
+    "/collections/{collection_id}/cancel",
+    status_code=200,
+    response_model=GmesCollectionResponse,
+    responses=ERRORS,
+)
+def cancel_gmes_collection(
+    collection_id: UUID,
+    actor: Annotated[ActorContext, Depends(require_permission("import.create"))],
+) -> GmesCollectionResponse:
+    try:
+        return GmesCollectionResponse.model_validate(
+            _repo().cancel_collection(actor=actor, collection_id=collection_id)
         )
     except GmesError as exc:
         raise _translate_error(exc) from None

@@ -33,7 +33,7 @@ CREATE TABLE synergia.gmes_sync_runs (
     revision integer NOT NULL CHECK (revision > 0),
     from_date date NOT NULL,
     to_date date NOT NULL CHECK (to_date >= from_date AND to_date <= from_date + 31),
-    state text NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'completed', 'partial', 'abandoned')),
+    state text NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'completed', 'partial', 'abandoned', 'cancelled')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     finished_at timestamptz,
     UNIQUE (id, organization_id)
@@ -65,7 +65,8 @@ CREATE TABLE synergia.gmes_collections (
         'incomplete',
         'completed',
         'completed_with_errors',
-        'validation_failed'
+        'validation_failed',
+        'cancelled'
     )),
     rpa_state text NOT NULL DEFAULT 'pending' CHECK (rpa_state IN (
         'pending', 'done', 'failed', 'awaiting_authentication', 'skipped'

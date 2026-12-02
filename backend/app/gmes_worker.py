@@ -59,6 +59,10 @@ def process_gmes_collection(
         )
         return repo.get_collection(col_id)
 
+    # Abort cleanly if cancelled before starting external work.
+    if repo.is_collection_cancelled(col_id):
+        return repo.get_collection(col_id)
+
     # --- STEP 1 (PRIMARY): RPA Total Decision ---
     t_rpa = time.perf_counter()
     try:
@@ -152,6 +156,10 @@ def process_gmes_collection(
         source_organizations=rpa_outcome.manifest.get("discovered_organizations") or [],
         rpa_manifest=rpa_outcome.manifest,
     )
+
+    # Abort cleanly if cancelled while RPA was running — do not invoke API or publish.
+    if repo.is_collection_cancelled(col_id):
+        return repo.get_collection(col_id)
 
     # --- STEP 2 (COMPLEMENTARY): GMES API ---
     api_ps_rows: list[dict[str, Any]] = []
@@ -251,6 +259,10 @@ def process_gmes_collection(
                 collection_id=str(col_id),
                 error_code=exc.code,
             )
+
+    # Abort cleanly if cancelled while API was running — do not publish any data.
+    if repo.is_collection_cancelled(col_id):
+        return repo.get_collection(col_id)
 
     # --- STEP 3: RECONCILE & PUBLISH ---
     repo.update_collection_progress(col_id, state="reconciling", api_state=api_state)

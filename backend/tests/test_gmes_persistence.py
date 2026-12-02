@@ -72,7 +72,7 @@ def test_gmes_hybrid_publish_isolation_resume_and_offline_replay(
     nfp_repo, actor, org_a, org_b, storage = nfp_dataset
     repo = GmesRepository(nfp_repo.database_url)
 
-    # Grant gestor role (includes gmes.manage from migration 0046) on org_a.
+    # Grant gestor role (includes gmes.manage from migration 0047) on org_a.
     with repo.connect() as c:
         c.execute(
             """INSERT INTO synergia.user_role_assignments (

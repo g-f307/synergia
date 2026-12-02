@@ -8,3 +8,5 @@ services:
         source: ${GMES_RPA_CONFIG_DIR:?Set GMES_RPA_CONFIG_DIR to a private directory containing .env}
         target: /run/synergia-gmes-oqc
         read_only: true
+        bind:
+          create_host_path: false

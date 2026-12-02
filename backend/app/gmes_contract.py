@@ -63,6 +63,10 @@ ERROR_MESSAGES: dict[str, str] = {
     "gmes_resume_not_allowed": (
         "Retomada permitida apenas para coletas incompletas ou aguardando autenticação."
     ),
+    "gmes_cancel_not_allowed": (
+        "Cancelamento permitido apenas para coletas em fila ou em andamento."
+    ),
+    "gmes_cancelled": "Coleta GMES/OQC cancelada pelo usuário.",
     "gmes_validation_failed": "Falha de validação dos dados GMES/OQC no pipeline.",
 }
 
