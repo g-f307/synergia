@@ -173,6 +173,28 @@
       "owner": "domains/imports"
     },
     {
+      "id": "gerp-sync",
+      "route": "/integrations/gerp",
+      "status": "implemented",
+      "issue": 242,
+      "prototype_pages": [],
+      "menu": "gerpSync.title",
+      "permission": "import.read",
+      "scope": "org",
+      "evidence": ["web/src/app/domains/imports/gerp.service.ts"],
+      "endpoints": [
+        {"method": "GET", "path": "/integrations/gerp/organizations", "permission": "import.read"},
+        {"method": "GET", "path": "/integrations/gerp/sync", "permission": "import.read"},
+        {"method": "PUT", "path": "/integrations/gerp/sync", "permission": "import.create"},
+        {"method": "POST", "path": "/integrations/gerp/sync/run", "permission": "import.create"},
+        {"method": "POST", "path": "/integrations/gerp/sync/cancel", "permission": "import.create"},
+        {"method": "GET", "path": "/integrations/gerp/wip-check", "permission": "import.read"}
+      ],
+      "url_state": [],
+      "states": ["loading", "empty", "partial", "error", "forbidden", "unavailable"],
+      "owner": "domains/imports"
+    },
+    {
       "id": "import-detail",
       "route": "/imports/:executionId",
       "status": "implemented",

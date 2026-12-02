@@ -99,6 +99,12 @@ entrar no inventário antes do merge.
 | `POST /integrations/nfp/collections/{collection_id}/resume` | `import.create` | coleta | `org` | gestor, operador |
 | `POST /integrations/nfp/collections/{collection_id}/replay` | `execution.reprocess + import.create` | reprodução | `org` | gestor |
 | `GET /integrations/nfp/collections/{collection_id}/buckets` | `business.read` | buckets diários | `org` | gestor, analista, operador, consulta |
+| `GET /integrations/gerp/organizations` | `import.read` | destinos autorizados para coleta GERP | `org` | gestor, operador, analista |
+| `GET /integrations/gerp/sync` | `import.read` | agendamento, progresso real e histórico GERP | `org` | gestor, operador, analista |
+| `PUT /integrations/gerp/sync` | `import.create` | configuração de agendamento GERP | `org` | gestor, operador |
+| `POST /integrations/gerp/sync/run` | `import.create` | acionamento manual da coleta GERP | `org` | gestor, operador |
+| `POST /integrations/gerp/sync/cancel` | `import.create` | cancelamento de coleta GERP em andamento sem salvar dados | `org` | gestor, operador |
+| `GET /integrations/gerp/wip-check` | `import.read` | resultado paginado do OQC WIP Check (holds exigem `business.read`) | `org` | gestor, operador, analista |
 
 N-FP exige destino IAM explícito e ativo antes da reserva durável (202), sem
 retornar token ou URL externa. A listagem é paginada e restrita ao escopo;

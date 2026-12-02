@@ -17,7 +17,7 @@ from deploy_common import (
     private_json,
     published_ports_match,
 )
-from deploy_flow import IMAGE_ID, REVISION, ApplyWorkflow, valid_migrations
+from deploy_flow import GERP_WORKER, IMAGE_ID, REVISION, ApplyWorkflow, valid_migrations
 
 from app.deployment_environment import validate_deployment_environment
 
@@ -32,9 +32,12 @@ class RecoveryWorkflow(ApplyWorkflow):
         directory = self.deployment.state_dir / identifier
         directory.mkdir(mode=0o700)
         config = copy.deepcopy(original)
+        recorded_services = ["postgres", "backend", "web"]
+        if GERP_WORKER in runtime:
+            recorded_services.append(GERP_WORKER)
         config["services"] = {
             name: runtime_service(config["services"][name], runtime[name], config)
-            for name in ("postgres", "backend", "web")
+            for name in recorded_services
         }
         path = directory / "compose.json"
         atomic_json(path, compose_literals(config))
@@ -85,7 +88,11 @@ class RecoveryWorkflow(ApplyWorkflow):
             services = self.config["services"]
             if any(
                 services[name]["image"] != manifest["images"][name]
-                for name in ("postgres", "backend", "web")
+                for name in ("postgres", *self.required_app_services())
+            ):
+                raise ValueError
+            if GERP_WORKER in manifest["images"] and (
+                services[GERP_WORKER]["image"] != manifest["images"][GERP_WORKER]
             ):
                 raise ValueError
             if any(
@@ -190,7 +197,7 @@ class RecoveryWorkflow(ApplyWorkflow):
         writers = [
             item["ID"]
             for name, item in self.containers.items()
-            if name in {"backend", "web"}
+            if name in {"backend", "web", GERP_WORKER}
         ]
         if writers:
             self.run(
@@ -204,7 +211,7 @@ class RecoveryWorkflow(ApplyWorkflow):
             raise DeploymentError(
                 "migration state changed during recovery; keep maintenance"
             )
-        for name in ("backend", "web"):
+        for name in self.required_app_services():
             self.compose(
                 "up",
                 "-d",

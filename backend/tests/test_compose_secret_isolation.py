@@ -62,6 +62,30 @@ def test_the_secret_file_overlay_mounts_only_on_the_senders(base, overlay) -> No
     assert set(overlay["secrets"]) == {"smtp_password"}
 
 
+def test_gerp_profile_mounts_only_its_private_sso_file(base) -> None:
+    services = base["services"]
+    worker = services["gerp-worker"]
+    assert worker["profiles"] == ["gerp"]
+    assert (
+        worker["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    )
+    target = _environment(worker)["GERP_RPA_SSO_FILE"]
+    mounts = [
+        (name, mount)
+        for name, service in services.items()
+        for mount in service.get("volumes", ())
+        if isinstance(mount, dict) and mount.get("target") == target
+    ]
+    assert len(mounts) == 1
+    name, mount = mounts[0]
+    assert name == "gerp-worker"
+    assert mount["read_only"] is True
+    assert mount["bind"]["create_host_path"] is False
+    assert _environment(worker)["GERP_RPA_ENABLED"] == _environment(
+        services["backend"]
+    )["GERP_RPA_ENABLED"]
+
+
 def test_no_service_outside_the_senders_mounts_any_secret(base, overlay) -> None:
     merged: dict[str, list[str]] = {}
     for document in (base, overlay):

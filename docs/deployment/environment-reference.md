@@ -206,6 +206,20 @@ na rede autorizada; não registrar token real em repositório ou evidência.
 | `NFP_COLLECTION_MAX_BYTES` | backend e nfp-worker | 134217728 | Limite agregado minimizado; inteiro positivo de até 512 MiB. |
 | `NFP_COLLECTION_MAX_ROWS` | backend e nfp-worker | 100000 | Limite agregado de registros; inteiro positivo de até 500.000. |
 
+### GERP OQC WIP Check
+
+O serviço `gerp-worker` fica no perfil `gerp` do Compose padrão. Com o arquivo
+privado configurado e `GERP_RPA_ENABLED=true`, execute
+`docker compose --profile gerp up -d --build`.
+
+| Variável | Serviço | Padrão | Uso |
+| --- | --- | --- | --- |
+| `GERP_RPA_ENABLED` | backend e gerp-worker | false | Habilita o disparo, o agendamento e o consumo da fila. |
+| `GERP_RPA_SSO_HOST_FILE` | Compose | vazio | Arquivo de SSO privado e legível pelo UID 10001, montado somente para leitura no worker. |
+| `GERP_RPA_SSO_FILE` | gerp-worker | `/run/synergia-gerp-rpa/.env` no Compose | Caminho absoluto das credenciais dentro do ambiente do worker. |
+| `GERP_RPA_POLL_SECONDS` | gerp-worker | 15 | Intervalo de consulta da fila, entre 5 e 3600 segundos. |
+| `GERP_RPA_TIMEOUT_SECONDS` | gerp-worker | 1800 | Prazo máximo por execução, entre 60 e 7200 segundos. |
+
 ## E-mail
 
 | Variável | Aplicação | Modelo / formato | Regra por perfil e exemplo seguro |

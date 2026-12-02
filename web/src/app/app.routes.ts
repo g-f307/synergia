@@ -133,6 +133,11 @@ export const routes: Routes = [
     loadComponent: () => import('./domains/imports/nfp-collection.component').then((value) => value.NfpCollectionComponent)
   },
   {
+    path: 'integrations/gerp',
+    canActivate: [authenticatedGuard, permissionGuard('import.read')],
+    loadComponent: () => import('./domains/imports/gerp-sync.component').then((value) => value.GerpSyncComponent)
+  },
+  {
     path: 'imports/:executionId',
     canActivate: [authenticatedGuard, permissionGuard('import.read')],
     loadComponent: () => import('./domains/imports/import-detail.component').then((value) => value.ImportDetailComponent)

@@ -3,9 +3,9 @@
 Relatório determinístico da suíte da issue #43. `permitido` e `negado`
 representam os casos positivos e negativos exigidos para cada papel.
 
-- operações privadas cobertas: 128
+- operações privadas cobertas: 134
 - papéis iniciais: 5
-- combinações papel x operação: 640
+- combinações papel x operação: 670
 - rotas públicas explicitamente verificadas: 5
 
 | Operação | Permissão | Escopo | Permitido | Negado |
@@ -24,6 +24,12 @@ representam os casos positivos e negativos exigidos para cada papel.
 | `POST /integrations/nfp/collections/{collection_id}/resume` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
 | `POST /integrations/nfp/collections/{collection_id}/replay` | `execution.reprocess + import.create` | `org` | gestor | admin, analista, operador, consulta |
 | `GET /integrations/nfp/collections/{collection_id}/buckets` | `business.read` | `org` | gestor, analista, operador, consulta | admin |
+| `GET /integrations/gerp/organizations` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/gerp/sync` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `PUT /integrations/gerp/sync` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/gerp/sync/run` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/gerp/sync/cancel` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `GET /integrations/gerp/wip-check` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `POST /auth/logout` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
 | `POST /auth/logout-all` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
 | `GET /auth/sessions` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
@@ -141,7 +147,7 @@ representam os casos positivos e negativos exigidos para cada papel.
 
 ## Evidências automatizadas
 
-- `test_security_matrix_persistence.py`: 640 requisições HTTP reais
+- `test_security_matrix_persistence.py`: 670 requisições HTTP reais
   com JWT, papéis e permissões carregados do PostgreSQL;
 - `test_security_regression.py`: completude OpenAPI, mass assignment,
   respostas uniformes e ausência de segredos;
