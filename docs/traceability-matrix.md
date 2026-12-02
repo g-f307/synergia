@@ -75,6 +75,16 @@ reconciliação, pipeline e jornada Angular. Evidências: `test_nfp_*`, E2E
 `nfp.spec.ts` e [contrato/limites](nfp-api-integration.md). A campanha corporativa
 LG permanece pendente; testes sintéticos não encerram esse critério da issue.
 
+Integração [#242](https://github.com/g-f307/synergia/issues/242): o worker GERP
+consulta o OQC WIP Check por responsabilidade e data, valida os TSVs e publica o
+lote no Synergia. O agendamento, o disparo e o histórico usam a migration `0046`,
+a API `/integrations/gerp/*` e a tela `/integrations/gerp`. A evidência cobre
+contrato, autorização e persistência (`test_gerp_rpa_*`), empacotamento e entrega
+(`test_compose_secret_isolation.py`, `test_deploy_flow.py`), executor isolado e
+interface (`gerp-sync.component.spec.ts`). O
+[guia da integração](../integrations/gerp-rpa/README.md) documenta o perfil Compose,
+o SSO e o roteiro de validação.
+
 | Fundação web compartilhada | Tipo | Regra ou decisão relacionada | Issue | Implementação principal | Evidência automatizada | Estado |
 | --- | --- | --- | --- | --- | --- | --- |
 | Design system, shell responsivo, ativos e cliente HTTP tipado | F/NF | tokens semânticos; permissão efetiva; token somente em memória; protótipo sem dependência de runtime | [#56](https://github.com/g-f307/synergia/issues/56) | `web/src/styles.css`, `app.component.*`, `shared/api/`, `shared/ui/`, `web/public/assets/` | testes Angular; `validate_web_assets.py`; lint e build | Atendido |

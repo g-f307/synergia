@@ -44,6 +44,10 @@ GERP_RPA_ENABLED=true GERP_RPA_SSO_HOST_FILE=/caminho/privado/gerp-sso/.env \
 Para ativar o worker com `docker compose up -d --build`, inclua `gerp` em
 `COMPOSE_PROFILES` e configure `GERP_RPA_ENABLED=true` e
 `GERP_RPA_SSO_HOST_FILE` no ambiente do Compose.
+
+Instalações existentes podem continuar usando `GERP_RPA_CONFIG_DIR` e o
+overlay `docker-compose.gerp-rpa.yml`. O Compose usa o mesmo arquivo `.env`
+desse diretório e monta o arquivo no caminho já usado pelo worker.
 O arquivo de SSO deve ficar fora do repositório, pertencer ao UID 10001 na
 implantação Linux padrão e ter permissão `600`. Só o worker monta esse arquivo,
 em modo somente leitura. O conteúdo do arquivo privado segue este formato:
@@ -60,6 +64,11 @@ com o [certificado público de assinatura da LG Electronics](trust/lg-electronic
 O Java usa esse repositório para verificar a assinatura e abrir o Forms
 automaticamente. Em caso de troca do certificado, confirme a impressão digital
 com a equipe responsável pelo GERP, substitua o PEM e reconstrua a imagem.
+
+No fluxo oficial de entrega, o perfil `gerp` precisa estar ativo no arquivo de
+ambiente externo. O manifesto guarda a imagem própria do worker. O deploy e a
+recuperação recusam iniciar enquanto houver um worker em execução e a
+verificação de um release ativo confere a imagem e o ambiente dele.
 
 ## Configurar e iniciar o worker localmente (sem Docker)
 

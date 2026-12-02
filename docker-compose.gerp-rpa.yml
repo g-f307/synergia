@@ -1,0 +1,5 @@
+# Compatibility with installations that start GERP through the original overlay.
+# The standard Compose now also supports the gerp profile.
+services:
+  gerp-worker:
+    profiles: !reset []

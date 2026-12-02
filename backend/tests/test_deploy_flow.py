@@ -516,3 +516,46 @@ def test_deploy_flow_preserves_dedicated_nfp_worker_image(flow_factory):
     )
     assert "nfp-worker" in build_call
 
+
+def test_deploy_starts_and_verifies_enabled_gerp_with_its_own_image(flow_factory):
+    flow = flow_factory()
+    worker = "gerp-worker"
+    worker_image = "sha256:" + "8" * 64
+    services = flow.runner.config["services"]
+    services["backend"]["environment"]["GERP_RPA_ENABLED"] = "true"
+    services[worker] = copy.deepcopy(services["backend"])
+    services[worker]["image"] = "synergia-gerp-worker:local"
+    services[worker]["build"]["dockerfile"] = "integrations/gerp-rpa/Dockerfile"
+    original = flow.runner.run
+
+    def run(args, *, step, timeout=60, input_text=None):
+        if step == "resolve immutable image" and "synergia-gerp-worker:" in args[-1]:
+            return json.dumps(
+                {
+                    "id": worker_image,
+                    "labels": {"org.opencontainers.image.revision": COMMIT},
+                }
+            )
+        if step == "gerp-worker readiness":
+            flow.runner.calls.append((args, step))
+            flow.runner.services[worker] = "running"
+            return ""
+        if step == "capture current runtime" and args[-1] == "9" * 64:
+            env = services[worker]["environment"]
+            return json.dumps(
+                {
+                    "image": worker_image,
+                    "environment": [f"{key}={value}" for key, value in env.items()],
+                    "ports": {},
+                }
+            )
+        return original(args, step=step, timeout=timeout, input_text=input_text)
+
+    flow.runner.run = run
+    manifest = flow.apply(COMMIT, initialize=True)
+    assert manifest["images"][worker] == worker_image
+    assert private_json(flow.compose_file)["services"][worker]["image"] == worker_image
+    assert flow.verify_active()["verified"]
+    with pytest.raises(DeploymentError, match="worker or one-off operation is active"):
+        flow.apply(COMMIT)
+
