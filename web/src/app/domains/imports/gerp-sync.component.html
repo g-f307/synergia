@@ -59,14 +59,20 @@
   }
 
   @if (cancelConfirmOpen()) {
-    <div class="gerp-confirm-backdrop" (click)="dismissCancel()">
+    <div class="gerp-confirm-backdrop">
+      <button
+        type="button"
+        class="gerp-confirm-scrim"
+        tabindex="-1"
+        [attr.aria-label]="i18n.t('common.cancel')"
+        (click)="dismissCancel()"
+      ></button>
       <section
         class="gerp-confirm-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="gerp-cancel-title"
         aria-describedby="gerp-cancel-message"
-        (click)="$event.stopPropagation()"
       >
         <h2 id="gerp-cancel-title">{{ i18n.t('gerpSync.cancelConfirmTitle') }}</h2>
         <p id="gerp-cancel-message">{{ i18n.t('gerpSync.cancelConfirmMessage') }}</p>
