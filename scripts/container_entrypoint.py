@@ -7,12 +7,19 @@ import sys
 from app.container_runtime import (
     build_database_conninfo,
     validate_deployment_environment,
+    validate_worker_environment,
 )
 
 
 def main() -> None:
+    mode = os.environ.get("SYNERGIA_ENTRYPOINT_MODE", "").strip().lower()
+    validator = (
+        validate_worker_environment
+        if mode == "worker"
+        else validate_deployment_environment
+    )
     try:
-        selected_environment = validate_deployment_environment(os.environ)
+        selected_environment = validator(os.environ)
     except ValueError as exc:
         raise SystemExit(f"invalid deployment configuration: {exc}") from exc
     revision = os.environ.get("SYNERGIA_BUILD_REVISION", "unknown")

@@ -206,6 +206,7 @@ services:
       PGPORT: "5432"
       PGDATABASE: ${POSTGRES_DB:-synergia}
       SYNERGIA_ENV: ${SYNERGIA_ENV:?Set SYNERGIA_ENV explicitly}
+      SYNERGIA_ENTRYPOINT_MODE: worker
       GERP_RPA_ENABLED: ${GERP_RPA_ENABLED:-${GERP_RPA_CONFIG_DIR:+true}}
       GERP_RPA_SSO_FILE: /run/synergia-gerp-rpa/.env
       GERP_RPA_DISPLAY_MODE: isolated

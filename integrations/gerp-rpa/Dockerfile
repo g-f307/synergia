@@ -137,5 +137,7 @@ COPY --chown=synergia:synergia integrations/gerp-rpa/src /opt/synergia/integrati
 
 USER 10001:10001
 
+ENV SYNERGIA_ENTRYPOINT_MODE=worker
+
 ENTRYPOINT ["python", "scripts/container_entrypoint.py"]
 CMD ["python", "-m", "app.gerp_worker"]
