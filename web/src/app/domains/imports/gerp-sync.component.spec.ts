@@ -190,13 +190,23 @@ describe('GerpSyncComponent', () => {
     http
       .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
       .flush(makeStatus({ latest_run: run2, recent_runs: [run2, run1] }));
-    const wip2 = http.expectOne((r) => r.urlWithParams.includes('run_id=run-2&page=1'));
+    const wip2 = http.expectOne(
+      (r) =>
+        r.url.includes('/integrations/gerp/wip-check') &&
+        r.params.get('run_id') === 'run-2' &&
+        r.params.get('page') === '1'
+    );
     wip2.flush({ ...run2, page: 1, page_size: 25, result: null });
     expect(fixture.componentInstance.selectedRunId()).toBe('run-2');
     expect(fixture.componentInstance.page()).toBe(1);
 
     fixture.componentInstance.inspectRun(run1);
-    const pinnedReq = http.expectOne((r) => r.urlWithParams.includes('run_id=run-1&page=1'));
+    const pinnedReq = http.expectOne(
+      (r) =>
+        r.url.includes('/integrations/gerp/wip-check') &&
+        r.params.get('run_id') === 'run-1' &&
+        r.params.get('page') === '1'
+    );
     pinnedReq.flush({ ...run1, page: 1, page_size: 25, result: null });
     expect(fixture.componentInstance.pinnedRunId()).toBe('run-1');
 
@@ -208,7 +218,12 @@ describe('GerpSyncComponent', () => {
     expect(fixture.componentInstance.selectedRunId()).toBe('run-1');
 
     fixture.componentInstance.followLatestRun();
-    const latestReq = http.expectOne((r) => r.urlWithParams.includes('run_id=run-3&page=1'));
+    const latestReq = http.expectOne(
+      (r) =>
+        r.url.includes('/integrations/gerp/wip-check') &&
+        r.params.get('run_id') === 'run-3' &&
+        r.params.get('page') === '1'
+    );
     latestReq.flush({ ...run3, page: 1, page_size: 25, result: null });
     expect(fixture.componentInstance.pinnedRunId()).toBeNull();
     expect(fixture.componentInstance.selectedRunId()).toBe('run-3');
