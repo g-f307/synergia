@@ -6,6 +6,7 @@ import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import {
   AlertComponent,
+  ConfirmationComponent,
   PaginationComponent,
   ResponsiveTableComponent,
   StateComponent
@@ -56,13 +57,11 @@ const TRIGGER_KEYS = {
 @Component({
   imports: [
     AlertComponent,
+    ConfirmationComponent,
     PaginationComponent,
     ResponsiveTableComponent,
     StateComponent
   ],
-  host: {
-    '(document:keydown.escape)': 'dismissCancel()'
-  },
   templateUrl: './gerp-sync.component.html',
   styleUrl: './gerp-sync.component.css'
 })
@@ -85,6 +84,7 @@ export class GerpSyncComponent implements OnInit {
   readonly cancelConfirmOpen = signal(false);
   readonly feedback = signal<string | null>(null);
   readonly failure = signal<ApiFailure | null>(null);
+  readonly holdsFailure = signal<ApiFailure | null>(null);
 
   readonly enabled = signal(false);
   readonly timezone = signal('America/Manaus');
@@ -156,6 +156,7 @@ export class GerpSyncComponent implements OnInit {
     this.page.set(1);
     this.feedback.set(null);
     this.failure.set(null);
+    this.holdsFailure.set(null);
     this.busy.set(false);
     this.consecutivePollErrors = 0;
     this.pollFailed = false;
@@ -355,6 +356,7 @@ export class GerpSyncComponent implements OnInit {
       this.holdsSub?.unsubscribe();
       this.status.set(null);
       this.wipCheck.set(null);
+      this.holdsFailure.set(null);
       this.selectedRunId.set(null);
       this.pinnedRunId.set(null);
       this.lastLoadedRunKey = '';
@@ -418,6 +420,7 @@ export class GerpSyncComponent implements OnInit {
   private loadWipCheck(organizationId: string, runId: string | undefined, page: number): void {
     this.holdsSub?.unsubscribe();
     this.holdsLoading.set(true);
+    this.holdsFailure.set(null);
     this.holdsSub = this.api
       .wipCheck(organizationId, runId, page, PAGE_SIZE)
       .pipe(
@@ -425,8 +428,15 @@ export class GerpSyncComponent implements OnInit {
         finalize(() => this.holdsLoading.set(false))
       )
       .subscribe({
-        next: (response) => this.wipCheck.set(response),
-        error: () => this.wipCheck.set(null)
+        next: (response) => {
+          this.holdsFailure.set(null);
+          this.wipCheck.set(response);
+        },
+        error: (error: ApiFailure) => {
+          this.lastLoadedRunKey = '';
+          this.holdsFailure.set(error);
+          this.wipCheck.set(null);
+        }
       });
   }
 }

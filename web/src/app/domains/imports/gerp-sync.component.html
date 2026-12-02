@@ -59,43 +59,13 @@
   }
 
   @if (cancelConfirmOpen()) {
-    <div class="gerp-confirm-backdrop">
-      <button
-        type="button"
-        class="gerp-confirm-scrim"
-        tabindex="-1"
-        [attr.aria-label]="i18n.t('common.cancel')"
-        (click)="dismissCancel()"
-      ></button>
-      <section
-        class="gerp-confirm-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="gerp-cancel-title"
-        aria-describedby="gerp-cancel-message"
-      >
-        <h2 id="gerp-cancel-title">{{ i18n.t('gerpSync.cancelConfirmTitle') }}</h2>
-        <p id="gerp-cancel-message">{{ i18n.t('gerpSync.cancelConfirmMessage') }}</p>
-        <div class="gerp-actions">
-          <button
-            type="button"
-            class="secondary gerp-pill-button"
-            [disabled]="busy()"
-            (click)="dismissCancel()"
-          >
-            {{ i18n.t('common.cancel') }}
-          </button>
-          <button
-            type="button"
-            class="gerp-pill-button"
-            [disabled]="busy()"
-            (click)="confirmCancel()"
-          >
-            {{ i18n.t('gerpSync.cancelConfirmAction') }}
-          </button>
-        </div>
-      </section>
-    </div>
+    <syn-confirmation
+      [title]="i18n.t('gerpSync.cancelConfirmTitle')"
+      [message]="i18n.t('gerpSync.cancelConfirmMessage')"
+      [confirmLabel]="i18n.t('gerpSync.cancelConfirmAction')"
+      (cancelled)="dismissCancel()"
+      (confirmed)="confirmCancel()"
+    />
   }
 
   <header class="gerp-topbar gerp-lockable" [attr.inert]="activeRun() ? '' : null">
@@ -403,6 +373,12 @@
             state="loading"
             [title]="i18n.t('gerpSync.loadingTitle')"
             [message]="i18n.t('gerpSync.loadingRecords')"
+          />
+        } @else if (holdsFailure(); as holdsErr) {
+          <syn-state
+            state="error"
+            [title]="i18n.t('gerpSync.errorTitle')"
+            [message]="holdsErr.message"
           />
         } @else if (!wipCheck()?.result) {
           <syn-state

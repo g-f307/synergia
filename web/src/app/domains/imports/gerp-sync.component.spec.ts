@@ -266,4 +266,102 @@ describe('GerpSyncComponent', () => {
     http.expectNone((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'));
     fixture.destroy();
   }));
+
+  it('retries wip-check on subsequent poll after a transient failure for the same run', fakeAsync(() => {
+    const fixture = TestBed.createComponent(GerpSyncComponent);
+    fixture.detectChanges();
+
+    http.expectOne((r) => r.url.endsWith('/integrations/gerp/organizations')).flush([
+      { id: 'org-1', display_name: 'Manaus OQC', organization_code: 'NW4' }
+    ]);
+    tick(0);
+
+    const status = makeStatus();
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush(status);
+    http
+      .expectOne((r) => r.url.includes('/integrations/gerp/wip-check'))
+      .flush({ message: 'Holds temporarily unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.holdsFailure()).toBeTruthy();
+    expect(fixture.componentInstance.wipCheck()).toBeNull();
+
+    tick(15000);
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush(status);
+    http
+      .expectOne((r) => r.url.includes('/integrations/gerp/wip-check'))
+      .flush({
+        ...makeRun(),
+        page: 1,
+        page_size: 25,
+        result: {
+          schema_version: 'gerp-wip-rpa@1.0.0',
+          status: 'sem_holds',
+          filtros: {
+            receipt_date_inicio: '2026-12-01',
+            receipt_date_fim: '2026-12-01',
+            outgoing_status: 'Hold'
+          },
+          organizacoes: [],
+          total_registros: 0,
+          holds: []
+        }
+      });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.holdsFailure()).toBeNull();
+    expect(fixture.componentInstance.wipCheck()?.result?.status).toBe('sem_holds');
+    fixture.destroy();
+  }));
+
+  it('manages focus, traps Tab, closes on Escape, and restores focus in cancel modal', fakeAsync(() => {
+    const fixture = TestBed.createComponent(GerpSyncComponent);
+    fixture.detectChanges();
+
+    http.expectOne((r) => r.url.endsWith('/integrations/gerp/organizations')).flush([
+      { id: 'org-1', display_name: 'Manaus OQC', organization_code: 'NW4' }
+    ]);
+    tick(0);
+
+    const active = makeRun({
+      state: 'collecting',
+      stage: 'collecting_org',
+      progress_percent: 45,
+      result_status: null,
+      total_records: null
+    });
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush(makeStatus({ active_run: active, latest_run: active, recent_runs: [active] }));
+    fixture.detectChanges();
+
+    const trigger = fixture.nativeElement.querySelector('.gerp-progress-panel button') as HTMLButtonElement;
+    document.body.appendChild(fixture.nativeElement);
+    trigger.focus();
+    trigger.click();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('syn-confirmation [role="dialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(document.activeElement).toBe(dialog);
+
+    const buttons = Array.from(dialog.querySelectorAll('button')) as HTMLButtonElement[];
+    expect(buttons.length).toBeGreaterThanOrEqual(2);
+    buttons[buttons.length - 1].focus();
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+    document.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBeTrue();
+    expect(document.activeElement).toBe(buttons[0]);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.cancelConfirmOpen()).toBeFalse();
+    expect(document.activeElement).toBe(trigger);
+
+    fixture.destroy();
+  }));
 });
