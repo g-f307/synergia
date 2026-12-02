@@ -95,6 +95,8 @@ RUN apk update \
         '</fontconfig>' > /etc/fonts/local.conf \
     && fc-cache -f
 
+RUN apk add --no-cache xkbcomp
+
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /opt/synergia/web/node_modules /opt/synergia/web/node_modules
 COPY --from=node-runtime /opt/synergia/ms-playwright /opt/synergia/ms-playwright
@@ -119,6 +121,8 @@ RUN python -m pip install --no-cache-dir --default-timeout=300 --retries 10 --re
 RUN addgroup -g 10001 -S synergia \
     && adduser -u 10001 -G synergia -S -h /opt/synergia -H synergia \
     && mkdir -p /run/synergia-gerp-rpa /opt/synergia/integrations /opt/synergia/gerp-trust \
+    && install -d -m 1777 /tmp/.X11-unix \
+    && install -d -m 0700 -o synergia -g synergia /tmp/.cache /tmp/.config \
     && chown -R synergia:synergia /opt/synergia/integrations /opt/synergia/ms-playwright
 
 COPY integrations/gerp-rpa/trust/lg-electronics-code-signing.pem /opt/synergia/gerp-trust/

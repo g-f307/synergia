@@ -73,8 +73,39 @@ class NavigatorOrganizationTest(unittest.TestCase):
             ):
                 self.assertEqual(pilot.navigator_organization(object()), organization)
 
+    def test_reads_complete_code_when_organizations_dialog_dulls_the_navigator_title(self):
+        pilot = WipCheck(None, "NW4")
+        with (
+            patch.object(pilot, "label", side_effect=[None, (136, 78)]),
+            patch("desktop.read_word", return_value="Navigator - SP INVM General User(Nw/4)"),
+            patch("desktop.read_code", return_value="(NW4)"),
+        ):
+            self.assertEqual(pilot.navigator_organization(object()), "NW4")
+
 
 class OrganizationSelectionTest(unittest.TestCase):
+    def test_initial_inquiry_recognizes_slash_read_as_i(self):
+        pilot = WipCheck(Mock())
+        with (
+            patch.object(pilot, "label", return_value=None),
+            patch("desktop.read_word", return_value="Inquiry SIN (LG"),
+        ):
+            self.assertTrue(pilot.initial_inquiry(object()))
+
+    def test_recognizes_organizations_title_without_navigator_text_in_crop(self):
+        pilot = WipCheck(Mock(), "NW4")
+        frame = object()
+        with (
+            patch.object(pilot, "navigator_organization", return_value="NW4") as navigator,
+            patch.object(pilot, "label", side_effect=[None, (192, 195)]) as label,
+        ):
+            self.assertEqual(pilot.responsibility_organizations(frame), (192, 195))
+            label.assert_called_with(frame, "Organizations", (149, 185, 247, 205))
+            navigator.return_value = None
+            label.reset_mock()
+            self.assertIsNone(pilot.responsibility_organizations(frame))
+            label.assert_not_called()
+
     def test_wrong_report_responsibility_stops_before_editing_receipt_dates(self):
         window = Mock()
         pilot = WipCheck(window, "NW1")
@@ -86,6 +117,22 @@ class OrganizationSelectionTest(unittest.TestCase):
                 pilot.query("02-DEC-2026", "02-DEC-2026")
         replace.assert_not_called()
         window.click.assert_not_called()
+
+    def test_reads_report_organization_when_the_first_crop_loses_characters(self):
+        pilot = WipCheck(Mock(), "NW4")
+        with (
+            patch.object(pilot, "label", return_value=(51, 68)),
+            patch("desktop.read_code", side_effect=["N4", "NW4"]),
+        ):
+            self.assertEqual(pilot.report_organization(object()), "NW4")
+
+    def test_reads_report_organization_after_binarizing_antialiased_digits(self):
+        pilot = WipCheck(Mock(), "NW8")
+        with (
+            patch.object(pilot, "label", return_value=(51, 68)),
+            patch("desktop.read_code", side_effect=["N", "NW", "NW8)"]),
+        ):
+            self.assertEqual(pilot.report_organization(object()), "NW8")
 
     def test_reactivates_forms_before_looking_for_a_report_after_a_download(self):
         window = Mock()

@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[3]
 MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
 FORM_TITLE = (12, 50, 720, 90)
 NAVIGATOR_TITLE = (0, 62, 775, 91)
+NAVIGATOR_LABEL = (108, 69, 164, 84)
 ORGANIZATION_CODE = re.compile(r"NW[0-9]+")
 # The opening parenthesis in Oracle Forms can be read as an i or a brace.
 NAVIGATOR_RESPONSIBILITY = re.compile(
@@ -70,13 +71,17 @@ def date_on_screen(text):
     return normalized(text.replace("¥", "V")).replace("NOVV", "NOV")
 
 
-def read_code(image, bounds, alphabet, light_text=False):
+def read_code(image, bounds, alphabet, light_text=False, threshold=None):
     line = image.crop(bounds).convert("L")
     if light_text:
         line = ImageOps.autocontrast(ImageOps.invert(line))
     line = line.resize((line.width * 6, line.height * 6), Image.Resampling.LANCZOS)
+    if threshold is None:
+        line = ImageOps.expand(line, 12, 235)
+    else:
+        line = ImageOps.expand(line.point(lambda level: 255 if level >= threshold else 0), 16, 255)
     return pytesseract.image_to_string(
-        ImageOps.expand(line, 12, 235), config=f"--psm 7 -c tessedit_char_whitelist={alphabet}", timeout=3,
+        line, config=f"--psm 7 -c tessedit_char_whitelist={alphabet}", timeout=3,
     ).strip()
 
 
@@ -156,7 +161,10 @@ class WipCheck:
         return self.label(image, "Find", find) or self.icon(image, "botao_procurar.png", find, 0.61)
 
     def responsibilities_dialog(self, image):
-        return self.label(image, "Responsibilities", (100, 85, 760, 280))
+        return (
+            self.label(image, "Responsibilities", (100, 85, 760, 280))
+            or self.label(image, "Responsibilities", (162, 151, 440, 180))
+        )
 
     def responsibility_organizations(self, image):
         if not self.navigator_organization(image):
@@ -164,6 +172,7 @@ class WipCheck:
         # Isolate the title bar so the Navigator and table text do not mask it in OCR.
         return (
             self.label(image, "Organizations", (120, 90, 720, 150))
+            or self.label(image, "Organizations", (149, 185, 247, 205))
             or self.label(image, "Organizations", (120, 90, 720, 280))
         )
 
@@ -187,6 +196,8 @@ class WipCheck:
         def selection_action():
             image = self.window.image()
             title = self.label(image, "Organizations", title_area)
+            if not title:
+                title = self.label(image, "Organizations", (max(0, x - 42), max(0, y - 11), x + 56, y + 9))
             if title:
                 find = self.organization_find(image, title)
                 return (find,) if find else None
@@ -199,13 +210,27 @@ class WipCheck:
             self.window.click(find)
 
     def navigator_organization(self, image):
-        title = self.label(image, "Navigator", NAVIGATOR_TITLE)
+        # Inactive MDI titles have lower contrast while Organizations has focus.
+        title = self.label(image, "Navigator", NAVIGATOR_TITLE) or self.label(image, "Navigator", NAVIGATOR_LABEL)
         if title:
             x, y = title
             line = read_word(image, (max(0, x - 32), y - 11, x + 237, y + 7), light_text=True)
             role = NAVIGATOR_RESPONSIBILITY.search(line)
             if role:
                 return role.group(1).upper()
+            line = read_word(
+                image, (max(0, x - 37), y - 13, x + 208, y + 12), light_text=True,
+            )
+            role = NAVIGATOR_RESPONSIBILITY.search(line)
+            if role:
+                return role.group(1).upper()
+            token = read_code(image, (x + 151, y - 10, x + 218, y + 6), "NW0123456789()", light_text=True)
+            if token.startswith("(") and token.endswith(")") and ORGANIZATION_CODE.fullmatch(token[1:-1]):
+                return token[1:-1]
+            compact = (x + 138, y - 9, x + 205, y + 8)
+            code = read_code(image, compact, "NW0123456789", light_text=True)
+            if ORGANIZATION_CODE.fullmatch(code):
+                return code
             for left, right in ((165, 211), (167, 203), (150, 225)):
                 code = read_code(image, (x + left, y - 11, x + right, y + 9), "NW0123456789", light_text=True)
                 if ORGANIZATION_CODE.fullmatch(code):
@@ -278,7 +303,12 @@ class WipCheck:
                                   "fechar a consulta atual"))
 
     def initial_inquiry(self, image):
-        return self.label(image, "Inquiry S/N", FORM_TITLE)
+        label = self.label(image, "Inquiry S/N", FORM_TITLE)
+        if label:
+            return label
+        title = normalized(read_word(image, (18, 59, 111, 80), light_text=True))
+        # On some renderers OCR reads the slash in the title as an I.
+        return title.startswith(("INQUIRYSIN", "INQUIRYSN"))
 
     def initial_navigator(self, point):
         self.select_organization(point, "NW1", self.initial_inquiry)
@@ -423,9 +453,14 @@ class WipCheck:
         if not self.label(image, "WIP Check", FORM_TITLE):
             return None
         # The responsibility appears at the end of the blue title, beside "Ltda".
-        code = read_code(image, (433, 61, 470, 75), "NW0123456789", light_text=True)
-        if ORGANIZATION_CODE.fullmatch(code):
-            return code
+        for bounds in ((433, 61, 470, 75), (431, 60, 470, 76)):
+            code = read_code(image, bounds, "NW0123456789", light_text=True)
+            if ORGANIZATION_CODE.fullmatch(code):
+                return code
+        # Binarize antialiased title text if the digits were unreadable in grayscale.
+        code = read_code(image, (433, 61, 470, 75), "NW0123456789)", light_text=True, threshold=150)
+        if code.endswith(")") and ORGANIZATION_CODE.fullmatch(code[:-1]):
+            return code[:-1]
         for bounds in ((428, 58, 470, 75), (419, 58, 482, 76)):
             title = read_code(image, bounds, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", light_text=True)
             code = ORGANIZATION_CODE.search(title.upper())
