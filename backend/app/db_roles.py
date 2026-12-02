@@ -21,6 +21,8 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "email_delivery_reconciliations",
         "execution_state_transitions",
         "feedback_events",
+        "gmes_production_facts",
+        "gmes_publications",
         "graylog_delivery_history",
         "identity_access_events",
         "nfp_plan_buckets",
