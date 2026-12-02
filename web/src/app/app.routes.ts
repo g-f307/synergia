@@ -138,6 +138,16 @@ export const routes: Routes = [
     loadComponent: () => import('./domains/imports/gerp-sync.component').then((value) => value.GerpSyncComponent)
   },
   {
+    path: 'integrations/gmes-oqc',
+    canActivate: [authenticatedGuard, permissionGuard('import.read')],
+    loadComponent: () => import('./domains/imports/gmes-sync.component').then((value) => value.GmesSyncComponent)
+  },
+  {
+    path: 'integrations/gmes-oqc/collections/:collectionId',
+    canActivate: [authenticatedGuard, permissionGuard('import.read')],
+    loadComponent: () => import('./domains/imports/gmes-collection.component').then((value) => value.GmesCollectionComponent)
+  },
+  {
     path: 'imports/:executionId',
     canActivate: [authenticatedGuard, permissionGuard('import.read')],
     loadComponent: () => import('./domains/imports/import-detail.component').then((value) => value.ImportDetailComponent)

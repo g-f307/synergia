@@ -1,0 +1,157 @@
+<section class="nfp-page" aria-labelledby="gmes-sync-title">
+  <header>
+    <h1 id="gmes-sync-title">{{ i18n.t('gmesSync.title') }}</h1>
+    <p>{{ i18n.t('gmesSync.description') }}</p>
+  </header>
+
+  @if (config(); as cfg) {
+    <section aria-labelledby="gmes-channels">
+      <h2 id="gmes-channels">{{ i18n.t('gmesSync.channels') }}</h2>
+      <p>
+        {{ i18n.t('gmesSync.rpaChannel') }}:
+        <strong>{{ i18n.t(cfg.rpa_enabled ? 'gmesSync.channelEnabled' : 'gmesSync.channelDisabled') }}</strong>
+        · {{ i18n.t('gmesSync.apiChannel') }}:
+        <strong>{{ i18n.t(cfg.api_enabled ? 'gmesSync.channelEnabled' : 'gmesSync.channelDisabled') }}</strong>
+      </p>
+    </section>
+  }
+
+  <section aria-labelledby="gmes-sources">
+    <h2 id="gmes-sources">{{ i18n.t('gmesSync.sourceOrganizations') }}</h2>
+    <p>{{ i18n.t('gmesSync.sourceHelp') }}</p>
+    @if (sourcesLoading()) { <p role="status">{{ i18n.t('nfp.loading') }}</p> }
+    @if (sourcesFailure()) { <p role="alert">{{ i18n.t('gmesSync.sourceFailure') }}</p> }
+    @if (sourceOrganizations().length) {
+      <ul class="source-organizations">
+        @for (org of sourceOrganizations(); track org.organization_id) {
+          <li>{{ org.organization_name }}</li>
+        }
+      </ul>
+    }
+    <button type="button" class="secondary" [disabled]="sourcesLoading()" (click)="refreshSources()">
+      {{ i18n.t('gmesSync.refreshSources') }}
+    </button>
+  </section>
+
+  <label for="gmes-organization">
+    {{ i18n.t('gmesSync.destination') }}
+    <select id="gmes-organization" [value]="organizationId()" (change)="select($any($event.target).value)">
+      <option value="">{{ i18n.t('imports.selectOrganization') }}</option>
+      @for (org of organizations(); track org.id) {
+        <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option>
+      }
+    </select>
+  </label>
+  <p>{{ i18n.t('gmesSync.destinationHelp') }}</p>
+
+  @if (loading()) {
+    <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" />
+  }
+  @if (failure(); as error) {
+    <syn-state state="error" [title]="i18n.t('nfp.failure')" [message]="i18n.t('gmesSync.failure')">
+      @if (error.correlationId) {
+        <p class="technical">{{ i18n.t('imports.correlation') }}: {{ error.correlationId }}</p>
+      }
+      <button type="button" class="secondary" (click)="select(organizationId())">{{ i18n.t('nfp.refresh') }}</button>
+    </syn-state>
+  }
+  @if (!loading() && !organizations().length) {
+    <p>{{ i18n.t('nfpSync.noOrganizations') }}</p>
+  }
+
+  @if (status(); as item) {
+    <section aria-labelledby="gmes-coverage">
+      <h2 id="gmes-coverage">{{ i18n.t('gmesSync.coverage') }}</h2>
+      <p>{{ item.window_from }} — {{ item.window_to }}</p>
+      <p>{{ i18n.t('nfpSync.last') }}: {{ date(item.last_published_at) }}</p>
+      <p>{{ i18n.t('nfpSync.next') }}: {{ date(item.next_run_at) }} ({{ item.timezone }})</p>
+      @if (item.last_published_execution_id; as execId) {
+        <p>
+          <a [routerLink]="['/executions', execId]">{{ i18n.t('gmesSync.openExecution') }}</a>
+        </p>
+      }
+      @if (item.last_collection; as lastCol) {
+        <p role="status" aria-live="polite">
+          {{ i18n.t('gmesSync.rpaChannel') }}: <span class="technical">{{ lastCol.rpa_state }}</span>
+          · {{ i18n.t('gmesSync.apiChannel') }}: <span class="technical">{{ lastCol.api_state }}</span>
+        </p>
+        @if (lastCol.reconciliation_summary; as rec) {
+          <p>
+            {{ i18n.t('gmesSync.reconciliationCounts', {
+              lots: rec.oqc_coverage.total_rpa_lots,
+              matched: rec.api_coverage.matched_with_rpa,
+              conflicts: rec.conflicts.oqc_rslt_masked_by_api
+            }) }}
+          </p>
+        }
+      }
+      @if (!item.enabled) { <p>{{ i18n.t('nfpSync.disabled') }}</p> }
+      @if (item.error_code) {
+        <p class="error" role="alert">{{ i18n.t('nfpSync.blocked') }} <span class="technical">{{ item.error_code }}</span></p>
+      }
+    </section>
+
+    @if (item.can_manage) {
+      <form class="nfp-form" (submit)="$event.preventDefault(); save()">
+        <h2>{{ i18n.t('nfpSync.settings') }}</h2>
+        <label class="sync-toggle" for="gmes-enabled">
+          <input id="gmes-enabled" type="checkbox" [checked]="enabled()" [disabled]="busy()" (change)="enabled.set($any($event.target).checked); edit()">
+          {{ i18n.t('gmesSync.enable') }}
+        </label>
+        <div class="period-fields">
+          <label for="gmes-hour">
+            {{ i18n.t('nfpSync.hour') }}
+            <input id="gmes-hour" type="time" required [value]="hour()" [disabled]="busy()" (input)="hour.set($any($event.target).value); edit()">
+          </label>
+          <label for="gmes-zone">
+            {{ i18n.t('nfpSync.zone') }}
+            <input id="gmes-zone" type="text" required maxlength="100" [value]="zone()" [disabled]="busy()" (input)="zone.set($any($event.target).value); edit()">
+          </label>
+        </div>
+        <footer class="actions">
+          <button type="submit" [disabled]="busy() || !hour() || !zone()">{{ i18n.t('nfpSync.save') }}</button>
+          <button type="button" class="secondary" [disabled]="busy()" (click)="runSync()">{{ i18n.t('gmesSync.runNow') }}</button>
+          <button type="button" class="secondary" [disabled]="busy()" (click)="runRpa()">{{ i18n.t('gmesSync.runRpa') }}</button>
+        </footer>
+        @if (queuedCollectionId(); as qId) {
+          <p role="status" aria-live="polite">
+            {{ i18n.t('gmesSync.queued') }}
+            <a [routerLink]="['/integrations/gmes-oqc/collections', qId]">{{ i18n.t('nfpSync.details') }}</a>
+          </p>
+        }
+      </form>
+    }
+  }
+
+  @if (collections().length) {
+    <syn-responsive-table [label]="i18n.t('gmesSync.collectionsTitle')">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ i18n.t('gmesSync.period') }}</th>
+            <th scope="col">{{ i18n.t('nfp.status') }}</th>
+            <th scope="col">{{ i18n.t('gmesSync.rpaChannel') }}</th>
+            <th scope="col">{{ i18n.t('gmesSync.apiChannel') }}</th>
+            <th scope="col">{{ i18n.t('nfpSync.details') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (col of collections(); track col.id) {
+            <tr>
+              <td>{{ col.from_date }} — {{ col.to_date }}</td>
+              <td class="technical">{{ col.state }}</td>
+              <td class="technical">{{ col.rpa_state }}</td>
+              <td class="technical">{{ col.api_state }}</td>
+              <td>
+                <a [routerLink]="['/integrations/gmes-oqc/collections', col.id]">{{ i18n.t('nfpSync.details') }}</a>
+                @if (col.execution_id) {
+                  · <a [routerLink]="['/executions', col.execution_id]">{{ i18n.t('gmesSync.openExecution') }}</a>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </syn-responsive-table>
+  }
+</section>

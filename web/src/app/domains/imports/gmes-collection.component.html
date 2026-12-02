@@ -1,0 +1,96 @@
+<section class="nfp-page" aria-labelledby="gmes-detail-title">
+  <header>
+    <p><a routerLink="/integrations/gmes-oqc">{{ i18n.t('gmesSync.title') }}</a></p>
+    <h1 id="gmes-detail-title">{{ i18n.t('gmesSync.collectionDetail') }}</h1>
+  </header>
+
+  @if (loading()) {
+    <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" />
+  }
+  @if (failure(); as error) {
+    <syn-state state="error" [title]="i18n.t('nfp.failure')" [message]="i18n.t('gmesSync.failure')">
+      @if (error.correlationId) {
+        <p class="technical">{{ i18n.t('imports.correlation') }}: {{ error.correlationId }}</p>
+      }
+    </syn-state>
+  }
+
+  @if (collection(); as col) {
+    <section>
+      <p>{{ i18n.t('gmesSync.period') }}: <strong>{{ col.from_date }} — {{ col.to_date }}</strong></p>
+      <p>
+        {{ i18n.t('nfp.status') }}: <span class="technical">{{ col.state }}</span>
+        · {{ i18n.t('gmesSync.rpaChannel') }}: <span class="technical">{{ col.rpa_state }}</span>
+        · {{ i18n.t('gmesSync.apiChannel') }}: <span class="technical">{{ col.api_state }}</span>
+      </p>
+      @if (col.error_code) {
+        <p class="error" role="alert"><span class="technical">{{ col.error_code }}</span></p>
+      }
+      @if (col.execution_id; as execId) {
+        <p><a [routerLink]="['/executions', execId]">{{ i18n.t('gmesSync.openExecution') }}</a></p>
+      }
+      <div class="actions">
+        @if (col.state === 'incomplete' || col.state === 'awaiting_authentication') {
+          <button type="button" [disabled]="busy()" (click)="resume()">{{ i18n.t('gmesSync.resume') }}</button>
+        }
+        @if (col.rpa_state === 'done') {
+          <button type="button" class="secondary" [disabled]="busy()" (click)="replay()">{{ i18n.t('gmesSync.replay') }}</button>
+        }
+      </div>
+    </section>
+
+    @if (col.units.length) {
+      <syn-responsive-table [label]="i18n.t('nfp.unitsTitle')">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{ i18n.t('gmesSync.channel') }}</th>
+              <th scope="col">{{ i18n.t('gmesSync.period') }}</th>
+              <th scope="col">{{ i18n.t('nfp.status') }}</th>
+              <th scope="col">{{ i18n.t('gmesSync.rows') }}</th>
+              <th scope="col">{{ i18n.t('gmesSync.error') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (u of col.units; track u.unit_key) {
+              <tr>
+                <td class="technical">{{ u.channel }}</td>
+                <td>{{ u.from_date }} — {{ u.to_date }}</td>
+                <td class="technical">{{ u.state }}</td>
+                <td>{{ u.row_count ?? 0 }}</td>
+                <td class="technical">{{ u.error_code ?? '-' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </syn-responsive-table>
+    }
+
+    @if (facts().length) {
+      <syn-responsive-table [label]="i18n.t('gmesSync.productionFacts')">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Workorder</th>
+              <th scope="col">{{ i18n.t('gmesSync.org') }}</th>
+              <th scope="col">Finish Qty</th>
+              <th scope="col">OQC RSLT (API)</th>
+              <th scope="col">{{ i18n.t('nfp.status') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of facts(); track f.workorder_number + f.external_organization) {
+              <tr>
+                <td class="technical">{{ f.workorder_number }}</td>
+                <td>{{ f.external_organization }}</td>
+                <td>{{ f.finish_qty ?? '-' }}</td>
+                <td class="technical">{{ f.oqc_rslt_raw ?? '-' }}</td>
+                <td class="technical">{{ f.reconciliation_status }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </syn-responsive-table>
+    }
+  }
+</section>

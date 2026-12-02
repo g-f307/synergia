@@ -1,0 +1,96 @@
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { finalize } from 'rxjs';
+
+import { ApiFailure } from '../../shared/api/api-error';
+import { I18nService } from '../../shared/i18n/i18n.service';
+import { ResponsiveTableComponent, StateComponent } from '../../shared/ui/ui-kit';
+import { GmesCollection, GmesProductionFact, GmesService } from './gmes.service';
+
+@Component({
+  imports: [RouterLink, StateComponent, ResponsiveTableComponent],
+  templateUrl: './gmes-collection.component.html',
+  styleUrl: './nfp-collection.component.css',
+})
+export class GmesCollectionComponent implements OnInit {
+  readonly i18n = inject(I18nService);
+  private readonly api = inject(GmesService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroy = inject(DestroyRef);
+
+  readonly collection = signal<GmesCollection | null>(null);
+  readonly facts = signal<GmesProductionFact[]>([]);
+  readonly loading = signal(true);
+  readonly busy = signal(false);
+  readonly failure = signal<ApiFailure | null>(null);
+
+  ngOnInit(): void {
+    const id = this.route.snapshot.paramMap.get('collectionId');
+    if (id) {
+      this.load(id);
+    } else {
+      this.loading.set(false);
+    }
+  }
+
+  load(id: string): void {
+    this.loading.set(true);
+    this.failure.set(null);
+    this.api
+      .getCollection(id)
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.loading.set(false))
+      )
+      .subscribe({
+        next: (col) => {
+          this.collection.set(col);
+          this.loadFacts(col.id);
+        },
+        error: (error: ApiFailure) => this.failure.set(error),
+      });
+  }
+
+  private loadFacts(id: string): void {
+    this.api
+      .productionFacts(id, 1, 50)
+      .pipe(takeUntilDestroyed(this.destroy))
+      .subscribe({
+        next: (page) => this.facts.set(page.items),
+        error: () => this.facts.set([]),
+      });
+  }
+
+  resume(): void {
+    const col = this.collection();
+    if (!col || this.busy()) return;
+    this.busy.set(true);
+    this.api
+      .resume(col.id)
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.busy.set(false))
+      )
+      .subscribe({
+        next: (updated) => this.collection.set(updated),
+        error: (error: ApiFailure) => this.failure.set(error),
+      });
+  }
+
+  replay(): void {
+    const col = this.collection();
+    if (!col || this.busy()) return;
+    this.busy.set(true);
+    this.api
+      .replay(col.id, crypto.randomUUID())
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.busy.set(false))
+      )
+      .subscribe({
+        next: (replayed) => this.collection.set(replayed),
+        error: (error: ApiFailure) => this.failure.set(error),
+      });
+  }
+}
