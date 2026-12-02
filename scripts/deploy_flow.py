@@ -24,7 +24,8 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 MIGRATION_NAME = re.compile(r"[0-9]{4}_[a-z0-9_]+\.sql")
 GERP_WORKER = "gerp-worker"
-DEDICATED_WORKERS = ("nfp-worker", GERP_WORKER)
+GMES_WORKER = "gmes-worker"
+DEDICATED_WORKERS = ("nfp-worker", GERP_WORKER, GMES_WORKER)
 CORE_IMAGES = {"backend", "web", "postgres"}
 INSPECT_RUNTIME = (
     '{"image":{{json .Image}},"environment":{{json .Config.Env}},'
@@ -56,8 +57,12 @@ class ApplyWorkflow:
             if item["State"] not in {"exited", "created", "dead"} and (
                 item["Service"]
                 in {
-                    "email-worker", "graylog-worker", "nfp-worker",
-                    "migrate", "config-check",
+                    "email-worker",
+                    "graylog-worker",
+                    "nfp-worker",
+                    "gmes-worker",
+                    "migrate",
+                    "config-check",
                 }
                 or (item["Service"] == GERP_WORKER and not allow_gerp_worker)
                 or item.get("OneOff", "").lower() == "true"
@@ -522,9 +527,7 @@ class ApplyWorkflow:
             if grant_only
             else "provision database roles"
         )
-        self.compose(
-            *cmd, step=step, timeout=120, input_text=json.dumps(payload)
-        )
+        self.compose(*cmd, step=step, timeout=120, input_text=json.dumps(payload))
 
     def complete_candidate(self, candidate, previous, store, operation):
         images = candidate["images"]
@@ -656,13 +659,14 @@ class ApplyWorkflow:
                 raise DeploymentError(
                     f"verification: {name} published ports differ from release"
                 )
-        if "nfp-worker" in images and "nfp-worker" in self.containers:
-            if self.containers["nfp-worker"]["State"] == "running":
-                runtime = self.runtime(self.containers["nfp-worker"])
-                if runtime["image"] != images["nfp-worker"]:
-                    raise DeploymentError(
-                        "verification: nfp-worker image differs from candidate"
-                    )
+        for worker_name in ("nfp-worker", "gmes-worker"):
+            if worker_name in images and worker_name in self.containers:
+                if self.containers[worker_name]["State"] == "running":
+                    runtime = self.runtime(self.containers[worker_name])
+                    if runtime["image"] != images[worker_name]:
+                        raise DeploymentError(
+                            f"verification: {worker_name} image differs from candidate"
+                        )
         if self.ledger() != migrations:
             raise DeploymentError(
                 "verification: migration history differs from release"

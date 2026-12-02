@@ -29,6 +29,7 @@ RUN apk update \
         glib \
         libatk-1.0 \
         libatk-bridge-2.0 \
+        libatomic \
         libdrm \
         libexpat1 \
         libgomp \
@@ -53,8 +54,8 @@ RUN apk update \
 COPY backend/requirements-py312.lock requirements-py312.lock
 RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 --require-hashes -r requirements-py312.lock
 
-COPY integrations/gmes-oqc/requirements.txt gmes-requirements.txt
-RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 -r gmes-requirements.txt \
+COPY integrations/gmes-oqc/requirements.lock gmes-requirements.lock
+RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 --require-hashes -r gmes-requirements.lock \
     && python -m playwright install --no-shell chromium \
     && python -m pip check \
     && apk del --no-cache py3.12-pip
