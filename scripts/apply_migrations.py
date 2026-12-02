@@ -11,6 +11,7 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
+    "0046": ("gerp_rpa_contract", "synergia", ""),
     "0045": ("nfp_sync_contract", "synergia", ""),
     "0044": ("nfp_contract", "synergia", ""),
     "0043": ("accented_system_descriptions", "synergia", ""),
@@ -84,6 +85,31 @@ BASELINE_PROBES = {
 def object_exists(
     connection: psycopg.Connection, kind: str, parent: str, name: str
 ) -> bool:
+    if kind == "gerp_rpa_contract":
+        return (
+            connection.execute("""SELECT 1 WHERE
+            to_regclass('synergia.gerp_rpa_schedules') IS NOT NULL
+            AND to_regclass('synergia.gerp_rpa_publications') IS NOT NULL
+            AND to_regclass('synergia.gerp_rpa_runs') IS NOT NULL
+            AND to_regclass('synergia.gerp_rpa_schedules_due') IS NOT NULL
+            AND to_regclass('synergia.gerp_rpa_one_active_run') IS NOT NULL
+            AND to_regclass('synergia.gerp_rpa_runs_org_history') IS NOT NULL
+            AND to_regclass('synergia.gerp_rpa_runs_queue') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM pg_constraint c
+                WHERE c.conrelid = to_regclass('synergia.gerp_rpa_runs')
+                  AND c.contype = 'f'
+                  AND c.confrelid = to_regclass('synergia.gerp_rpa_publications')
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_constraint c
+                WHERE c.conrelid = to_regclass('synergia.gerp_rpa_runs')
+                  AND c.contype = 'c'
+                  AND strpos(pg_get_constraintdef(c.oid), 'fingerprint IS NOT NULL') > 0
+            )
+        """).fetchone()
+            is not None
+        )
     if kind == "nfp_sync_contract":
         return (
             connection.execute("""SELECT 1 WHERE
@@ -128,8 +154,9 @@ def object_exists(
             return False
         # 0043 changes only exact legacy defaults. Customized descriptions are
         # valid, but an unchanged legacy default means adoption would skip work.
-        return connection.execute(
-            """SELECT 1 WHERE NOT EXISTS (
+        return (
+            connection.execute(
+                """SELECT 1 WHERE NOT EXISTS (
                 SELECT 1 FROM synergia.roles r
                 JOIN (VALUES
                     ('admin', 'Administracao de identidade e acesso'),
@@ -157,7 +184,9 @@ def object_exists(
                 ON p.normalized_key = legacy.key
                    AND p.description = legacy.description
             )"""
-        ).fetchone() is not None
+            ).fetchone()
+            is not None
+        )
     if kind == "email_verification_origin":
         return (
             connection.execute(

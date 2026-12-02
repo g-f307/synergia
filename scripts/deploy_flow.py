@@ -23,6 +23,9 @@ from deploy_common import (
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 MIGRATION_NAME = re.compile(r"[0-9]{4}_[a-z0-9_]+\.sql")
+GERP_WORKER = "gerp-worker"
+DEDICATED_WORKERS = ("nfp-worker", GERP_WORKER)
+CORE_IMAGES = {"backend", "web", "postgres"}
 INSPECT_RUNTIME = (
     '{"image":{{json .Image}},"environment":{{json .Config.Env}},'
     '"command":{{json .Config.Cmd}},"entrypoint":{{json .Config.Entrypoint}},'
@@ -45,7 +48,7 @@ class ApplyWorkflow:
             kwargs["input_text"] = input_text
         return self.runner.run(args, **kwargs)
 
-    def inventory(self, *, allow_operations=False):
+    def inventory(self, *, allow_operations=False, allow_gerp_worker=False):
         report = self.deployment.precheck()
         containers = {}
         self.active_operations = []
@@ -56,6 +59,7 @@ class ApplyWorkflow:
                     "email-worker", "graylog-worker", "nfp-worker",
                     "migrate", "config-check",
                 }
+                or (item["Service"] == GERP_WORKER and not allow_gerp_worker)
                 or item.get("OneOff", "").lower() == "true"
             ):
                 self.active_operations.append(item)
@@ -113,6 +117,13 @@ class ApplyWorkflow:
 
     def save_config(self):
         atomic_json(self.compose_file, compose_literals(self.config))
+
+    def required_app_services(self):
+        services = self.config["services"]
+        gerp_env = services.get(GERP_WORKER, {}).get("environment", {})
+        if gerp_env.get("GERP_RPA_ENABLED", "").strip().lower() == "true":
+            return ("backend", "web", GERP_WORKER)
+        return ("backend", "web")
 
     def inspect_image(self, reference, *, revision=None):
         info = parse_json(
@@ -225,11 +236,8 @@ class ApplyWorkflow:
                     or isinstance(manifest["revision"], str)
                     and REVISION.fullmatch(manifest["revision"])
                 )
-                or set(manifest["images"])
-                not in (
-                    {"backend", "web", "postgres"},
-                    {"backend", "web", "postgres", "nfp-worker"},
-                )
+                or not CORE_IMAGES <= manifest["images"].keys()
+                or set(manifest["images"]) - CORE_IMAGES - set(DEDICATED_WORKERS)
                 or not all(
                     IMAGE_ID.fullmatch(value) for value in manifest["images"].values()
                 )
@@ -310,8 +318,8 @@ class ApplyWorkflow:
                 original_config = copy.deepcopy(self.config)
                 self.before = {
                     name: self.runtime(self.containers[name])
-                    for name in ("postgres", "backend", "web", "nfp-worker")
-                    if name in self.containers
+                    for name in ("postgres", "backend", "web", *DEDICATED_WORKERS)
+                    if name in self.containers and name in self.config["services"]
                 }
                 if self.before:
                     current_pg = self.before["postgres"]["environment"]
@@ -333,7 +341,7 @@ class ApplyWorkflow:
                             "use a separate database procedure"
                         )
                 atomic_json(self.release_dir / "before-runtime.json", self.before)
-                for name in ("backend", "web", "nfp-worker"):
+                for name in ("backend", "web", *DEDICATED_WORKERS):
                     if name in self.before:
                         self.run(
                             [
@@ -352,16 +360,12 @@ class ApplyWorkflow:
                     "backend",
                     "email-worker",
                     "graylog-worker",
-                    "nfp-worker",
+                    *DEDICATED_WORKERS,
                     "web",
                 ):
                     if name not in services:
                         continue
-                    kind = (
-                        "web"
-                        if name == "web"
-                        else ("nfp-worker" if name == "nfp-worker" else "backend")
-                    )
+                    kind = name if name in ("web", *DEDICATED_WORKERS) else "backend"
                     services[name]["image"] = (
                         f"synergia-{kind}:deploy-{operation['id']}"
                     )
@@ -372,8 +376,9 @@ class ApplyWorkflow:
                 self.save_config()
                 store.stage(operation, "build")
                 build_targets = ["backend", "web"]
-                if "nfp-worker" in services and "build" in services["nfp-worker"]:
-                    build_targets.append("nfp-worker")
+                build_targets.extend(
+                    worker for worker in DEDICATED_WORKERS if worker in services
+                )
                 self.compose(
                     "build", *build_targets, step="build candidate", timeout=1800
                 )
@@ -394,19 +399,7 @@ class ApplyWorkflow:
                 )
                 for name, service in services.items():
                     service.pop("build", None)
-                    service["image"] = images[
-                        "web"
-                        if name == "web"
-                        else (
-                            "postgres"
-                            if name == "postgres"
-                            else (
-                                "nfp-worker"
-                                if name == "nfp-worker" and "nfp-worker" in images
-                                else "backend"
-                            )
-                        )
-                    ]
+                    service["image"] = images.get(name, images["backend"])
                 self.save_config()
                 # Catch source edits while Docker was reading the build contexts.
                 if self.inventory()["revision"] != chosen:
@@ -604,7 +597,7 @@ class ApplyWorkflow:
             },
         )
         store.stage(operation, "start")
-        for name in ("backend", "web"):
+        for name in self.required_app_services():
             self.compose(
                 "up",
                 "-d",
@@ -636,8 +629,9 @@ class ApplyWorkflow:
         return manifest
 
     def verify(self, images, migrations):
-        self.inventory()
-        for name in ("postgres", "backend", "web"):
+        required = self.required_app_services()
+        self.inventory(allow_gerp_worker=GERP_WORKER in required)
+        for name in ("postgres", *required):
             if (
                 name not in self.containers
                 or self.containers[name]["State"] != "running"
@@ -707,7 +701,7 @@ class ApplyWorkflow:
         )
 
     def verify_active(self):
-        report = self.inventory()
+        report = self.inventory(allow_gerp_worker=True)
         if report["operation"] and report["operation"]["status"] in {
             "running",
             "uncertain",

@@ -1,0 +1,4 @@
+pillow==13.0.0
+pytesseract==0.3.13
+python-xlib==0.33
+pyvizion==1.0.9

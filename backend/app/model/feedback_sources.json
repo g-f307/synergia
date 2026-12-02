@@ -26,6 +26,11 @@
       "permission": "import.read",
       "global": false
     },
+    "integrations/gerp": {
+      "route": "/integrations/gerp",
+      "permission": "import.read",
+      "global": false
+    },
     "imports/:executionId": {
       "route": "/imports/:executionId",
       "permission": "import.read",

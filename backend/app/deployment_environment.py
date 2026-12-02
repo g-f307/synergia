@@ -25,6 +25,31 @@ def _enabled(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes"}
 
 
+def validate_worker_environment(environment: Mapping[str, str]) -> str:
+    """Validate minimal runtime environment for background workers (e.g. GERP RPA)."""
+    selected = environment.get("SYNERGIA_ENV", "").strip().lower()
+    if selected not in DEPLOYMENT_ENVIRONMENTS:
+        allowed = ", ".join(sorted(DEPLOYMENT_ENVIRONMENTS))
+        raise ValueError(f"SYNERGIA_ENV must be explicit and one of: {allowed}")
+    if selected in {"homologation", "production"}:
+        database_url = environment.get("DATABASE_URL", "").strip()
+        if not database_url:
+            password = environment.get("PGPASSWORD", "").strip()
+            if not password:
+                raise ValueError(
+                    "PGPASSWORD must be set in homologation and production"
+                )
+            if "CHANGE_ME" in password.upper():
+                raise ValueError("PGPASSWORD must not contain an unedited placeholder")
+            if password == LOCAL_DEFAULTS["PGPASSWORD"]:
+                raise ValueError(
+                    "PGPASSWORD must not use the local development default"
+                )
+        elif "CHANGE_ME" in database_url.upper():
+            raise ValueError("DATABASE_URL must not contain an unedited placeholder")
+    return selected
+
+
 def resolve_api_docs_enabled(
     environment: Mapping[str, str], *, default_env: str | None = None
 ) -> bool:

@@ -1,5 +1,17 @@
 # Contratos da API
 
+A integração GERP OQC WIP Check (#242) acrescenta os endpoints sob `/integrations/gerp`:
+- `GET /integrations/gerp/organizations` (`import.read`): lista organizações ativas autorizadas.
+- `GET /integrations/gerp/sync?organization_id=<UUID>` (`import.read`): retorna configuração de agendamento, execução ativa com barra de progresso real (`stage`, `progress_percent`, `current_organization`, `completed_organizations`, `total_organizations`) e histórico recente.
+- `PUT /integrations/gerp/sync` (`import.create`): persiste agendamento diário (`enabled`, `timezone`, `daily_time`, `lookback_days`, `responsibilities`).
+- `POST /integrations/gerp/sync/run` (`202`, `import.create`): enfileira execução manual imediata, rejeitando execução concorrente na mesma organização com `409 gerp_run_already_active`.
+- `POST /integrations/gerp/sync/cancel` (`import.create`): cancela a execução ativa na organização e impede a publicação do lote cancelado.
+- `GET /integrations/gerp/wip-check?organization_id=<UUID>&run_id=<UUID>&page=1&page_size=50` (`import.read`, holds exigem `business.read`): retorna o lote consolidado no contrato `gerp-wip-rpa@1.0.0` de forma paginada.
+
+Disparos manuais e ativação de agendamentos retornam `503 gerp_rpa_disabled`
+quando `GERP_RPA_ENABLED` está false. A pausa e as consultas autorizadas continuam
+disponíveis.
+
 A API `0.24.0` acrescenta o fallback RPA para N-FP (#245):
 `POST /integrations/nfp/rpa/ingest` (`201`, ingestão idempotente de lotes
 `nfp-rpa@1.0.0` com revalidação de delegação e lock atômico por chave e

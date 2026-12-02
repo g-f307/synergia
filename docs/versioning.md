@@ -1,5 +1,11 @@
 # Convenções de versionamento
 
+A API `0.25.0` adiciona a integração GERP OQC WIP Check (#242). As rotas
+`/integrations/gerp/*` expõem agendamento, execução manual, cancelamento,
+progresso e leitura paginada da publicação `gerp-wip-rpa@1.0.0`. A migration
+`0046` registra fila, agendamento e publicações em novas tabelas. Consulte
+[os contratos da API](api-contracts.md).
+
 A API `0.24.0` acrescenta o fallback RPA para a fonte N-FP (`nfp-rpa@1.0.0`,
 #245): `POST /integrations/nfp/rpa/ingest` (`201`, ingestão idempotente de lote
 consolidado) e `POST /integrations/nfp/rpa/trigger` (`202`, enfileiramento

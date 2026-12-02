@@ -10,6 +10,9 @@ from app.deployment_environment import (
 from app.deployment_environment import (
     validate_deployment_environment as validate_deployment_environment,
 )
+from app.deployment_environment import (
+    validate_worker_environment as validate_worker_environment,
+)
 
 POSTGRES_ENVIRONMENT_VARIABLES = (
     "PGHOST",

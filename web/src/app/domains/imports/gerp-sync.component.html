@@ -1,0 +1,434 @@
+<section class="gerp-shell" [class.is-locked]="!!activeRun()" aria-labelledby="gerp-page-title">
+  <h1 id="gerp-page-title" class="sr-only">{{ i18n.t('gerpSync.title') }}</h1>
+
+  @if (activeRun(); as running) {
+    <div class="gerp-lock-overlay" role="status" aria-live="polite">
+      <section class="gerp-progress-panel gerp-progress-modal">
+        <div class="gerp-progress-top">
+          <div class="gerp-progress-heading">
+            <span class="status-pill" data-state="active">{{ stateLabel(running.state) }}</span>
+            <h2>{{ stageLabel(running.stage) }}</h2>
+          </div>
+          <strong class="gerp-progress-value technical">{{ running.progress_percent }}%</strong>
+        </div>
+
+        <div
+          class="gerp-progress-track"
+          role="progressbar"
+          [attr.aria-label]="i18n.t('gerpSync.progressAriaLabel')"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          [attr.aria-valuenow]="running.progress_percent"
+        >
+          <span class="gerp-progress-fill" [style.width.%]="running.progress_percent"></span>
+        </div>
+
+        <div class="gerp-progress-meta">
+          <span>
+            {{
+              i18n.t('gerpSync.orgsProgress', {
+                completed: i18n.formatNumber(running.completed_organizations),
+                total: i18n.formatNumber(running.total_organizations)
+              })
+            }}
+          </span>
+          @if (running.current_organization) {
+            <span class="technical">
+              {{ i18n.t('gerpSync.currentOrg', { org: running.current_organization }) }}
+            </span>
+          }
+          <span class="technical">
+            {{ i18n.t('gerpSync.periodRange', { from: running.from_date, to: running.to_date }) }}
+          </span>
+        </div>
+
+        @if (status()?.can_manage) {
+          <div class="gerp-actions">
+            <button
+              type="button"
+              class="secondary gerp-pill-button"
+              [disabled]="busy()"
+              (click)="requestCancel()"
+            >
+              {{ i18n.t('gerpSync.cancelRun') }}
+            </button>
+          </div>
+        }
+      </section>
+    </div>
+  }
+
+  @if (cancelConfirmOpen()) {
+    <syn-confirmation
+      [title]="i18n.t('gerpSync.cancelConfirmTitle')"
+      [message]="i18n.t('gerpSync.cancelConfirmMessage')"
+      [confirmLabel]="i18n.t('gerpSync.cancelConfirmAction')"
+      (cancelled)="dismissCancel()"
+      (confirmed)="confirmCancel()"
+    />
+  }
+
+  <header class="gerp-topbar gerp-lockable" [attr.inert]="activeRun() ? '' : null">
+    <div class="gerp-topbar-copy">
+      <p class="gerp-subtitle">{{ i18n.t('gerpSync.subtitle') }}</p>
+      @if (latestRun(); as latest) {
+        <p class="gerp-updated">
+          {{ i18n.t('gerpSync.colUpdated') }}:
+          <time [attr.datetime]="latest.updated_at">{{ formatDateTime(latest.updated_at) }}</time>
+        </p>
+      }
+    </div>
+
+    <div class="gerp-topbar-actions">
+      <div class="gerp-org-pill">
+        <img src="/assets/icons/data-source.svg" alt="" aria-hidden="true" />
+        <label class="sr-only" for="gerp-org-select">{{ i18n.t('gerpSync.organization') }}</label>
+        <select
+          id="gerp-org-select"
+          [value]="organizationId()"
+          (change)="selectOrganization($any($event.target).value)"
+        >
+          <option value="">{{ i18n.t('gerpSync.selectOrganization') }}</option>
+          @for (org of organizations(); track org.id) {
+            <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option>
+          }
+        </select>
+      </div>
+
+      @if (status()?.can_manage) {
+        <button
+          type="button"
+          class="gerp-run-button gerp-pill-button"
+          [disabled]="busy() || !!activeRun()"
+          (click)="runNow()"
+        >
+          {{ activeRun() ? i18n.t('gerpSync.runningNow') : i18n.t('gerpSync.runNow') }}
+        </button>
+      }
+    </div>
+  </header>
+
+  <div class="gerp-surface gerp-lockable" [attr.inert]="activeRun() ? '' : null">
+    @if (failure(); as err) {
+      <syn-alert [title]="i18n.t('gerpSync.errorTitle')" [message]="err.message" />
+    }
+
+    @if (feedback(); as msg) {
+      <p class="gerp-feedback success" role="status" aria-live="polite">{{ msg }}</p>
+    }
+
+    @if (loading() && !status()) {
+      <syn-state
+        state="loading"
+        [title]="i18n.t('gerpSync.loadingTitle')"
+        [message]="i18n.t('gerpSync.loadingMessage')"
+      />
+    } @else if (!organizationId()) {
+      <syn-state
+        state="empty"
+        [title]="i18n.t('gerpSync.selectTitle')"
+        [message]="i18n.t('gerpSync.selectMessage')"
+      />
+    } @else if (status(); as current) {
+      <div class="metric-grid" [attr.aria-label]="i18n.t('gerpSync.summaryAriaLabel')">
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/run.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gerpSync.kpiState') }}</span>
+          </div>
+          @if (latestRun(); as latest) {
+            <span class="status-pill" [attr.data-state]="latest.state === 'completed' ? 'completed' : latest.state === 'failed' ? 'failed' : 'active'">
+              {{ stateLabel(latest.state) }}
+            </span>
+            <small>{{ formatDateTime(latest.updated_at) }}</small>
+          } @else {
+            <strong class="metric-text">{{ i18n.t('gerpSync.noRunsYet') }}</strong>
+            <small>{{ i18n.t('common.notAvailable') }}</small>
+          }
+        </article>
+
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/queue.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gerpSync.kpiHolds') }}</span>
+          </div>
+          <strong>
+            {{
+              latestRun()?.total_records !== null && latestRun()?.total_records !== undefined
+                ? i18n.formatNumber(latestRun()!.total_records!)
+                : i18n.t('common.notAvailable')
+            }}
+          </strong>
+          <small>
+            @if (latestRun()?.result_status === 'sem_holds') {
+              {{ i18n.t('gerpSync.noHoldsFound') }}
+            } @else if (latestRun()?.result_status === 'com_holds') {
+              {{ i18n.t('gerpSync.holdsFound') }}
+            } @else {
+              {{ i18n.t('gerpSync.awaitingCollection') }}
+            }
+          </small>
+        </article>
+
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/refresh.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gerpSync.kpiNextRun') }}</span>
+          </div>
+          <strong class="metric-text">
+            {{ current.enabled ? formatDateTime(current.next_run_at) : i18n.t('gerpSync.scheduleDisabled') }}
+          </strong>
+          <small>{{ current.daily_time }} · {{ current.timezone }}</small>
+        </article>
+
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/data-source.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gerpSync.kpiScope') }}</span>
+          </div>
+          <strong class="metric-text technical">{{ current.responsibilities.join(', ') }}</strong>
+          <small>
+            {{
+              i18n.t('gerpSync.lookbackSummary', {
+                days: i18n.formatNumber(current.lookback_days)
+              })
+            }}
+          </small>
+        </article>
+      </div>
+
+      <div class="gerp-grid">
+        <section class="gerp-panel gerp-schedule-panel">
+          <header class="panel-heading">
+            <h2>{{ i18n.t('gerpSync.scheduleTitle') }}</h2>
+            <span class="status-pill" [attr.data-state]="current.enabled ? 'completed' : 'neutral'">
+              {{ current.enabled ? current.daily_time : i18n.t('gerpSync.scheduleDisabled') }}
+            </span>
+          </header>
+
+          <form class="gerp-form" (submit)="$event.preventDefault(); saveSchedule()">
+            <label class="gerp-toggle" for="gerp-enabled">
+              <input
+                id="gerp-enabled"
+                type="checkbox"
+                [checked]="enabled()"
+                [disabled]="!current.can_manage || busy()"
+                (change)="enabled.set($any($event.target).checked); markDirty()"
+              />
+              <span>{{ i18n.t('gerpSync.enableSchedule') }}</span>
+            </label>
+
+            <div class="gerp-form-fields">
+              <div class="field">
+                <label for="gerp-daily-time">{{ i18n.t('gerpSync.dailyTime') }}</label>
+                <input
+                  id="gerp-daily-time"
+                  type="time"
+                  [value]="dailyTime()"
+                  [disabled]="!current.can_manage || busy()"
+                  (input)="dailyTime.set($any($event.target).value); markDirty()"
+                />
+              </div>
+
+              <div class="field">
+                <label for="gerp-lookback">{{ i18n.t('gerpSync.lookbackDays') }}</label>
+                <input
+                  id="gerp-lookback"
+                  type="number"
+                  min="1"
+                  max="366"
+                  [value]="lookbackDays()"
+                  [disabled]="!current.can_manage || busy()"
+                  (input)="lookbackDays.set(+$any($event.target).value); markDirty()"
+                />
+              </div>
+
+              <div class="field">
+                <label for="gerp-timezone">{{ i18n.t('gerpSync.timezone') }}</label>
+                <input
+                  id="gerp-timezone"
+                  type="text"
+                  [value]="timezone()"
+                  [disabled]="!current.can_manage || busy()"
+                  (input)="timezone.set($any($event.target).value); markDirty()"
+                />
+              </div>
+
+              <div class="field">
+                <label for="gerp-responsibilities">{{ i18n.t('gerpSync.responsibilities') }}</label>
+                <input
+                  id="gerp-responsibilities"
+                  type="text"
+                  class="technical"
+                  [value]="responsibilitiesText()"
+                  [disabled]="!current.can_manage || busy()"
+                  (input)="responsibilitiesText.set($any($event.target).value); markDirty()"
+                />
+              </div>
+            </div>
+
+            @if (current.can_manage) {
+              <div class="gerp-actions">
+                <button type="submit" class="gerp-pill-button" [disabled]="busy()">
+                  {{ i18n.t('gerpSync.saveSchedule') }}
+                </button>
+              </div>
+            }
+          </form>
+        </section>
+
+        <section class="gerp-panel gerp-runs-panel">
+          <header class="panel-heading">
+            <h2>{{ i18n.t('gerpSync.recentRunsTitle') }}</h2>
+            <span class="panel-meta technical">
+              {{ i18n.t('gerpSync.totalRecordsCount', { count: i18n.formatNumber(current.recent_runs.length) }) }}
+            </span>
+          </header>
+
+          @if (!current.recent_runs.length) {
+            <syn-state
+              state="empty"
+              [title]="i18n.t('gerpSync.noRunsYet')"
+              [message]="i18n.t('gerpSync.noRunsMessage')"
+            />
+          } @else {
+            <div class="gerp-run-list">
+              @for (run of current.recent_runs; track run.id) {
+                <button
+                  type="button"
+                  class="gerp-run-row"
+                  [class.is-selected]="selectedRunId() === run.id"
+                  [disabled]="run.state !== 'completed' || !current.can_read_holds"
+                  (click)="inspectRun(run)"
+                >
+                  <span class="run-main">
+                    <strong>{{ triggerLabel(run.trigger_type) }} · {{ run.from_date }} → {{ run.to_date }}</strong>
+                    <small>{{ formatDateTime(run.updated_at) }}</small>
+                  </span>
+                  <span class="run-state">
+                    <span
+                      class="status-pill"
+                      [attr.data-state]="run.state === 'completed' ? 'completed' : run.state === 'failed' ? 'failed' : 'active'"
+                    >
+                      {{ stateLabel(run.state) }}
+                    </span>
+                    @if (run.error_code) {
+                      <small class="error technical">{{ run.error_code }}</small>
+                    }
+                  </span>
+                  <span class="run-count">
+                    <strong>
+                      {{
+                        run.total_records !== null && run.total_records !== undefined
+                          ? i18n.formatNumber(run.total_records)
+                          : i18n.t('common.notAvailable')
+                      }}
+                    </strong>
+                    <small>{{ i18n.t('gerpSync.colRecords') }}</small>
+                  </span>
+                  <span class="row-chevron" aria-hidden="true">›</span>
+                </button>
+              }
+            </div>
+          }
+        </section>
+      </div>
+
+      <section class="gerp-panel">
+        <header class="panel-heading">
+          <h2>{{ i18n.t('gerpSync.recordsTitle') }}</h2>
+          @if (pinnedRunId()) {
+            <button
+              type="button"
+              class="secondary gerp-pill-button"
+              (click)="followLatestRun()"
+            >
+              {{ i18n.t('gerpSync.backToLatest') }}
+            </button>
+          }
+          @if (wipCheck()?.result; as doc) {
+            <span class="panel-meta technical">
+              {{ doc.filtros.receipt_date_inicio }} → {{ doc.filtros.receipt_date_fim }} ·
+              {{ i18n.t('gerpSync.totalRecordsCount', { count: i18n.formatNumber(doc.total_registros) }) }}
+            </span>
+          }
+        </header>
+
+        @if (!current.can_read_holds) {
+          <syn-state
+            state="forbidden"
+            [title]="i18n.t('gerpSync.holdsForbiddenTitle')"
+            [message]="i18n.t('gerpSync.holdsForbiddenMessage')"
+          />
+        } @else if (holdsLoading()) {
+          <syn-state
+            state="loading"
+            [title]="i18n.t('gerpSync.loadingTitle')"
+            [message]="i18n.t('gerpSync.loadingRecords')"
+          />
+        } @else if (holdsFailure(); as holdsErr) {
+          <syn-state
+            state="error"
+            [title]="i18n.t('gerpSync.errorTitle')"
+            [message]="holdsErr.message"
+          />
+        } @else if (!wipCheck()?.result) {
+          <syn-state
+            state="empty"
+            [title]="i18n.t('gerpSync.noResultTitle')"
+            [message]="i18n.t('gerpSync.noResultMessage')"
+          />
+        } @else if (wipCheck()!.result!.total_registros === 0) {
+          <syn-state
+            state="success"
+            [title]="i18n.t('gerpSync.emptyHoldsTitle')"
+            [message]="i18n.t('gerpSync.emptyHoldsMessage')"
+          />
+        } @else {
+          <syn-responsive-table [label]="i18n.t('gerpSync.recordsTitle')">
+            <table class="gerp-table">
+              <thead>
+                <tr>
+                  <th>{{ i18n.t('gerpSync.colOrg') }}</th>
+                  @for (col of holdColumns(); track col) {
+                    <th>{{ col }}</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (hold of wipCheck()!.result!.holds; track $index) {
+                  <tr>
+                    <td class="technical">{{ hold.organizacao }}</td>
+                    @for (col of holdColumns(); track col) {
+                      <td [class.technical]="col === 'HOLDGROUPCODE' || col === 'SERIALNUMBER'">
+                        {{ hold.dados[col] || i18n.t('common.notAvailable') }}
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </syn-responsive-table>
+
+          @if (totalPages() > 1) {
+            <div class="gerp-pagination">
+              <syn-pagination
+                [page]="page()"
+                [pages]="totalPages()"
+                (pageChange)="changePage($event)"
+              />
+            </div>
+          }
+        }
+      </section>
+    }
+  </div>
+</section>
