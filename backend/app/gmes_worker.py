@@ -1,0 +1,315 @@
+"""Background worker for GMES/OQC: RPA Total Decision (primary, 1st) + GMES API
+(complementary, 2nd)."""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from datetime import date
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from app.gmes_client import GmesApiClient, GmesApiConfig
+from app.gmes_contract import GmesError
+from app.gmes_reconciliation import reconcile_gmes_channels
+from app.gmes_repository import GmesRepository
+from app.gmes_rpa_runner import GmesRpaConfig, run_gmes_rpa
+from app.gmes_storage import write_gmes_artifact
+from app.observability.telemetry import safe_log
+
+
+def process_gmes_collection(
+    repo: GmesRepository,
+    collection: dict[str, Any],
+    *,
+    storage_root: Path,
+    rpa_config: GmesRpaConfig | None = None,
+    api_config: GmesApiConfig | None = None,
+    rpa_runner=run_gmes_rpa,
+    api_client_factory=GmesApiClient,
+) -> dict[str, Any]:
+    """Execute one GMES/OQC collection: RPA first, then GMES API, then publish."""
+    col_id = UUID(str(collection["id"]))
+    from_date = (
+        date.fromisoformat(collection["from_date"])
+        if isinstance(collection["from_date"], str)
+        else collection["from_date"]
+    )
+    to_date = (
+        date.fromisoformat(collection["to_date"])
+        if isinstance(collection["to_date"], str)
+        else collection["to_date"]
+    )
+    r_cfg = rpa_config if rpa_config is not None else GmesRpaConfig.from_environment()
+    a_cfg = api_config if api_config is not None else GmesApiConfig.from_environment()
+
+    # Revalidate live delegation before running external channels.
+    try:
+        repo.revalidate_collection_actor(collection)
+    except GmesError as exc:
+        repo.update_collection_progress(
+            col_id,
+            state="incomplete",
+            rpa_state="failed",
+            api_state="skipped",
+            error_code=exc.code,
+            finished=True,
+        )
+        return repo.get_collection(col_id)
+
+    # --- STEP 1 (PRIMARY): RPA Total Decision ---
+    t_rpa = time.perf_counter()
+    try:
+        rpa_outcome = rpa_runner(
+            r_cfg, from_date=from_date, to_date=to_date, organization="ALL"
+        )
+    except GmesError as exc:
+        dur_ms = int((time.perf_counter() - t_rpa) * 1000)
+        repo.record_unit(
+            collection_id=col_id,
+            channel="rpa",
+            unit_key=f"rpa:ALL:{from_date.isoformat()}..{to_date.isoformat()}",
+            external_organization="ALL",
+            from_date=from_date,
+            to_date=to_date,
+            state="failed",
+            attempts=1,
+            error_code=exc.code,
+            duration_ms=dur_ms,
+        )
+        repo.update_collection_progress(
+            col_id,
+            state="incomplete",
+            rpa_state="failed",
+            api_state="skipped",
+            error_code=exc.code,
+            finished=True,
+        )
+        safe_log(
+            logging.WARNING,
+            "gmes.rpa.failed",
+            collection_id=str(col_id),
+            error_code=exc.code,
+        )
+        return repo.get_collection(col_id)
+
+    dur_rpa_ms = int((time.perf_counter() - t_rpa) * 1000)
+    if rpa_outcome.awaiting_authentication or rpa_outcome.xlsx_bytes is None:
+        repo.record_unit(
+            collection_id=col_id,
+            channel="rpa",
+            unit_key=f"rpa:ALL:{from_date.isoformat()}..{to_date.isoformat()}",
+            external_organization="ALL",
+            from_date=from_date,
+            to_date=to_date,
+            state="awaiting_authentication",
+            attempts=1,
+            error_code="gmes_awaiting_authentication",
+            duration_ms=dur_rpa_ms,
+            metadata=rpa_outcome.manifest,
+        )
+        repo.update_collection_progress(
+            col_id,
+            state="awaiting_authentication",
+            rpa_state="awaiting_authentication",
+            api_state="skipped",
+            error_code="gmes_awaiting_authentication",
+            rpa_manifest=rpa_outcome.manifest,
+        )
+        return repo.get_collection(col_id)
+
+    art_key, art_sha, art_size = write_gmes_artifact(
+        storage_root, col_id, "rpa", "total-decision.xlsx", rpa_outcome.xlsx_bytes
+    )
+    repo.record_unit(
+        collection_id=col_id,
+        channel="rpa",
+        unit_key=f"rpa:ALL:{from_date.isoformat()}..{to_date.isoformat()}",
+        external_organization=str(rpa_outcome.manifest.get("organization") or "ALL"),
+        from_date=from_date,
+        to_date=to_date,
+        state="done",
+        attempts=1,
+        row_count=int(rpa_outcome.manifest.get("searched_rows") or 0),
+        source_sha256=art_sha,
+        artifact_sha256=art_sha,
+        artifact_key=art_key,
+        size_bytes=art_size,
+        duration_ms=dur_rpa_ms,
+        metadata={
+            "discovered_organizations": rpa_outcome.manifest.get(
+                "discovered_organizations"
+            )
+            or []
+        },
+    )
+    repo.update_collection_progress(
+        col_id,
+        state="collecting_api",
+        rpa_state="done",
+        source_organizations=rpa_outcome.manifest.get("discovered_organizations") or [],
+        rpa_manifest=rpa_outcome.manifest,
+    )
+
+    # --- STEP 2 (COMPLEMENTARY): GMES API ---
+    api_ps_rows: list[dict[str, Any]] = []
+    api_pw_rows: list[dict[str, Any]] = []
+    api_state = "disabled"
+    if a_cfg.enabled:
+        t_api = time.perf_counter()
+        try:
+            client = api_client_factory(a_cfg)
+            api_from = from_date
+            earliest_prod = rpa_outcome.manifest.get("earliest_prod_date")
+            if isinstance(earliest_prod, str) and len(earliest_prod) >= 10:
+                try:
+                    prod_d = date.fromisoformat(earliest_prod[:10])
+                    if prod_d < api_from and (api_from - prod_d).days <= 31:
+                        api_from = prod_d
+                except ValueError:
+                    pass
+
+            target_org_ids = rpa_outcome.manifest.get("source_org_ids") or []
+            if not target_org_ids:
+                discovered = client.discover_organizations()
+                target_org_ids = [o["organization_id"] for o in discovered]
+
+            for oid in target_org_ids:
+                groups = client.discover_schedule_groups(oid)
+                # Prefer FA (Final Assembly) groups when present to keep latency
+                # bounded.
+                fa_groups = [
+                    g for g in groups if "FA" in (g.get("facility_code") or "").upper()
+                ]
+                selected_groups = fa_groups or groups
+                for grp in selected_groups:
+                    gid = grp["schedule_group_id"]
+                    fac = grp["facility_code"]
+                    lines = client.discover_wip_lines(gid)
+                    line_ids = [ln["wip_line_id"] for ln in lines]
+                    if not line_ids:
+                        continue
+                    ps_rows = client.fetch_production_status(
+                        org_id=oid,
+                        schedule_group_id=gid,
+                        facility_code=fac,
+                        wip_line_ids=line_ids,
+                        from_date=api_from,
+                        to_date=to_date,
+                    )
+                    pw_rows = client.fetch_pom_workorder_results(
+                        wip_line_ids=line_ids,
+                        from_date=api_from,
+                        to_date=to_date,
+                    )
+                    api_ps_rows.extend(ps_rows)
+                    api_pw_rows.extend(pw_rows)
+
+            api_key, api_sha, api_size = write_gmes_artifact(
+                storage_root,
+                col_id,
+                "api",
+                "gmes-api-complementary.json",
+                {"prod_status": api_ps_rows, "pom_wo": api_pw_rows},
+            )
+            repo.record_unit(
+                collection_id=col_id,
+                channel="api",
+                unit_key=f"api:complementary:{api_from.isoformat()}..{to_date.isoformat()}",
+                external_organization="ALL",
+                from_date=api_from,
+                to_date=to_date,
+                state="done",
+                attempts=1,
+                row_count=len(api_ps_rows) + len(api_pw_rows),
+                source_sha256=api_sha,
+                artifact_sha256=api_sha,
+                artifact_key=api_key,
+                size_bytes=api_size,
+                duration_ms=int((time.perf_counter() - t_api) * 1000),
+            )
+            api_state = "done"
+        except GmesError as exc:
+            repo.record_unit(
+                collection_id=col_id,
+                channel="api",
+                unit_key=f"api:complementary:{from_date.isoformat()}..{to_date.isoformat()}",
+                external_organization="ALL",
+                from_date=from_date,
+                to_date=to_date,
+                state="failed",
+                attempts=1,
+                error_code=exc.code,
+                duration_ms=int((time.perf_counter() - t_api) * 1000),
+            )
+            api_state = "failed"
+            safe_log(
+                logging.WARNING,
+                "gmes.api.complementary_failed",
+                collection_id=str(col_id),
+                error_code=exc.code,
+            )
+
+    # --- STEP 3: RECONCILE & PUBLISH ---
+    repo.update_collection_progress(col_id, state="reconciling", api_state=api_state)
+    reconciliation = reconcile_gmes_channels(
+        rpa_lots=rpa_outcome.search_rows,
+        api_prod_status_rows=api_ps_rows,
+        api_pom_wo_rows=api_pw_rows,
+        rpa_available=True,
+        api_available=(api_state == "done"),
+    )
+    return repo.publish_collection(
+        collection=collection,
+        xlsx_bytes=rpa_outcome.xlsx_bytes,
+        rpa_manifest=rpa_outcome.manifest,
+        reconciliation=reconciliation,
+        storage_root=storage_root,
+        api_state=api_state,
+        revalidate_actor=True,
+    )
+
+
+def run_worker_once(
+    database_url: str,
+    storage_root: Path,
+    *,
+    rpa_config: GmesRpaConfig | None = None,
+    api_config: GmesApiConfig | None = None,
+) -> dict[str, Any] | None:
+    repo = GmesRepository(database_url)
+    queued = repo.claim_next_queued()
+    if queued is None:
+        return None
+    return process_gmes_collection(
+        repo,
+        queued,
+        storage_root=storage_root,
+        rpa_config=rpa_config,
+        api_config=api_config,
+    )
+
+
+def main() -> None:
+    database_url = os.environ["DATABASE_URL"]
+    storage_root = Path(os.environ.get("IMPORT_STORAGE_DIR", "data/imports"))
+    poll_seconds = max(int(os.environ.get("GMES_WORKER_POLL_SECONDS", "5")), 1)
+    safe_log(logging.INFO, "gmes.worker.started", poll_seconds=poll_seconds)
+    while True:
+        try:
+            processed = run_worker_once(database_url, storage_root)
+            if processed is None:
+                time.sleep(poll_seconds)
+        except KeyboardInterrupt:
+            break
+        except Exception as exc:
+            safe_log(
+                logging.ERROR, "gmes.worker.loop_error", error_type=type(exc).__name__
+            )
+            time.sleep(poll_seconds)
+
+
+if __name__ == "__main__":
+    main()
