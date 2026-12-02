@@ -269,3 +269,19 @@ def test_openapi_exposes_gmes_oqc_routes() -> None:
         "/integrations/gmes-oqc/collections/{collection_id}/replay",
     ):
         assert expected in paths
+
+
+def test_worker_aligns_complementary_api_window_to_rpa_period() -> None:
+    from app.gmes_worker import _resolve_api_window
+
+    api_from, api_to = _resolve_api_window(
+        date(2026, 11, 2),
+        date(2026, 12, 2),
+        {
+            "period_from": "2026-12-02",
+            "period_to": "2026-12-02",
+            "earliest_prod_date": "2026-12-01",
+        },
+    )
+    assert api_from == date(2026, 12, 1)
+    assert api_to == date(2026, 12, 2)

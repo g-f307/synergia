@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,88 @@ from app.gmes_repository import GmesRepository
 from app.gmes_rpa_runner import GmesRpaConfig, run_gmes_rpa
 from app.gmes_storage import write_gmes_artifact
 from app.observability.telemetry import safe_log
+
+
+def _resolve_api_window(
+    from_date: date, to_date: date, rpa_manifest: dict[str, Any]
+) -> tuple[date, date]:
+    """Align complementary API query window to actual RPA period and prod date."""
+    api_from = from_date
+    api_to = to_date
+    p_from = rpa_manifest.get("period_from")
+    p_to = rpa_manifest.get("period_to")
+    if isinstance(p_from, str) and len(p_from) >= 10:
+        try:
+            api_from = date.fromisoformat(p_from[:10])
+        except ValueError:
+            pass
+    if isinstance(p_to, str) and len(p_to) >= 10:
+        try:
+            api_to = date.fromisoformat(p_to[:10])
+        except ValueError:
+            pass
+    earliest_prod = rpa_manifest.get("earliest_prod_date")
+    if isinstance(earliest_prod, str) and len(earliest_prod) >= 10:
+        try:
+            prod_d = date.fromisoformat(earliest_prod[:10])
+            if prod_d < api_from and (api_from - prod_d).days <= 31:
+                api_from = prod_d
+        except ValueError:
+            pass
+    if api_to < api_from:
+        api_to = api_from
+    return api_from, api_to
+
+
+def _fetch_org_complementary_api(
+    *,
+    oid: str,
+    api_config: GmesApiConfig,
+    api_client_factory,
+    api_from: date,
+    api_to: date,
+    source_line_ids: set[str],
+    deadline: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    client = api_client_factory(api_config)
+    ps_out: list[dict[str, Any]] = []
+    pw_out: list[dict[str, Any]] = []
+    if time.perf_counter() >= deadline:
+        return ps_out, pw_out
+    groups = client.discover_schedule_groups(oid)
+    fa_groups = [g for g in groups if "FA" in (g.get("facility_code") or "").upper()]
+    selected_groups = fa_groups or groups
+    for grp in selected_groups:
+        if time.perf_counter() >= deadline:
+            break
+        gid = grp["schedule_group_id"]
+        fac = grp["facility_code"]
+        lines = client.discover_wip_lines(gid)
+        line_ids = [ln["wip_line_id"] for ln in lines]
+        if source_line_ids:
+            line_ids = [lid for lid in line_ids if lid in source_line_ids]
+        if not line_ids or time.perf_counter() >= deadline:
+            continue
+        ps_out.extend(
+            client.fetch_production_status(
+                org_id=oid,
+                schedule_group_id=gid,
+                facility_code=fac,
+                wip_line_ids=line_ids,
+                from_date=api_from,
+                to_date=api_to,
+            )
+        )
+        if time.perf_counter() >= deadline:
+            break
+        pw_out.extend(
+            client.fetch_pom_workorder_results(
+                wip_line_ids=line_ids,
+                from_date=api_from,
+                to_date=api_to,
+            )
+        )
+    return ps_out, pw_out
 
 
 def process_gmes_collection(
@@ -167,53 +250,58 @@ def process_gmes_collection(
     api_state = "disabled"
     if a_cfg.enabled:
         t_api = time.perf_counter()
+        api_budget = max(
+            15.0, float(os.getenv("GMES_API_TOTAL_BUDGET_SECONDS", "120"))
+        )
+        deadline = t_api + api_budget
+        api_from, api_to = _resolve_api_window(
+            from_date, to_date, rpa_outcome.manifest or {}
+        )
         try:
-            client = api_client_factory(a_cfg)
-            api_from = from_date
-            earliest_prod = rpa_outcome.manifest.get("earliest_prod_date")
-            if isinstance(earliest_prod, str) and len(earliest_prod) >= 10:
-                try:
-                    prod_d = date.fromisoformat(earliest_prod[:10])
-                    if prod_d < api_from and (api_from - prod_d).days <= 31:
-                        api_from = prod_d
-                except ValueError:
-                    pass
-
-            target_org_ids = rpa_outcome.manifest.get("source_org_ids") or []
+            target_org_ids = list(rpa_outcome.manifest.get("source_org_ids") or [])
+            source_line_ids = {
+                str(lid) for lid in (rpa_outcome.manifest.get("source_line_ids") or [])
+            }
             if not target_org_ids:
-                discovered = client.discover_organizations()
+                discovered = api_client_factory(a_cfg).discover_organizations()
                 target_org_ids = [o["organization_id"] for o in discovered]
 
-            for oid in target_org_ids:
-                groups = client.discover_schedule_groups(oid)
-                # Prefer FA (Final Assembly) groups when present to keep latency
-                # bounded.
-                fa_groups = [
-                    g for g in groups if "FA" in (g.get("facility_code") or "").upper()
-                ]
-                selected_groups = fa_groups or groups
-                for grp in selected_groups:
-                    gid = grp["schedule_group_id"]
-                    fac = grp["facility_code"]
-                    lines = client.discover_wip_lines(gid)
-                    line_ids = [ln["wip_line_id"] for ln in lines]
-                    if not line_ids:
-                        continue
-                    ps_rows = client.fetch_production_status(
-                        org_id=oid,
-                        schedule_group_id=gid,
-                        facility_code=fac,
-                        wip_line_ids=line_ids,
-                        from_date=api_from,
-                        to_date=to_date,
-                    )
-                    pw_rows = client.fetch_pom_workorder_results(
-                        wip_line_ids=line_ids,
-                        from_date=api_from,
-                        to_date=to_date,
-                    )
-                    api_ps_rows.extend(ps_rows)
-                    api_pw_rows.extend(pw_rows)
+            max_workers = min(4, max(1, len(target_org_ids)))
+            org_errors: list[GmesError] = []
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                futures = {
+                    pool.submit(
+                        _fetch_org_complementary_api,
+                        oid=oid,
+                        api_config=a_cfg,
+                        api_client_factory=api_client_factory,
+                        api_from=api_from,
+                        api_to=api_to,
+                        source_line_ids=source_line_ids,
+                        deadline=deadline,
+                    ): oid
+                    for oid in target_org_ids
+                }
+                for fut in as_completed(futures):
+                    if repo.is_collection_cancelled(col_id):
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        return repo.get_collection(col_id)
+                    try:
+                        ps_rows, pw_rows = fut.result()
+                        api_ps_rows.extend(ps_rows)
+                        api_pw_rows.extend(pw_rows)
+                    except GmesError as exc:
+                        org_errors.append(exc)
+                        safe_log(
+                            logging.WARNING,
+                            "gmes.api.org_failed",
+                            collection_id=str(col_id),
+                            external_org=futures[fut],
+                            error_code=exc.code,
+                        )
+
+            if not api_ps_rows and not api_pw_rows and org_errors:
+                raise org_errors[0]
 
             api_key, api_sha, api_size = write_gmes_artifact(
                 storage_root,
@@ -225,10 +313,10 @@ def process_gmes_collection(
             repo.record_unit(
                 collection_id=col_id,
                 channel="api",
-                unit_key=f"api:complementary:{api_from.isoformat()}..{to_date.isoformat()}",
+                unit_key=f"api:complementary:{api_from.isoformat()}..{api_to.isoformat()}",
                 external_organization="ALL",
                 from_date=api_from,
-                to_date=to_date,
+                to_date=api_to,
                 state="done",
                 attempts=1,
                 row_count=len(api_ps_rows) + len(api_pw_rows),
@@ -243,10 +331,10 @@ def process_gmes_collection(
             repo.record_unit(
                 collection_id=col_id,
                 channel="api",
-                unit_key=f"api:complementary:{from_date.isoformat()}..{to_date.isoformat()}",
+                unit_key=f"api:complementary:{api_from.isoformat()}..{api_to.isoformat()}",
                 external_organization="ALL",
-                from_date=from_date,
-                to_date=to_date,
+                from_date=api_from,
+                to_date=api_to,
                 state="failed",
                 attempts=1,
                 error_code=exc.code,
