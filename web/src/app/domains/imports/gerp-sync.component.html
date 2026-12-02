@@ -375,6 +375,15 @@
       <section class="gerp-panel">
         <header class="panel-heading">
           <h2>{{ i18n.t('gerpSync.recordsTitle') }}</h2>
+          @if (pinnedRunId()) {
+            <button
+              type="button"
+              class="secondary gerp-pill-button"
+              (click)="followLatestRun()"
+            >
+              {{ i18n.t('gerpSync.backToLatest') }}
+            </button>
+          }
           @if (wipCheck()?.result; as doc) {
             <span class="panel-meta technical">
               {{ doc.filtros.receipt_date_inicio }} → {{ doc.filtros.receipt_date_fim }} ·

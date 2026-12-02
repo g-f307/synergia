@@ -166,4 +166,89 @@ describe('GerpSyncComponent', () => {
     expect(fixture.nativeElement.querySelector('[role="progressbar"]')).toBeTruthy();
     fixture.destroy();
   }));
+
+  it('auto-follows newly completed runs while preserving explicit historical selection', fakeAsync(() => {
+    const fixture = TestBed.createComponent(GerpSyncComponent);
+    fixture.detectChanges();
+
+    http.expectOne((r) => r.url.endsWith('/integrations/gerp/organizations')).flush([
+      { id: 'org-1', display_name: 'Manaus OQC', organization_code: 'NW4' }
+    ]);
+    tick(0);
+
+    const run1 = makeRun({ id: 'run-1', updated_at: '2026-12-01T12:03:00Z' });
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush(makeStatus({ latest_run: run1, recent_runs: [run1] }));
+    const wip1 = http.expectOne((r) => r.urlWithParams.includes('run_id=run-1'));
+    wip1.flush({ ...run1, page: 1, page_size: 25, result: null });
+
+    fixture.componentInstance.page.set(2);
+    tick(15000);
+
+    const run2 = makeRun({ id: 'run-2', updated_at: '2026-12-01T12:15:00Z' });
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush(makeStatus({ latest_run: run2, recent_runs: [run2, run1] }));
+    const wip2 = http.expectOne((r) => r.urlWithParams.includes('run_id=run-2&page=1'));
+    wip2.flush({ ...run2, page: 1, page_size: 25, result: null });
+    expect(fixture.componentInstance.selectedRunId()).toBe('run-2');
+    expect(fixture.componentInstance.page()).toBe(1);
+
+    fixture.componentInstance.inspectRun(run1);
+    const pinnedReq = http.expectOne((r) => r.urlWithParams.includes('run_id=run-1&page=1'));
+    pinnedReq.flush({ ...run1, page: 1, page_size: 25, result: null });
+    expect(fixture.componentInstance.pinnedRunId()).toBe('run-1');
+
+    tick(15000);
+    const run3 = makeRun({ id: 'run-3', updated_at: '2026-12-01T12:30:00Z' });
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush(makeStatus({ latest_run: run3, recent_runs: [run3, run2, run1] }));
+    expect(fixture.componentInstance.selectedRunId()).toBe('run-1');
+
+    fixture.componentInstance.followLatestRun();
+    const latestReq = http.expectOne((r) => r.urlWithParams.includes('run_id=run-3&page=1'));
+    latestReq.flush({ ...run3, page: 1, page_size: 25, result: null });
+    expect(fixture.componentInstance.pinnedRunId()).toBeNull();
+    expect(fixture.componentInstance.selectedRunId()).toBe('run-3');
+
+    fixture.destroy();
+  }));
+
+  it('recovers polling after transient 503 and stops on 401/403', fakeAsync(() => {
+    const fixture = TestBed.createComponent(GerpSyncComponent);
+    fixture.detectChanges();
+
+    http.expectOne((r) => r.url.endsWith('/integrations/gerp/organizations')).flush([
+      { id: 'org-1', display_name: 'Manaus OQC', organization_code: 'NW4' }
+    ]);
+    tick(0);
+
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush({ message: 'Temporarily unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+    expect(fixture.componentInstance.failure()).toBeTruthy();
+
+    tick(15000);
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush(makeStatus());
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/wip-check'))
+      .flush({ ...makeRun(), page: 1, page_size: 25, result: null });
+    expect(fixture.componentInstance.failure()).toBeNull();
+    expect(fixture.componentInstance.status()).toBeTruthy();
+
+    tick(15000);
+    http
+      .expectOne((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'))
+      .flush({ message: 'Forbidden' }, { status: 403, statusText: 'Forbidden' });
+    expect(fixture.componentInstance.status()).toBeNull();
+    expect(fixture.componentInstance.wipCheck()).toBeNull();
+
+    tick(60000);
+    http.expectNone((r) => r.urlWithParams.includes('/integrations/gerp/sync?organization_id=org-1'));
+    fixture.destroy();
+  }));
 });

@@ -1377,6 +1377,7 @@
   "gerpSync.colUpdated": "Updated at",
   "gerpSync.colOrg": "Org",
   "gerpSync.recordsTitle": "OQC WIP Check (Hold) records",
+  "gerpSync.backToLatest": "Back to latest result",
   "gerpSync.totalRecordsCount": "Total: {count}",
   "gerpSync.holdsForbiddenTitle": "Restricted record access",
   "gerpSync.holdsForbiddenMessage": "You can track collection status, but operational read permission is required to view holds.",

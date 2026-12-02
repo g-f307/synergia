@@ -1,6 +1,6 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription, exhaustMap, finalize, timer } from 'rxjs';
+import { EMPTY, Subscription, catchError, exhaustMap, finalize, timer } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
@@ -20,6 +20,7 @@ import { OrganizationOption } from './import.models';
 
 const ACTIVE_POLL_MS = 3000;
 const IDLE_POLL_MS = 15000;
+const MAX_BACKOFF_POLL_MS = 30000;
 const PAGE_SIZE = 25;
 
 const STAGE_KEYS = {
@@ -74,6 +75,7 @@ export class GerpSyncComponent implements OnInit {
   readonly organizationId = signal('');
   readonly status = signal<GerpSyncStatus | null>(null);
   readonly selectedRunId = signal<string | null>(null);
+  readonly pinnedRunId = signal<string | null>(null);
   readonly wipCheck = signal<GerpWipCheckResponse | null>(null);
   readonly page = signal(1);
 
@@ -110,6 +112,8 @@ export class GerpSyncComponent implements OnInit {
   private mutation?: Subscription;
   private holdsSub?: Subscription;
   private pollingIntervalMs = IDLE_POLL_MS;
+  private consecutivePollErrors = 0;
+  private pollFailed = false;
   private dirty = false;
   private lastLoadedRunKey = '';
 
@@ -147,11 +151,14 @@ export class GerpSyncComponent implements OnInit {
     this.organizationId.set(id);
     this.status.set(null);
     this.selectedRunId.set(null);
+    this.pinnedRunId.set(null);
     this.wipCheck.set(null);
     this.page.set(1);
     this.feedback.set(null);
     this.failure.set(null);
     this.busy.set(false);
+    this.consecutivePollErrors = 0;
+    this.pollFailed = false;
     this.dirty = false;
     this.lastLoadedRunKey = '';
     if (!id) return;
@@ -251,14 +258,37 @@ export class GerpSyncComponent implements OnInit {
 
   inspectRun(run: GerpRunSummary): void {
     if (run.state !== 'completed') return;
+    const latestCompleted = this.status()?.recent_runs.find((item) => item.state === 'completed');
+    this.pinnedRunId.set(latestCompleted && run.id === latestCompleted.id ? null : run.id);
     this.selectedRunId.set(run.id);
     this.page.set(1);
+    this.lastLoadedRunKey = `${run.id}:${run.updated_at}:1`;
     this.loadWipCheck(this.organizationId(), run.id, 1);
   }
 
+  followLatestRun(): void {
+    this.pinnedRunId.set(null);
+    const current = this.status();
+    const latestCompleted = current?.recent_runs.find((item) => item.state === 'completed');
+    this.page.set(1);
+    if (!current || !current.can_read_holds || !latestCompleted) {
+      this.selectedRunId.set(null);
+      this.lastLoadedRunKey = '';
+      return;
+    }
+    this.selectedRunId.set(latestCompleted.id);
+    this.lastLoadedRunKey = `${latestCompleted.id}:${latestCompleted.updated_at}:1`;
+    this.loadWipCheck(current.organization_id, latestCompleted.id, 1);
+  }
+
   changePage(nextPage: number): void {
+    const runId = this.selectedRunId();
+    const summary = this.status()?.recent_runs.find((item) => item.id === runId);
     this.page.set(nextPage);
-    this.loadWipCheck(this.organizationId(), this.selectedRunId() ?? undefined, nextPage);
+    if (runId && summary) {
+      this.lastLoadedRunKey = `${runId}:${summary.updated_at}:${nextPage}`;
+    }
+    this.loadWipCheck(this.organizationId(), runId ?? undefined, nextPage);
   }
 
   stageLabel(stage: string): string {
@@ -290,16 +320,58 @@ export class GerpSyncComponent implements OnInit {
     this.pollingIntervalMs = intervalMs;
     this.polling = timer(immediate ? 0 : intervalMs, intervalMs)
       .pipe(
-        exhaustMap(() => this.api.syncStatus(organizationId)),
+        exhaustMap(() =>
+          this.api.syncStatus(organizationId).pipe(
+            catchError((error: ApiFailure) => {
+              this.handlePollError(organizationId, error);
+              return EMPTY;
+            })
+          )
+        ),
         takeUntilDestroyed(this.destroy)
       )
       .subscribe({
-        next: (value) => this.acceptStatus(value),
-        error: (error: ApiFailure) => {
-          this.failure.set(error);
-          this.loading.set(false);
+        next: (value) => {
+          this.consecutivePollErrors = 0;
+          if (this.pollFailed) {
+            this.failure.set(null);
+            this.pollFailed = false;
+          }
+          this.acceptStatus(value);
         }
       });
+  }
+
+  private handlePollError(organizationId: string, error: ApiFailure): void {
+    this.failure.set(error);
+    this.loading.set(false);
+    const isAuthFailure =
+      error.kind === 'unauthorized' ||
+      error.kind === 'forbidden' ||
+      error.status === 401 ||
+      error.status === 403;
+    if (isAuthFailure) {
+      this.polling?.unsubscribe();
+      this.holdsSub?.unsubscribe();
+      this.status.set(null);
+      this.wipCheck.set(null);
+      this.selectedRunId.set(null);
+      this.pinnedRunId.set(null);
+      this.lastLoadedRunKey = '';
+      this.pollFailed = false;
+      this.consecutivePollErrors = 0;
+      return;
+    }
+    this.pollFailed = true;
+    this.consecutivePollErrors += 1;
+    const baseInterval = this.status()?.active_run ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+    const backoffMs = Math.min(
+      MAX_BACKOFF_POLL_MS,
+      baseInterval * Math.pow(2, Math.min(this.consecutivePollErrors - 1, 2))
+    );
+    if (backoffMs !== this.pollingIntervalMs) {
+      this.startPolling(organizationId, backoffMs, false);
+    }
   }
 
   private acceptStatus(value: GerpSyncStatus): void {
@@ -319,15 +391,26 @@ export class GerpSyncComponent implements OnInit {
     }
 
     const latestCompleted = value.recent_runs.find((run) => run.state === 'completed');
-    if (value.can_read_holds && latestCompleted) {
-      const targetRunId = this.selectedRunId() ?? latestCompleted.id;
-      const runKey = `${targetRunId}:${latestCompleted.updated_at}:${this.page()}`;
+    const pinned = this.pinnedRunId();
+    if (value.can_read_holds && (pinned || latestCompleted)) {
+      const targetRunId = pinned ?? latestCompleted!.id;
+      const targetSummary =
+        value.recent_runs.find((run) => run.id === targetRunId) ?? latestCompleted;
+      const runChanged = this.selectedRunId() !== targetRunId;
+      if (runChanged) {
+        this.page.set(1);
+      }
+      const nextPage = this.page();
+      const stamp = targetSummary?.updated_at ?? '';
+      const runKey = `${targetRunId}:${stamp}:${nextPage}`;
       if (runKey !== this.lastLoadedRunKey) {
         this.selectedRunId.set(targetRunId);
         this.lastLoadedRunKey = runKey;
-        this.loadWipCheck(value.organization_id, targetRunId, this.page());
+        this.loadWipCheck(value.organization_id, targetRunId, nextPage);
       }
-    } else if (!latestCompleted) {
+    } else if (!latestCompleted && !pinned) {
+      this.selectedRunId.set(null);
+      this.lastLoadedRunKey = '';
       this.wipCheck.set(null);
     }
   }
