@@ -280,6 +280,7 @@ def run_worker_once(
     api_config: GmesApiConfig | None = None,
 ) -> dict[str, Any] | None:
     repo = GmesRepository(database_url)
+    repo.enqueue_due_synchronizations()
     queued = repo.claim_next_queued()
     if queued is None:
         return None
@@ -293,10 +294,18 @@ def run_worker_once(
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="GMES/OQC background worker")
+    parser.add_argument("--once", action="store_true", help="Drain one job and exit")
+    args = parser.parse_args()
     database_url = os.environ["DATABASE_URL"]
     storage_root = Path(os.environ.get("IMPORT_STORAGE_DIR", "data/imports"))
     poll_seconds = max(int(os.environ.get("GMES_WORKER_POLL_SECONDS", "5")), 1)
     safe_log(logging.INFO, "gmes.worker.started", poll_seconds=poll_seconds)
+    if args.once:
+        run_worker_once(database_url, storage_root)
+        return
     while True:
         try:
             processed = run_worker_once(database_url, storage_root)

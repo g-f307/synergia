@@ -228,6 +228,48 @@ async def select_all(page: Page, pane: Locator) -> None:
     await select_organization(page, pane, "ALL")
 
 
+def _format_for_input(iso_date: str, existing_value: str) -> str:
+    parsed = date.fromisoformat(iso_date)
+    sample = existing_value.strip()
+    if re.match(r"^\d{4}/\d{2}/\d{2}$", sample):
+        return parsed.strftime("%Y/%m/%d")
+    if re.match(r"^\d{2}/\d{2}/\d{4}$", sample):
+        return parsed.strftime("%m/%d/%Y")
+    if re.match(r"^\d{8}$", sample):
+        return parsed.strftime("%Y%m%d")
+    return parsed.isoformat()
+
+
+async def apply_period(
+    page: Page, pane: Locator, period_from: str | None, period_to: str | None
+) -> None:
+    if not period_from or not period_to:
+        return
+    label = pane.get_by_text(re.compile(r"^Period\s*\*?$", re.I)).first
+    if not await label.count():
+        return
+    container = label.locator(
+        'xpath=ancestor::*[count(.//input[not(@type="hidden")]) >= 2][1]'
+    )
+    if not await container.count():
+        return
+    inputs = container.locator('input:not([type="hidden"]):visible')
+    if await inputs.count() < 2:
+        return
+    for idx, iso_target in ((0, period_from), (1, period_to)):
+        field_input = inputs.nth(idx)
+        if not await field_input.is_editable():
+            continue
+        current = (await field_input.input_value()).strip()
+        target_val = _format_for_input(iso_target, current)
+        if current == target_val:
+            continue
+        await field_input.click(timeout=5_000)
+        await page.keyboard.press("Control+a")
+        await page.keyboard.type(target_val, delay=15)
+        await page.keyboard.press("Tab")
+
+
 async def search(
     page: Page, pane: Locator
 ) -> tuple[int, list[dict[str, Any]], dict[str, Any]]:
@@ -525,6 +567,12 @@ async def collect(config: Config) -> tuple[int, Path]:
             discovered_orgs = await select_organization(
                 oqc_page, pane, config.organization
             )
+
+            if config.period_from and config.period_to:
+                step = f"preencher Period ({config.period_from}..{config.period_to})"
+                await apply_period(
+                    oqc_page, pane, config.period_from, config.period_to
+                )
 
             step = "aguardar o resultado da consulta"
             row_count, search_rows, search_payload = await search(oqc_page, pane)

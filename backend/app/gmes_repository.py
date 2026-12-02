@@ -514,10 +514,9 @@ class GmesRepository:
     ) -> dict[str, Any]:
         with self.connect() as c:
             col = c.execute(
-                (
-                    "SELECT id, organization_id FROM synergia.gmes_collections WHERE "
-                    "= %s"
-                ),
+                """SELECT id, organization_id
+                FROM synergia.gmes_collections
+                WHERE id = %s""",
                 (collection_id,),
             ).fetchone()
             if col is None or UUID(str(col["organization_id"])) not in set(
@@ -526,10 +525,9 @@ class GmesRepository:
                 raise GmesError("gmes_not_found")
             total = int(
                 c.execute(
-                    (
-                        "SELECT COUNT(*) AS n FROM synergia.gmes_production_facts "
-                        "collection_id = %s"
-                    ),
+                    """SELECT COUNT(*) AS n
+                    FROM synergia.gmes_production_facts
+                    WHERE collection_id = %s""",
                     (collection_id,),
                 ).fetchone()["n"]
             )
@@ -587,6 +585,111 @@ class GmesRepository:
             return self._format_collection(updated, units)
 
     # --- Worker persistence operations ---
+
+    def enqueue_due_synchronizations(self, now: datetime | None = None) -> int:
+        """Enqueue due scheduled GMES/OQC sync runs and advance next_run_at."""
+        ts = now or datetime.now(UTC)
+        enqueued = 0
+        with self.connect() as c:
+            due_rows = c.execute(
+                """SELECT * FROM synergia.gmes_sync_settings
+                WHERE enabled AND next_run_at IS NOT NULL AND next_run_at <= %s
+                ORDER BY next_run_at ASC
+                FOR UPDATE SKIP LOCKED""",
+                (ts,),
+            ).fetchall()
+            for setting in due_rows:
+                org_id = UUID(str(setting["organization_id"]))
+                next_at = _compute_next_run(
+                    str(setting["timezone"]), str(setting["daily_time"]), ts
+                )
+                c.execute(
+                    """UPDATE synergia.gmes_sync_settings
+                    SET next_run_at = %s, updated_at = %s
+                    WHERE organization_id = %s""",
+                    (next_at, ts, org_id),
+                )
+                try:
+                    actor = self._assert_live_authorization(
+                        c,
+                        organization_id=org_id,
+                        user_id=UUID(str(setting["configured_by"])),
+                        session_id=UUID(str(setting["session_id"])),
+                        correlation_id=uuid4(),
+                        sync_run_id=None,
+                        now=ts,
+                    )
+                except GmesError as exc:
+                    c.execute(
+                        """UPDATE synergia.gmes_sync_settings
+                        SET error_code = %s, updated_at = %s
+                        WHERE organization_id = %s""",
+                        (exc.code, ts, org_id),
+                    )
+                    continue
+                active = c.execute(
+                    """SELECT id FROM synergia.gmes_sync_runs
+                    WHERE organization_id = %s AND state = 'running' LIMIT 1""",
+                    (org_id,),
+                ).fetchone()
+                if active is not None:
+                    continue
+                try:
+                    local_today = ts.astimezone(ZoneInfo(setting["timezone"])).date()
+                except ZoneInfoNotFoundError:
+                    local_today = ts.date()
+                win_from, win_to = calendar_month_window(local_today)
+                run_id = uuid4()
+                col_id = uuid4()
+                idem_key = uuid4()
+                req_hash = digest(
+                    {
+                        "organization_id": str(org_id),
+                        "from_date": win_from.isoformat(),
+                        "to_date": win_to.isoformat(),
+                        "sync_run_id": str(run_id),
+                    }
+                )
+                c.execute(
+                    """INSERT INTO synergia.gmes_sync_runs (
+                        id, organization_id, revision, from_date, to_date,
+                        state, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, 'running', %s)""",
+                    (run_id, org_id, setting["revision"], win_from, win_to, ts),
+                )
+                c.execute(
+                    """INSERT INTO synergia.gmes_collections (
+                        id, organization_id, requested_by, session_id, correlation_id,
+                        executor, idempotency_key, request_hash, from_date, to_date,
+                        state, rpa_state, api_state, contract_version, adapter_version,
+                        pipeline_version, rule_catalog_version, sync_run_id,
+                        created_at, updated_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, 'gmes-worker:hybrid', %s, %s, %s, %s,
+                        'queued', 'pending', 'pending', %s, %s, %s, %s, %s, %s, %s
+                    )""",
+                    (
+                        col_id,
+                        org_id,
+                        actor.user_id,
+                        actor.session_id,
+                        actor.correlation_id,
+                        idem_key,
+                        req_hash,
+                        win_from,
+                        win_to,
+                        GMES_CONTRACT_VERSION,
+                        GMES_ADAPTER_VERSION,
+                        PIPELINE_VERSION,
+                        RULE_CATALOG["version"],
+                        run_id,
+                        ts,
+                        ts,
+                    ),
+                )
+                enqueued += 1
+            c.commit()
+        return enqueued
 
     def claim_next_queued(self) -> dict[str, Any] | None:
         now = datetime.now(UTC)
@@ -860,9 +963,16 @@ class GmesRepository:
                     ),
                 )
                 summary = pipeline_result.get("summary") or {}
-                accepted_count = int(summary.get("normalized", 0))
-                rejected_count = int(summary.get("rejected", 0))
-                duplicates_count = int(summary.get("duplicated", 0))
+                accepted_count = int(
+                    summary.get("normalized_records", summary.get("normalized", 0))
+                )
+                rejected_count = int(
+                    summary.get("rejected_records", summary.get("rejected", 0))
+                )
+                issues = pipeline_result.get("issues") or []
+                duplicates_count = sum(
+                    1 for item in issues if item.get("code") == "duplicate_row"
+                )
 
                 exec_row = c.execute(
                     "SELECT status FROM synergia.executions WHERE id = %s",
