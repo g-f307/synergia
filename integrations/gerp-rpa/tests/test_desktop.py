@@ -156,6 +156,20 @@ class OrganizationSelectionTest(unittest.TestCase):
             self.assertTrue(pilot.receipt_date_confirmed(object(), (0, 0, 90, 24), "26-AUG-2026"))
             self.assertFalse(pilot.receipt_date_confirmed(object(), (0, 0, 90, 24), "27-AUG-2026"))
 
+    def test_retypes_only_the_receipt_date_forms_did_not_commit(self):
+        pilot = WipCheck(Mock())
+        with (
+            patch.object(pilot, "replace") as replace,
+            patch.object(pilot, "receipt_date_confirmed", side_effect=[False, True]),
+            patch("desktop.wait_for", side_effect=[GerpError("data divergente"), True]),
+        ):
+            pilot.set_receipt_dates("01-DEC-2026", "02-DEC-2026")
+        self.assertEqual(replace.call_args_list, [
+            unittest.mock.call((150, 115), "01-DEC-2026"),
+            unittest.mock.call((280, 115), "02-DEC-2026"),
+            unittest.mock.call((150, 115), "01-DEC-2026"),
+        ])
+
     def test_finds_form_functions_button_aligned_with_cancel(self):
         pilot = WipCheck(Mock())
         frame = object()

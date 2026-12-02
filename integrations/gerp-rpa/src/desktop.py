@@ -137,6 +137,29 @@ class WipCheck:
             == expected
         )
 
+    def set_receipt_dates(self, start, end):
+        dates = (
+            (RECEIPT_DATE_FIELDS[0], (150, 115), start),
+            (RECEIPT_DATE_FIELDS[1], (280, 115), end),
+        )
+
+        def dates_confirmed():
+            image = self.window.image()
+            return all(self.receipt_date_confirmed(image, field, value) for field, _, value in dates)
+
+        for attempt in range(3):
+            image = self.window.image() if attempt else None
+            for field, point, value in dates:
+                if image is None or not self.receipt_date_confirmed(image, field, value):
+                    self.replace(point, value)
+            self.window.key("Tab")
+            try:
+                wait_for(dates_confirmed, "confirmar as duas datas visíveis em Receipt Date", timeout=12)
+                return
+            except GerpError:
+                if attempt == 2:
+                    raise
+
     def check_java_login(self, image):
         width, height = image.size
         dialog = (max(0, width // 2 - 560), max(0, height // 2 - 130),
@@ -503,17 +526,8 @@ class WipCheck:
             raise GerpError("Confirme Outgoing Status em Hold antes de consultar o WIP Check.")
         self.window.activate()
         print(f"Consultando {self.organization} de {start} a {end} por Receipt Date.", flush=True)
+        self.set_receipt_dates(start, end)
         first_field, last_field = RECEIPT_DATE_FIELDS
-        self.replace((150, 115), start)
-        self.replace((280, 115), end)
-        self.window.key("Tab")
-
-        def dates_confirmed():
-            image = self.window.image()
-            return all(self.receipt_date_confirmed(image, field, value)
-                       for field, value in ((first_field, start), (last_field, end)))
-
-        wait_for(dates_confirmed, "confirmar as duas datas visíveis em Receipt Date", timeout=12)
         find = (800, 110, 980, 175)
         initial = self.window.image()
         before = initial.crop(FIRST_GROUP).tobytes()
