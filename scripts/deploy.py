@@ -215,17 +215,23 @@ class Deployment:
             selected = validate_deployment_environment(environment)
             gerp = services.get("gerp-worker", {})
             gerp_enabled = environment.get("GERP_RPA_ENABLED", "").lower() == "true"
+            worker_environment = gerp.get("environment", {})
             worker_enabled = (
-                gerp.get("environment", {}).get("GERP_RPA_ENABLED", "").lower() == "true"
+                worker_environment.get("GERP_RPA_ENABLED", "").lower() == "true"
             )
             if gerp_enabled != worker_enabled:
                 raise DeploymentError(
-                    "GERP requires the gerp profile and the same enablement in API and worker"
+                    "GERP requires the gerp profile and the same enablement "
+                    "in API and worker"
                 )
             runtime_envs = {
                 name: services[name].get("environment", {})
                 for name in (
-                    "backend", "email-worker", "graylog-worker", "nfp-worker", "gerp-worker"
+                    "backend",
+                    "email-worker",
+                    "graylog-worker",
+                    "nfp-worker",
+                    "gerp-worker",
                 )
                 if name in services
             }
