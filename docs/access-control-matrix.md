@@ -115,6 +115,7 @@ entrar no inventário antes do merge.
 | `GET /integrations/gmes-oqc/collections` | `import.read` | coletas GMES/OQC | `org` | gestor, analista, operador |
 | `GET /integrations/gmes-oqc/collections/{collection_id}` | `import.read` | detalhe da coleta GMES/OQC | `org` | gestor, analista, operador |
 | `GET /integrations/gmes-oqc/collections/{collection_id}/production-facts` | `business.read` | fatos de produção complementares da API GMES | `org` | gestor, analista, operador, consulta |
+| `POST /integrations/gmes-oqc/collections/{collection_id}/cancel` | `import.create` | cancelamento de coleta GMES/OQC em fila ou em andamento sem publicar dados | `org` | gestor, operador |
 | `POST /integrations/gmes-oqc/collections/{collection_id}/resume` | `import.create` | retomada de coleta GMES/OQC incompleta ou aguardando autenticação | `org` | gestor, operador |
 | `POST /integrations/gmes-oqc/collections/{collection_id}/replay` | `execution.reprocess + import.create` | reprodução offline dos artefatos GMES/OQC | `org` | gestor |
 

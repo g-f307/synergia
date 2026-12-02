@@ -1,13 +1,16 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { Subscription, exhaustMap, finalize, timer } from 'rxjs';
+import { Subscription, catchError, exhaustMap, finalize, of, timer } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
-import { ResponsiveTableComponent, StateComponent } from '../../shared/ui/ui-kit';
+
+type TranslationKey = Parameters<I18nService['t']>[0];
+import { AlertComponent, ConfirmationComponent, StateComponent } from '../../shared/ui/ui-kit';
 import {
   GmesCollection,
+  GmesCollectionState,
   GmesConfiguration,
   GmesService,
   GmesSourceOrganization,
@@ -15,14 +18,47 @@ import {
 } from './gmes.service';
 import { OrganizationOption } from './import.models';
 
+const ACTIVE_STATES: ReadonlySet<GmesCollectionState> = new Set([
+  'queued',
+  'collecting_rpa',
+  'collecting_api',
+  'reconciling',
+  'processing',
+  'awaiting_authentication',
+]);
+
+const STATE_KEYS: Record<GmesCollectionState, TranslationKey> = {
+  queued: 'gmesSync.states.queued',
+  collecting_rpa: 'gmesSync.states.collecting_rpa',
+  collecting_api: 'gmesSync.states.collecting_api',
+  reconciling: 'gmesSync.states.reconciling',
+  processing: 'gmesSync.states.processing',
+  awaiting_authentication: 'gmesSync.states.awaiting_authentication',
+  incomplete: 'gmesSync.states.incomplete',
+  completed: 'gmesSync.states.completed',
+  completed_with_errors: 'gmesSync.states.completed_with_errors',
+  validation_failed: 'gmesSync.states.validation_failed',
+  cancelled: 'gmesSync.states.cancelled',
+};
+
+const STAGE_KEYS: Record<GmesCollectionState, TranslationKey> = {
+  queued: 'gmesSync.stages.queued',
+  collecting_rpa: 'gmesSync.stages.collecting_rpa',
+  collecting_api: 'gmesSync.stages.collecting_api',
+  reconciling: 'gmesSync.stages.reconciling',
+  processing: 'gmesSync.stages.processing',
+  awaiting_authentication: 'gmesSync.stages.awaiting_authentication',
+  incomplete: 'gmesSync.stages.incomplete',
+  completed: 'gmesSync.stages.completed',
+  completed_with_errors: 'gmesSync.stages.completed_with_errors',
+  validation_failed: 'gmesSync.stages.validation_failed',
+  cancelled: 'gmesSync.stages.cancelled',
+};
+
 @Component({
-  imports: [RouterLink, StateComponent, ResponsiveTableComponent],
+  imports: [RouterLink, AlertComponent, ConfirmationComponent, StateComponent],
   templateUrl: './gmes-sync.component.html',
-  styleUrl: './nfp-collection.component.css',
-  styles: [
-    `.nfp-form .sync-toggle{display:flex;align-items:center;gap:var(--space-3);min-height:46px;cursor:pointer}
-     .sync-toggle input[type=checkbox]{width:1.25rem;height:1.25rem;min-height:0;flex:none;accent-color:var(--syn-primary)}`,
-  ],
+  styleUrl: './gmes-sync.component.css',
 })
 export class GmesSyncComponent implements OnInit {
   readonly i18n = inject(I18nService);
@@ -39,16 +75,41 @@ export class GmesSyncComponent implements OnInit {
   readonly collections = signal<GmesCollection[]>([]);
   readonly queuedCollectionId = signal<string | null>(null);
   readonly failure = signal<ApiFailure | null>(null);
+  readonly feedback = signal<string | null>(null);
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly enabled = signal(false);
   readonly zone = signal('America/Manaus');
   readonly hour = signal('06:00');
+  readonly cancelConfirmOpen = signal(false);
+
+  readonly latestCollection = computed<GmesCollection | null>(() => {
+    const fromStatus = this.status()?.last_collection ?? null;
+    if (fromStatus) return fromStatus;
+    const orgId = this.organizationId();
+    if (!orgId) return null;
+    return this.collections().find((c) => c.organization_id === orgId) ?? null;
+  });
+
+  readonly activeCollection = computed<GmesCollection | null>(() => {
+    const latest = this.latestCollection();
+    if (latest && ACTIVE_STATES.has(latest.state)) return latest;
+    const orgId = this.organizationId();
+    if (!orgId) return null;
+    return this.collections().find((c) => c.organization_id === orgId && ACTIVE_STATES.has(c.state)) ?? null;
+  });
+
+  readonly orgCollections = computed<GmesCollection[]>(() => {
+    const orgId = this.organizationId();
+    if (!orgId) return this.collections();
+    return this.collections().filter((c) => c.organization_id === orgId);
+  });
 
   private polling?: Subscription;
   private mutation?: Subscription;
   private discovery?: Subscription;
   private dirty = false;
+  private pollingFast = false;
 
   constructor() {
     this.destroy.onDestroy(() => {
@@ -72,6 +133,9 @@ export class GmesSyncComponent implements OnInit {
         next: (value) => {
           this.organizations.set(value);
           this.loading.set(false);
+          if (value.length === 1 && !this.organizationId()) {
+            this.select(value[0].id);
+          }
         },
         error: (error: ApiFailure) => {
           this.failure.set(error);
@@ -99,7 +163,7 @@ export class GmesSyncComponent implements OnInit {
 
   refreshCollections(): void {
     this.api
-      .listCollections(15, 0)
+      .listCollections(20, 0)
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
         next: (rows) => this.collections.set(rows),
@@ -111,28 +175,44 @@ export class GmesSyncComponent implements OnInit {
     this.polling?.unsubscribe();
     this.mutation?.unsubscribe();
     this.busy.set(false);
+    this.cancelConfirmOpen.set(false);
     this.organizationId.set(id);
     this.status.set(null);
     this.queuedCollectionId.set(null);
     this.failure.set(null);
+    this.feedback.set(null);
     this.dirty = false;
     if (!id) return;
     this.loading.set(true);
-    this.polling = timer(0, 15000)
+    this.startPolling(id, false);
+  }
+
+  private startPolling(id: string, fast: boolean): void {
+    this.polling?.unsubscribe();
+    this.pollingFast = fast;
+    const intervalMs = fast ? 3500 : 15000;
+    this.polling = timer(0, intervalMs)
       .pipe(
-        exhaustMap(() => this.api.syncStatus(id)),
+        exhaustMap(() =>
+          this.api.syncStatus(id).pipe(
+            catchError((error: ApiFailure) => {
+              this.failure.set(error);
+              this.loading.set(false);
+              return of(null);
+            })
+          )
+        ),
         takeUntilDestroyed(this.destroy)
       )
-      .subscribe({
-        next: (value) => {
-          this.accept(value);
-          this.refreshCollections();
-        },
-        error: (error: ApiFailure) => {
-          this.status.set(null);
-          this.failure.set(error);
-          this.loading.set(false);
-        },
+      .subscribe((value) => {
+        if (!value) return;
+        this.failure.set(null);
+        this.accept(value);
+        this.refreshCollections();
+        const isActive = !!(value.last_collection && ACTIVE_STATES.has(value.last_collection.state));
+        if (isActive !== this.pollingFast) {
+          this.startPolling(id, isActive);
+        }
       });
   }
 
@@ -154,6 +234,7 @@ export class GmesSyncComponent implements OnInit {
     if (!this.status()?.can_manage || this.busy()) return;
     this.busy.set(true);
     this.failure.set(null);
+    this.feedback.set(null);
     this.mutation = this.api
       .configureSync(this.organizationId(), {
         enabled: this.enabled(),
@@ -168,15 +249,17 @@ export class GmesSyncComponent implements OnInit {
         next: (value) => {
           this.dirty = false;
           this.accept(value);
+          this.feedback.set(this.i18n.t('gmesSync.scheduleSaved'));
         },
         error: (error: ApiFailure) => this.failure.set(error),
       });
   }
 
   runSync(): void {
-    if (!this.status()?.can_manage || this.busy()) return;
+    if (!this.status()?.can_manage || this.busy() || this.activeCollection()) return;
     this.busy.set(true);
     this.failure.set(null);
+    this.feedback.set(null);
     this.queuedCollectionId.set(null);
     this.mutation = this.api
       .runSync(this.organizationId())
@@ -187,16 +270,19 @@ export class GmesSyncComponent implements OnInit {
       .subscribe({
         next: (col) => {
           this.queuedCollectionId.set(col.id);
+          this.feedback.set(this.i18n.t('gmesSync.queued'));
           this.refreshCollections();
+          this.startPolling(this.organizationId(), true);
         },
         error: (error: ApiFailure) => this.failure.set(error),
       });
   }
 
   runRpa(): void {
-    if (!this.organizationId() || this.busy()) return;
+    if (!this.organizationId() || this.busy() || this.activeCollection()) return;
     this.busy.set(true);
     this.failure.set(null);
+    this.feedback.set(null);
     this.queuedCollectionId.set(null);
     this.mutation = this.api
       .triggerRpa(this.organizationId())
@@ -207,10 +293,81 @@ export class GmesSyncComponent implements OnInit {
       .subscribe({
         next: (col) => {
           this.queuedCollectionId.set(col.id);
+          this.feedback.set(this.i18n.t('gmesSync.queued'));
           this.refreshCollections();
+          this.startPolling(this.organizationId(), true);
         },
         error: (error: ApiFailure) => this.failure.set(error),
       });
+  }
+
+  requestCancel(): void {
+    if (!this.activeCollection() || this.busy()) return;
+    this.cancelConfirmOpen.set(true);
+  }
+
+  dismissCancel(): void {
+    this.cancelConfirmOpen.set(false);
+  }
+
+  confirmCancel(): void {
+    const active = this.activeCollection();
+    if (!active || this.busy()) return;
+    this.cancelConfirmOpen.set(false);
+    this.busy.set(true);
+    this.failure.set(null);
+    this.feedback.set(null);
+    this.mutation = this.api
+      .cancel(active.id)
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.busy.set(false))
+      )
+      .subscribe({
+        next: () => {
+          this.feedback.set(this.i18n.t('gmesSync.runCancelled'));
+          this.refreshCollections();
+          this.startPolling(this.organizationId(), false);
+        },
+        error: (error: ApiFailure) => this.failure.set(error),
+      });
+  }
+
+  progressPercent(state: GmesCollectionState): number {
+    switch (state) {
+      case 'queued':
+        return 15;
+      case 'collecting_rpa':
+        return 40;
+      case 'awaiting_authentication':
+        return 45;
+      case 'collecting_api':
+        return 70;
+      case 'reconciling':
+        return 85;
+      case 'processing':
+        return 95;
+      case 'completed':
+      case 'completed_with_errors':
+        return 100;
+      default:
+        return 0;
+    }
+  }
+
+  stateBadgeTone(state: GmesCollectionState): 'completed' | 'active' | 'failed' | 'neutral' {
+    if (state === 'completed') return 'completed';
+    if (ACTIVE_STATES.has(state)) return 'active';
+    if (state === 'cancelled') return 'neutral';
+    return 'failed';
+  }
+
+  stateLabel(state: GmesCollectionState): string {
+    return this.i18n.t(STATE_KEYS[state]);
+  }
+
+  stageLabel(state: GmesCollectionState): string {
+    return this.i18n.t(STAGE_KEYS[state]);
   }
 
   date(value: string | null): string {

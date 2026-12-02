@@ -1,157 +1,333 @@
-<section class="nfp-page" aria-labelledby="gmes-sync-title">
-  <header>
-    <h1 id="gmes-sync-title">{{ i18n.t('gmesSync.title') }}</h1>
-    <p>{{ i18n.t('gmesSync.description') }}</p>
+<section class="gmes-shell" [class.is-locked]="!!activeCollection()" aria-labelledby="gmes-sync-title">
+  <h1 id="gmes-sync-title" class="sr-only">{{ i18n.t('gmesSync.title') }}</h1>
+
+  @if (activeCollection(); as running) {
+    <div class="gmes-lock-overlay" role="status" aria-live="polite">
+      <section class="gmes-progress-panel gmes-progress-modal">
+        <div class="gmes-progress-top">
+          <div class="gmes-progress-heading">
+            <span class="status-pill" data-state="active">{{ stateLabel(running.state) }}</span>
+            <h2>{{ stageLabel(running.state) }}</h2>
+          </div>
+          <strong class="gmes-progress-value technical">{{ progressPercent(running.state) }}%</strong>
+        </div>
+
+        <div
+          class="gmes-progress-track"
+          role="progressbar"
+          [attr.aria-label]="i18n.t('gmesSync.progressAriaLabel')"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          [attr.aria-valuenow]="progressPercent(running.state)"
+        >
+          <span class="gmes-progress-fill" [style.width.%]="progressPercent(running.state)"></span>
+        </div>
+
+        <div class="gmes-progress-meta">
+          <span>
+            {{ i18n.t('gmesSync.rpaChannel') }}:
+            <strong class="technical">{{ running.rpa_state }}</strong>
+          </span>
+          <span>
+            {{ i18n.t('gmesSync.apiChannel') }}:
+            <strong class="technical">{{ running.api_state }}</strong>
+          </span>
+          <span class="technical">
+            {{ i18n.t('gmesSync.periodRange', { from: running.from_date, to: running.to_date }) }}
+          </span>
+        </div>
+
+        <div class="gmes-actions">
+          <a class="secondary gmes-pill-button" [routerLink]="['/integrations/gmes-oqc/collections', running.id]">
+            {{ i18n.t('gmesSync.collectionDetail') }}
+          </a>
+          <button
+            type="button"
+            class="secondary gmes-pill-button"
+            [disabled]="busy()"
+            (click)="requestCancel()"
+          >
+            {{ i18n.t('gmesSync.cancelRun') }}
+          </button>
+        </div>
+      </section>
+    </div>
+  }
+
+  @if (cancelConfirmOpen()) {
+    <syn-confirmation
+      [title]="i18n.t('gmesSync.cancelConfirmTitle')"
+      [message]="i18n.t('gmesSync.cancelConfirmMessage')"
+      [confirmLabel]="i18n.t('gmesSync.cancelConfirmAction')"
+      (cancelled)="dismissCancel()"
+      (confirmed)="confirmCancel()"
+    />
+  }
+
+  <header class="gmes-topbar gmes-lockable" [attr.inert]="activeCollection() ? '' : null">
+    <div class="gmes-topbar-copy">
+      <p class="gmes-subtitle">{{ i18n.t('gmesSync.description') }}</p>
+      @if (latestCollection(); as latest) {
+        <p class="gmes-updated">
+          {{ i18n.t('gmesSync.colUpdated') }}:
+          <time [attr.datetime]="latest.updated_at">{{ date(latest.updated_at) }}</time>
+        </p>
+      }
+    </div>
+
+    <div class="gmes-topbar-actions">
+      <div class="gmes-org-pill">
+        <img src="/assets/icons/data-source.svg" alt="" aria-hidden="true" />
+        <label class="sr-only" for="gmes-org">{{ i18n.t('gmesSync.destination') }}</label>
+        <select
+          id="gmes-org"
+          [value]="organizationId()"
+          (change)="select($any($event.target).value)"
+        >
+          <option value="">{{ i18n.t('imports.selectOrganization') }}</option>
+          @for (org of organizations(); track org.id) {
+            <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option>
+          }
+        </select>
+      </div>
+
+      @if (organizationId()) {
+        <button
+          type="button"
+          class="gmes-pill-button"
+          [disabled]="busy() || !!activeCollection()"
+          (click)="runRpa()"
+        >
+          {{ activeCollection() ? i18n.t('gmesSync.runningNow') : i18n.t('gmesSync.runRpa') }}
+        </button>
+      }
+    </div>
   </header>
 
-  @if (config(); as cfg) {
-    <section aria-labelledby="gmes-channels">
-      <h2 id="gmes-channels">{{ i18n.t('gmesSync.channels') }}</h2>
-      <p>
-        {{ i18n.t('gmesSync.rpaChannel') }}:
-        <strong>{{ i18n.t(cfg.rpa_enabled ? 'gmesSync.channelEnabled' : 'gmesSync.channelDisabled') }}</strong>
-        · {{ i18n.t('gmesSync.apiChannel') }}:
-        <strong>{{ i18n.t(cfg.api_enabled ? 'gmesSync.channelEnabled' : 'gmesSync.channelDisabled') }}</strong>
-      </p>
-    </section>
-  }
-
-  <section aria-labelledby="gmes-sources">
-    <h2 id="gmes-sources">{{ i18n.t('gmesSync.sourceOrganizations') }}</h2>
-    <p>{{ i18n.t('gmesSync.sourceHelp') }}</p>
-    @if (sourcesLoading()) { <p role="status">{{ i18n.t('nfp.loading') }}</p> }
-    @if (sourcesFailure()) { <p role="alert">{{ i18n.t('gmesSync.sourceFailure') }}</p> }
-    @if (sourceOrganizations().length) {
-      <ul class="source-organizations">
-        @for (org of sourceOrganizations(); track org.organization_id) {
-          <li>{{ org.organization_name }}</li>
-        }
-      </ul>
+  <div class="gmes-surface gmes-lockable" [attr.inert]="activeCollection() ? '' : null">
+    @if (failure(); as err) {
+      <syn-alert [title]="i18n.t('nfp.failure')" [message]="err.message" />
     }
-    <button type="button" class="secondary" [disabled]="sourcesLoading()" (click)="refreshSources()">
-      {{ i18n.t('gmesSync.refreshSources') }}
-    </button>
-  </section>
 
-  <label for="gmes-organization">
-    {{ i18n.t('gmesSync.destination') }}
-    <select id="gmes-organization" [value]="organizationId()" (change)="select($any($event.target).value)">
-      <option value="">{{ i18n.t('imports.selectOrganization') }}</option>
-      @for (org of organizations(); track org.id) {
-        <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option>
-      }
-    </select>
-  </label>
-  <p>{{ i18n.t('gmesSync.destinationHelp') }}</p>
-
-  @if (loading()) {
-    <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" />
-  }
-  @if (failure(); as error) {
-    <syn-state state="error" [title]="i18n.t('nfp.failure')" [message]="i18n.t('gmesSync.failure')">
-      @if (error.correlationId) {
-        <p class="technical">{{ i18n.t('imports.correlation') }}: {{ error.correlationId }}</p>
-      }
-      <button type="button" class="secondary" (click)="select(organizationId())">{{ i18n.t('nfp.refresh') }}</button>
-    </syn-state>
-  }
-  @if (!loading() && !organizations().length) {
-    <p>{{ i18n.t('nfpSync.noOrganizations') }}</p>
-  }
-
-  @if (status(); as item) {
-    <section aria-labelledby="gmes-coverage">
-      <h2 id="gmes-coverage">{{ i18n.t('gmesSync.coverage') }}</h2>
-      <p>{{ item.window_from }} — {{ item.window_to }}</p>
-      <p>{{ i18n.t('nfpSync.last') }}: {{ date(item.last_published_at) }}</p>
-      <p>{{ i18n.t('nfpSync.next') }}: {{ date(item.next_run_at) }} ({{ item.timezone }})</p>
-      @if (item.last_published_execution_id; as execId) {
-        <p>
-          <a [routerLink]="['/executions', execId]">{{ i18n.t('gmesSync.openExecution') }}</a>
-        </p>
-      }
-      @if (item.last_collection; as lastCol) {
-        <p role="status" aria-live="polite">
-          {{ i18n.t('gmesSync.rpaChannel') }}: <span class="technical">{{ lastCol.rpa_state }}</span>
-          · {{ i18n.t('gmesSync.apiChannel') }}: <span class="technical">{{ lastCol.api_state }}</span>
-        </p>
-        @if (lastCol.reconciliation_summary; as rec) {
-          <p>
-            {{ i18n.t('gmesSync.reconciliationCounts', {
-              lots: rec.oqc_coverage.total_rpa_lots,
-              matched: rec.api_coverage.matched_with_rpa,
-              conflicts: rec.conflicts.oqc_rslt_masked_by_api
-            }) }}
-          </p>
-        }
-      }
-      @if (!item.enabled) { <p>{{ i18n.t('nfpSync.disabled') }}</p> }
-      @if (item.error_code) {
-        <p class="error" role="alert">{{ i18n.t('nfpSync.blocked') }} <span class="technical">{{ item.error_code }}</span></p>
-      }
-    </section>
-
-    @if (item.can_manage) {
-      <form class="nfp-form" (submit)="$event.preventDefault(); save()">
-        <h2>{{ i18n.t('nfpSync.settings') }}</h2>
-        <label class="sync-toggle" for="gmes-enabled">
-          <input id="gmes-enabled" type="checkbox" [checked]="enabled()" [disabled]="busy()" (change)="enabled.set($any($event.target).checked); edit()">
-          {{ i18n.t('gmesSync.enable') }}
-        </label>
-        <div class="period-fields">
-          <label for="gmes-hour">
-            {{ i18n.t('nfpSync.hour') }}
-            <input id="gmes-hour" type="time" required [value]="hour()" [disabled]="busy()" (input)="hour.set($any($event.target).value); edit()">
-          </label>
-          <label for="gmes-zone">
-            {{ i18n.t('nfpSync.zone') }}
-            <input id="gmes-zone" type="text" required maxlength="100" [value]="zone()" [disabled]="busy()" (input)="zone.set($any($event.target).value); edit()">
-          </label>
-        </div>
-        <footer class="actions">
-          <button type="submit" [disabled]="busy() || !hour() || !zone()">{{ i18n.t('nfpSync.save') }}</button>
-          <button type="button" class="secondary" [disabled]="busy()" (click)="runSync()">{{ i18n.t('gmesSync.runNow') }}</button>
-          <button type="button" class="secondary" [disabled]="busy()" (click)="runRpa()">{{ i18n.t('gmesSync.runRpa') }}</button>
-        </footer>
-        @if (queuedCollectionId(); as qId) {
-          <p role="status" aria-live="polite">
-            {{ i18n.t('gmesSync.queued') }}
-            <a [routerLink]="['/integrations/gmes-oqc/collections', qId]">{{ i18n.t('nfpSync.details') }}</a>
-          </p>
-        }
-      </form>
+    @if (feedback(); as msg) {
+      <p class="gmes-feedback success" role="status" aria-live="polite">{{ msg }}</p>
     }
-  }
 
-  @if (collections().length) {
-    <syn-responsive-table [label]="i18n.t('gmesSync.collectionsTitle')">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">{{ i18n.t('gmesSync.period') }}</th>
-            <th scope="col">{{ i18n.t('nfp.status') }}</th>
-            <th scope="col">{{ i18n.t('gmesSync.rpaChannel') }}</th>
-            <th scope="col">{{ i18n.t('gmesSync.apiChannel') }}</th>
-            <th scope="col">{{ i18n.t('nfpSync.details') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (col of collections(); track col.id) {
-            <tr>
-              <td>{{ col.from_date }} — {{ col.to_date }}</td>
-              <td class="technical">{{ col.state }}</td>
-              <td class="technical">{{ col.rpa_state }}</td>
-              <td class="technical">{{ col.api_state }}</td>
-              <td>
-                <a [routerLink]="['/integrations/gmes-oqc/collections', col.id]">{{ i18n.t('nfpSync.details') }}</a>
-                @if (col.execution_id) {
-                  · <a [routerLink]="['/executions', col.execution_id]">{{ i18n.t('gmesSync.openExecution') }}</a>
-                }
-              </td>
-            </tr>
+    @if (loading() && !status()) {
+      <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" />
+    } @else if (!organizationId()) {
+      <syn-state
+        state="empty"
+        [title]="i18n.t('gmesSync.selectTitle')"
+        [message]="i18n.t('gmesSync.destinationHelp')"
+      />
+    } @else if (status(); as current) {
+      <div class="metric-grid" [attr.aria-label]="i18n.t('gmesSync.summaryAriaLabel')">
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/run.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gmesSync.kpiState') }}</span>
+          </div>
+          @if (latestCollection(); as latest) {
+            <span class="status-pill" [attr.data-state]="stateBadgeTone(latest.state)">
+              {{ stateLabel(latest.state) }}
+            </span>
+            <small>{{ latest.from_date }} — {{ latest.to_date }}</small>
+          } @else {
+            <strong class="metric-text">{{ i18n.t('gmesSync.noRunsYet') }}</strong>
+            <small>{{ i18n.t('common.notAvailable') }}</small>
           }
-        </tbody>
-      </table>
-    </syn-responsive-table>
-  }
+        </article>
+
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/queue.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gmesSync.kpiLots') }}</span>
+          </div>
+          @if (latestCollection()?.reconciliation_summary; as rec) {
+            <strong>{{ i18n.formatNumber(rec.oqc_coverage.total_rpa_lots) }}</strong>
+            <small>
+              {{
+                i18n.t('gmesSync.reconciliationCounts', {
+                  lots: rec.oqc_coverage.total_rpa_lots,
+                  matched: rec.api_coverage.matched_with_rpa,
+                  conflicts: rec.conflicts.oqc_rslt_masked_by_api
+                })
+              }}
+            </small>
+          } @else {
+            <strong>{{ i18n.t('common.notAvailable') }}</strong>
+            <small>{{ i18n.t('gmesSync.awaitingCollection') }}</small>
+          }
+        </article>
+
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/refresh.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gmesSync.kpiNextRun') }}</span>
+          </div>
+          <strong class="metric-text">
+            {{ current.enabled ? date(current.next_run_at) : i18n.t('gmesSync.channelDisabled') }}
+          </strong>
+          <small>{{ current.daily_time }} · {{ current.timezone }}</small>
+        </article>
+
+        <article class="metric">
+          <div class="metric-heading">
+            <span class="metric-badge">
+              <img src="/assets/icons/data-source.svg" alt="" aria-hidden="true" />
+            </span>
+            <span>{{ i18n.t('gmesSync.channels') }}</span>
+          </div>
+          @if (config(); as cfg) {
+            <strong class="metric-text">
+              RPA: {{ cfg.rpa_enabled ? i18n.t('gmesSync.channelEnabled') : i18n.t('gmesSync.channelDisabled') }}
+            </strong>
+            <small>
+              API: {{ cfg.api_enabled ? i18n.t('gmesSync.channelEnabled') : i18n.t('gmesSync.channelDisabled') }}
+            </small>
+          } @else {
+            <strong class="metric-text">{{ i18n.t('common.notAvailable') }}</strong>
+            <small>{{ current.window_from }} — {{ current.window_to }}</small>
+          }
+        </article>
+      </div>
+
+      <div class="gmes-grid">
+        <section class="gmes-panel">
+          <header class="panel-heading">
+            <h2>{{ i18n.t('gmesSync.scheduleTitle') }}</h2>
+            <span class="status-pill" [attr.data-state]="current.enabled ? 'completed' : 'neutral'">
+              {{ current.enabled ? current.daily_time : i18n.t('gmesSync.channelDisabled') }}
+            </span>
+          </header>
+
+          <form class="gmes-form" (submit)="$event.preventDefault(); save()">
+            <label class="gmes-toggle" for="gmes-enabled">
+              <input
+                id="gmes-enabled"
+                type="checkbox"
+                [checked]="enabled()"
+                [disabled]="!current.can_manage || busy()"
+                (change)="enabled.set($any($event.target).checked); edit()"
+              />
+              <span>{{ i18n.t('gmesSync.enable') }}</span>
+            </label>
+
+            <div class="gmes-form-fields">
+              <div class="field">
+                <label for="gmes-time">{{ i18n.t('gmesSync.dailyTime') }}</label>
+                <input
+                  id="gmes-time"
+                  type="time"
+                  [value]="hour()"
+                  [disabled]="!current.can_manage || busy()"
+                  (input)="hour.set($any($event.target).value); edit()"
+                />
+              </div>
+
+              <div class="field">
+                <label for="gmes-zone">{{ i18n.t('gmesSync.timezone') }}</label>
+                <input
+                  id="gmes-zone"
+                  type="text"
+                  [value]="zone()"
+                  [disabled]="!current.can_manage || busy()"
+                  (input)="zone.set($any($event.target).value); edit()"
+                />
+              </div>
+            </div>
+
+            <div class="gmes-actions">
+              @if (current.can_manage) {
+                <button type="submit" class="gmes-pill-button" [disabled]="busy()">
+                  {{ i18n.t('gmesSync.saveSchedule') }}
+                </button>
+                <button
+                  type="button"
+                  class="secondary gmes-pill-button"
+                  [disabled]="busy() || !!activeCollection()"
+                  (click)="runSync()"
+                >
+                  {{ i18n.t('gmesSync.runNow') }}
+                </button>
+              }
+              @if (current.last_published_execution_id; as execId) {
+                <a class="secondary gmes-pill-button" [routerLink]="['/executions', execId]">
+                  {{ i18n.t('gmesSync.openExecution') }}
+                </a>
+              }
+            </div>
+          </form>
+
+          <header class="panel-heading">
+            <h2>{{ i18n.t('gmesSync.sourceOrganizations') }}</h2>
+            <button
+              type="button"
+              class="secondary gmes-pill-button"
+              [disabled]="sourcesLoading()"
+              (click)="refreshSources()"
+            >
+              {{ i18n.t('gmesSync.refreshSources') }}
+            </button>
+          </header>
+
+          @if (sourcesFailure(); as srcErr) {
+            <p class="error" role="alert">{{ i18n.t('gmesSync.sourceFailure') }} ({{ srcErr.code }})</p>
+          } @else if (sourceOrganizations().length) {
+            <ul class="gmes-chip-list">
+              @for (src of sourceOrganizations(); track src.organization_id) {
+                <li class="gmes-chip">
+                  <strong>{{ src.organization_name }}</strong>
+                  <span class="technical"> ({{ src.organization_id }})</span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="panel-meta">{{ i18n.t('gmesSync.sourceHelp') }}</p>
+          }
+        </section>
+
+        <section class="gmes-panel gmes-runs-panel">
+          <header class="panel-heading">
+            <h2>{{ i18n.t('gmesSync.collectionsTitle') }}</h2>
+            <span class="panel-meta">{{ orgCollections().length }}</span>
+          </header>
+
+          @if (orgCollections().length) {
+            <div class="gmes-run-list">
+              @for (col of orgCollections(); track col.id) {
+                <a class="gmes-run-row" [routerLink]="['/integrations/gmes-oqc/collections', col.id]">
+                  <span>
+                    <strong>{{ col.from_date }} — {{ col.to_date }}</strong>
+                    <small class="technical">RPA: {{ col.rpa_state }} · API: {{ col.api_state }}</small>
+                  </span>
+                  <span class="status-pill" [attr.data-state]="stateBadgeTone(col.state)">
+                    {{ stateLabel(col.state) }}
+                  </span>
+                  <span class="run-count">
+                    <strong>{{ col.reconciliation_summary?.oqc_coverage?.total_rpa_lots ?? col.accepted }}</strong>
+                    <small>{{ i18n.t('gmesSync.rows') }}</small>
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </a>
+              }
+            </div>
+          } @else {
+            <syn-state
+              state="empty"
+              [title]="i18n.t('gmesSync.noRunsYet')"
+              [message]="i18n.t('gmesSync.noRunsMessage')"
+            />
+          }
+        </section>
+      </div>
+    }
+  </div>
 </section>

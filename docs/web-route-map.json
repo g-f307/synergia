@@ -212,6 +212,7 @@
         {"method": "PUT", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}", "permission": "gmes.manage + import.create + import.read"},
         {"method": "POST", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}/run", "permission": "gmes.manage + import.create + import.read"},
         {"method": "POST", "path": "/integrations/gmes-oqc/rpa/trigger", "permission": "import.create"},
+        {"method": "POST", "path": "/integrations/gmes-oqc/collections/{collection_id}/cancel", "permission": "import.create"},
         {"method": "GET", "path": "/integrations/gmes-oqc/collections", "permission": "import.read"}
       ],
       "url_state": [],
@@ -231,6 +232,7 @@
       "endpoints": [
         {"method": "GET", "path": "/integrations/gmes-oqc/collections/{collection_id}", "permission": "import.read"},
         {"method": "GET", "path": "/integrations/gmes-oqc/collections/{collection_id}/production-facts", "permission": "business.read"},
+        {"method": "POST", "path": "/integrations/gmes-oqc/collections/{collection_id}/cancel", "permission": "import.create"},
         {"method": "POST", "path": "/integrations/gmes-oqc/collections/{collection_id}/resume", "permission": "import.create"},
         {"method": "POST", "path": "/integrations/gmes-oqc/collections/{collection_id}/replay", "permission": "execution.reprocess + import.create"}
       ],

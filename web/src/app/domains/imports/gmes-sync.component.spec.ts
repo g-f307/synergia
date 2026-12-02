@@ -6,89 +6,111 @@ import { provideRouter } from '@angular/router';
 import { GmesSyncComponent } from './gmes-sync.component';
 
 describe('GmesSyncComponent', () => {
-  it('loads GMES/OQC configuration, sources, status and triggers RPA collection', fakeAsync(() => {
-    TestBed.configureTestingModule({
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
       imports: [GmesSyncComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
-    });
-    const http = TestBed.inject(HttpTestingController);
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+  });
+
+  it('loads configuration, renders KPIs, and supports cancelling an active collection', fakeAsync(() => {
     const fixture = TestBed.createComponent(GmesSyncComponent);
+    const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
 
-    http.expectOne((r) => r.url.endsWith('/integrations/gmes-oqc/configuration')).flush({
+    http.expectOne((req) => req.url.endsWith('/integrations/gmes-oqc/configuration')).flush({
       rpa_enabled: true,
       api_enabled: true,
       available: true,
       primary_channel: 'rpa',
       complementary_channel: 'api',
-      reason: null,
       organizations: [],
     });
-    http.expectOne((r) => r.url.endsWith('/integrations/gmes-oqc/source-organizations')).flush([
-      { organization_id: '220922', organization_name: '[NW1] AZ_LTV', applicable: true },
+    http.expectOne((req) => req.url.endsWith('/integrations/gmes-oqc/source-organizations')).flush([
+      { organization_id: '201941', organization_name: 'LGEAZ', applicable: true },
     ]);
-    http.expectOne((r) => r.url.includes('/integrations/gmes-oqc/collections')).flush([]);
-    http.expectOne((r) => r.url.endsWith('/integrations/gmes-oqc/synchronizations/organizations')).flush([
-      { id: '11111111-1111-1111-1111-111111111111', organization_code: 'ORG-1', display_name: 'Planta 1' },
+    http.expectOne((req) => req.url.includes('/integrations/gmes-oqc/collections')).flush([]);
+    http.expectOne((req) => req.url.endsWith('/integrations/gmes-oqc/synchronizations/organizations')).flush([
+      { id: 'org-1', organization_code: 'LGEAZ', display_name: 'Manaus' },
     ]);
 
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('[NW1] AZ_LTV');
+    tick(0);
 
-    fixture.componentInstance.select('11111111-1111-1111-1111-111111111111');
+    const activeStatus = {
+      organization_id: 'org-1',
+      configured: true,
+      enabled: true,
+      can_manage: true,
+      timezone: 'America/Manaus',
+      daily_time: '06:00',
+      revision: 1,
+      next_run_at: '2026-05-01T10:00:00Z',
+      error_code: null,
+      window_from: '2026-04-01',
+      window_to: '2026-04-30',
+      last_collection: {
+        id: 'col-active',
+        organization_id: 'org-1',
+        executor: 'gmes-worker:hybrid',
+        from_date: '2026-04-01',
+        to_date: '2026-04-30',
+        state: 'collecting_rpa',
+        rpa_state: 'pending',
+        api_state: 'pending',
+        source_organizations: [],
+        reconciliation_summary: null,
+        execution_id: null,
+        error_code: null,
+        replay_of: null,
+        accepted: 0,
+        rejected: 0,
+        duplicates: 0,
+        units_expected: 0,
+        units_done: 0,
+        units_failed: 0,
+        units: [],
+        created_at: '2026-04-20T10:00:00Z',
+        updated_at: '2026-04-20T10:00:10Z',
+        finished_at: null,
+      },
+      last_published_collection_id: null,
+      last_published_execution_id: null,
+      last_published_at: null,
+    };
+
+    http.expectOne((req) => req.url.endsWith('/integrations/gmes-oqc/synchronizations/org-1')).flush(activeStatus);
+    http.match((req) => req.url.includes('/integrations/gmes-oqc/collections')).forEach((r) => r.flush([]));
     tick(0);
     http
-      .expectOne((r) => r.url.endsWith('/integrations/gmes-oqc/synchronizations/11111111-1111-1111-1111-111111111111'))
-      .flush({
-        organization_id: '11111111-1111-1111-1111-111111111111',
-        configured: true,
-        enabled: true,
-        can_manage: true,
-        timezone: 'America/Manaus',
-        daily_time: '06:00',
-        revision: 1,
-        next_run_at: null,
-        error_code: null,
-        window_from: '2026-11-02',
-        window_to: '2026-12-02',
-        last_collection: null,
-        last_published_collection_id: null,
-        last_published_execution_id: null,
-        last_published_at: null,
-      });
-    http.expectOne((r) => r.url.includes('/integrations/gmes-oqc/collections')).flush([]);
+      .match((req) => req.url.endsWith('/integrations/gmes-oqc/synchronizations/org-1'))
+      .forEach((r) => r.flush(activeStatus));
+    http.match((req) => req.url.includes('/integrations/gmes-oqc/collections')).forEach((r) => r.flush([]));
+    fixture.detectChanges();
 
-    fixture.componentInstance.runRpa();
-    const triggerReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/integrations/gmes-oqc/rpa/trigger'));
-    triggerReq.flush({
-      id: '22222222-2222-2222-2222-222222222222',
-      organization_id: '11111111-1111-1111-1111-111111111111',
-      executor: 'gmes-worker:hybrid',
-      from_date: '2026-11-02',
-      to_date: '2026-12-02',
-      state: 'queued',
-      rpa_state: 'pending',
-      api_state: 'pending',
-      source_organizations: [],
-      reconciliation_summary: null,
-      execution_id: null,
-      error_code: null,
-      replay_of: null,
-      accepted: 0,
-      rejected: 0,
-      duplicates: 0,
-      units_expected: 0,
-      units_done: 0,
-      units_failed: 0,
-      units: [],
-      created_at: '2026-12-02T17:00:00Z',
-      updated_at: '2026-12-02T17:00:00Z',
-      finished_at: null,
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('LGEAZ');
+    expect(text).toContain('40%');
+
+    // Open and confirm cancellation modal
+    fixture.componentInstance.requestCancel();
+    expect(fixture.componentInstance.cancelConfirmOpen()).toBeTrue();
+    fixture.componentInstance.confirmCancel();
+
+    const cancelReq = http.expectOne((req) => req.url.endsWith('/integrations/gmes-oqc/collections/col-active/cancel'));
+    expect(cancelReq.request.method).toBe('POST');
+    cancelReq.flush({
+      ...activeStatus.last_collection,
+      state: 'cancelled',
+      rpa_state: 'skipped',
+      api_state: 'skipped',
+      error_code: 'gmes_cancelled',
+      finished_at: '2026-04-20T10:00:20Z',
     });
-    http.expectOne((r) => r.url.includes('/integrations/gmes-oqc/collections')).flush([]);
-
-    expect(fixture.componentInstance.queuedCollectionId()).toBe('22222222-2222-2222-2222-222222222222');
+    tick(0);
+    http.match((req) => req.url.includes('/integrations/gmes-oqc/')).forEach((r) =>
+      r.flush(r.request.url.includes('/collections') ? [] : { ...activeStatus, last_collection: null })
+    );
     discardPeriodicTasks();
-    http.verify();
+    fixture.destroy();
   }));
 });

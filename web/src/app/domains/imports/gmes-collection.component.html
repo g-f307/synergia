@@ -30,6 +30,11 @@
         <p><a [routerLink]="['/executions', execId]">{{ i18n.t('gmesSync.openExecution') }}</a></p>
       }
       <div class="actions">
+        @if (canCancel(col)) {
+          <button type="button" class="secondary" [disabled]="busy()" (click)="requestCancel()">
+            {{ i18n.t('gmesSync.cancelRun') }}
+          </button>
+        }
         @if (col.state === 'incomplete' || col.state === 'awaiting_authentication') {
           <button type="button" [disabled]="busy()" (click)="resume()">{{ i18n.t('gmesSync.resume') }}</button>
         }
@@ -38,6 +43,16 @@
         }
       </div>
     </section>
+
+    @if (cancelConfirmOpen()) {
+      <syn-confirmation
+        [title]="i18n.t('gmesSync.cancelConfirmTitle')"
+        [message]="i18n.t('gmesSync.cancelConfirmMessage')"
+        [confirmLabel]="i18n.t('gmesSync.cancelConfirmAction')"
+        (cancelled)="dismissCancel()"
+        (confirmed)="confirmCancel()"
+      />
+    }
 
     @if (col.units.length) {
       <syn-responsive-table [label]="i18n.t('nfp.unitsTitle')">

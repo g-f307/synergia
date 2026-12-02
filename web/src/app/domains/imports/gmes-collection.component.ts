@@ -5,11 +5,20 @@ import { finalize } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
-import { ResponsiveTableComponent, StateComponent } from '../../shared/ui/ui-kit';
+import { ConfirmationComponent, ResponsiveTableComponent, StateComponent } from '../../shared/ui/ui-kit';
 import { GmesCollection, GmesProductionFact, GmesService } from './gmes.service';
 
+const CANCELLABLE_STATES = new Set([
+  'queued',
+  'collecting_rpa',
+  'collecting_api',
+  'reconciling',
+  'processing',
+  'awaiting_authentication',
+]);
+
 @Component({
-  imports: [RouterLink, StateComponent, ResponsiveTableComponent],
+  imports: [RouterLink, ConfirmationComponent, StateComponent, ResponsiveTableComponent],
   templateUrl: './gmes-collection.component.html',
   styleUrl: './nfp-collection.component.css',
 })
@@ -24,6 +33,38 @@ export class GmesCollectionComponent implements OnInit {
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly failure = signal<ApiFailure | null>(null);
+  readonly cancelConfirmOpen = signal(false);
+
+  canCancel(col: GmesCollection): boolean {
+    return CANCELLABLE_STATES.has(col.state);
+  }
+
+  requestCancel(): void {
+    const col = this.collection();
+    if (!col || !this.canCancel(col) || this.busy()) return;
+    this.cancelConfirmOpen.set(true);
+  }
+
+  dismissCancel(): void {
+    this.cancelConfirmOpen.set(false);
+  }
+
+  confirmCancel(): void {
+    const col = this.collection();
+    if (!col || this.busy()) return;
+    this.cancelConfirmOpen.set(false);
+    this.busy.set(true);
+    this.api
+      .cancel(col.id)
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.busy.set(false))
+      )
+      .subscribe({
+        next: (updated) => this.collection.set(updated),
+        error: (error: ApiFailure) => this.failure.set(error),
+      });
+  }
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('collectionId');

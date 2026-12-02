@@ -14,7 +14,8 @@ export type GmesCollectionState =
   | 'incomplete'
   | 'completed'
   | 'completed_with_errors'
-  | 'validation_failed';
+  | 'validation_failed'
+  | 'cancelled';
 
 export type GmesRpaState = 'pending' | 'done' | 'failed' | 'awaiting_authentication' | 'skipped';
 export type GmesApiState = 'pending' | 'done' | 'failed' | 'disabled' | 'skipped';
@@ -192,6 +193,9 @@ export class GmesService {
       `${this.base}/collections/${encodeURIComponent(id)}/production-facts`,
       { params: new HttpParams().set('page', page).set('page_size', pageSize) }
     );
+  }
+  cancel(id: string) {
+    return this.http.post<GmesCollection>(`${this.base}/collections/${encodeURIComponent(id)}/cancel`, {});
   }
   resume(id: string) {
     return this.http.post<GmesCollection>(`${this.base}/collections/${encodeURIComponent(id)}/resume`, {});
