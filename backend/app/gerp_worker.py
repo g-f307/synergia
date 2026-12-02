@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import logging
 import os
@@ -41,7 +42,7 @@ class CollectionCancelled(RuntimeError):
     """Raised when the active GERP run was cancelled by the user."""
 
 
-def _terminate_process_group(child: subprocess.Popen[str]) -> None:
+def _terminate_process_group(child: subprocess.Popen[bytes]) -> None:
     try:
         os.killpg(child.pid, signal.SIGTERM)
         child.wait(timeout=10)
@@ -111,6 +112,25 @@ def collect(
         environment["GERP_RPA_DOWNLOADS"] = dl_dir
         deadline = time.monotonic() + timeout
         recent_messages: list[str] = []
+
+        def _consume_line(raw_line: str) -> None:
+            nonlocal recent_messages
+            line = raw_line.rstrip("\r")
+            update = parse_progress_line(line)
+            if update is not None:
+                if on_progress is not None:
+                    on_progress(update)
+            else:
+                stripped = line.strip()
+                if (
+                    stripped
+                    and "dbus-daemon" not in stripped
+                    and "xfconfd" not in stripped
+                    and "A connection to the bus" not in stripped
+                ):
+                    recent_messages.append(stripped[:200])
+                    recent_messages = recent_messages[-5:]
+
         try:
             with subprocess.Popen(
                 command,
@@ -120,42 +140,62 @@ def collect(
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
+                bufsize=0,
             ) as child:
                 try:
                     assert child.stdout is not None
+                    stdout_fd = child.stdout.fileno()
+                    os.set_blocking(stdout_fd, False)
+                    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+                    pending_text = ""
                     last_cancel_check = 0.0
-                    while True:
+                    eof = False
+
+                    def _drain_pending_lines(*, final: bool = False) -> None:
+                        nonlocal pending_text
+                        while "\n" in pending_text:
+                            line, pending_text = pending_text.split("\n", 1)
+                            _consume_line(line)
+                        if final and pending_text:
+                            _consume_line(pending_text)
+                            pending_text = ""
+
+                    while not eof:
                         now = time.monotonic()
                         if now > deadline:
                             raise subprocess.TimeoutExpired(command, timeout)
-                        if is_cancelled is not None and now - last_cancel_check >= 1.5:
+                        if is_cancelled is not None and now - last_cancel_check >= 0.5:
                             last_cancel_check = now
                             if is_cancelled():
                                 raise CollectionCancelled("gerp_cancelled_by_user")
-                        ready, _, _ = select.select([child.stdout], [], [], 1.0)
+                        wait_slice = max(0.05, min(0.5, deadline - now))
+                        ready, _, _ = select.select([stdout_fd], [], [], wait_slice)
                         if ready:
-                            line = child.stdout.readline()
-                            if not line:
+                            try:
+                                chunk = os.read(stdout_fd, 4096)
+                            except BlockingIOError:
+                                continue
+                            if not chunk:
+                                pending_text += decoder.decode(b"", final=True)
+                                _drain_pending_lines(final=True)
+                                eof = True
                                 break
-                            update = parse_progress_line(line)
-                            if update is not None:
-                                if on_progress is not None:
-                                    on_progress(update)
-                            else:
-                                stripped = line.strip()
-                                if (
-                                    stripped
-                                    and "dbus-daemon" not in stripped
-                                    and "xfconfd" not in stripped
-                                    and "A connection to the bus" not in stripped
-                                ):
-                                    recent_messages.append(stripped[:200])
-                                    recent_messages = recent_messages[-5:]
+                            pending_text += decoder.decode(chunk)
+                            _drain_pending_lines()
                         elif child.poll() is not None:
+                            while True:
+                                try:
+                                    chunk = os.read(stdout_fd, 4096)
+                                except BlockingIOError:
+                                    break
+                                if not chunk:
+                                    break
+                                pending_text += decoder.decode(chunk)
+                                _drain_pending_lines()
+                            pending_text += decoder.decode(b"", final=True)
+                            _drain_pending_lines(final=True)
                             break
-                    remaining = max(1.0, deadline - time.monotonic())
+                    remaining = max(0.5, deadline - time.monotonic())
                     status = child.wait(timeout=remaining)
                 except BaseException as exc:
                     _terminate_process_group(child)
