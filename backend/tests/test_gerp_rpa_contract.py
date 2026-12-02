@@ -88,6 +88,54 @@ def test_contract_rejects_missing_coverage_wrong_period_and_unconfirmed_hold():
         validate(broken, DAY, DAY, SCOPE)
 
 
+def test_contract_rejects_mixed_or_malformed_hold_group_codes_per_row():
+    mixed = _sample_batch()
+    mixed["holds"][1]["dados"]["Hold Group Code"] = "NW8H1234568"
+    with pytest.raises(ValueError, match="registro GERP inválido"):
+        validate(mixed, DAY, DAY, SCOPE)
+
+    malformed = _sample_batch()
+    malformed["holds"][1]["dados"]["Hold Group Code"] = "INVALID-CODE"
+    with pytest.raises(ValueError, match="registro GERP inválido"):
+        validate(malformed, DAY, DAY, SCOPE)
+
+    empty_code = _sample_batch()
+    empty_code["holds"][1]["dados"]["Hold Group Code"] = "   "
+    with pytest.raises(ValueError, match="registro GERP inválido"):
+        validate(empty_code, DAY, DAY, SCOPE)
+
+
+def test_contract_accepts_sem_holds_and_multi_org_valid_holds():
+    empty_doc = {
+        "schema_version": VERSION,
+        "status": "sem_holds",
+        "filtros": {
+            "receipt_date_inicio": DAY.isoformat(),
+            "receipt_date_fim": DAY.isoformat(),
+            "outgoing_status": "Hold",
+        },
+        "organizacoes": [
+            {
+                "organizacao": "NW1",
+                "total_registros": 0,
+                "sha256_tsv": "0" * 64,
+                "hold_conferido": None,
+            },
+            {
+                "organizacao": "NW4",
+                "total_registros": 0,
+                "sha256_tsv": "1" * 64,
+                "hold_conferido": None,
+            },
+        ],
+        "total_registros": 0,
+        "holds": [],
+    }
+    normalized_empty, _ = validate(empty_doc, DAY, DAY, SCOPE)
+    assert normalized_empty["status"] == "sem_holds"
+    assert normalized_empty["total_registros"] == 0
+
+
 def test_parse_progress_line_accepts_structured_events_and_ignores_noise():
     assert parse_progress_line("SSO confirmado.") is None
     assert parse_progress_line("GERP_PROGRESS not-json") is None

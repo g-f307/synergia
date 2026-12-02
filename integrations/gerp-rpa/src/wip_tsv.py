@@ -16,7 +16,11 @@ def normalized(text):
     return re.sub(r"[^A-Z0-9]", "", text.upper())
 
 
-def read_export(file, expected_group):
+def is_valid_hold_group_code(organization, value):
+    return bool(re.fullmatch(rf"{re.escape(organization)}H[0-9]{{7,12}}", normalized(value)))
+
+
+def read_export(file, expected_group, organization=None):
     raw = file.read_bytes()
     encodings = ("utf-16",) if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-8-sig", "cp1252")
     for encoding in encodings:
@@ -51,15 +55,21 @@ def read_export(file, expected_group):
 
     if expected_group is None and records:
         raise GerpError("O TSV contém linhas embora o GERP tenha informado zero registros.")
+    if organization is not None and expected_group is not None and not is_valid_hold_group_code(organization, expected_group):
+        raise GerpError("O Hold Group Code conferido na tela não pertence à responsabilidade informada.")
     if expected_group is not None and not any(normalized(row[group_index]) == expected_group for row in records):
         raise GerpError("O Hold Group Code conferido na tela não apareceu no TSV baixado.")
     if any(not row[group_index].strip() or normalized(row[status_index]) != "HOLD" for row in records):
         raise GerpError("O TSV contém um registro sem Hold Group Code ou com status diferente de Hold.")
+    if organization is not None and any(
+        not is_valid_hold_group_code(organization, row[group_index]) for row in records
+    ):
+        raise GerpError("O TSV contém um Hold Group Code incompatível com a responsabilidade.")
     return header, records
 
 
-def validate_export(file, expected_group):
-    _, records = read_export(file, expected_group)
+def validate_export(file, expected_group, organization=None):
+    _, records = read_export(file, expected_group, organization=organization)
     return len(records)
 
 
@@ -73,7 +83,7 @@ def consolidate(organizations, exports, start, end):
     for organization in organizations:
         file, expected_group = exports[organization]
         try:
-            columns, records = read_export(file, expected_group)
+            columns, records = read_export(file, expected_group, organization=organization)
             if headers is None:
                 headers = columns
             if list(map(normalized, columns)) != list(map(normalized, headers)):

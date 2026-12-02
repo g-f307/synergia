@@ -48,6 +48,10 @@ def normalize_header(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", value.upper())
 
 
+def is_valid_hold_group_code(org: str, value: str) -> bool:
+    return bool(re.fullmatch(rf"{re.escape(org)}H[0-9]{{7,12}}", value))
+
+
 def canonical(value: Any) -> bytes:
     return json.dumps(
         value,
@@ -134,7 +138,7 @@ def validate(
                 count > 0
                 and (
                     not isinstance(group, str)
-                    or not re.fullmatch(rf"{org}H[0-9]{{7,12}}", group)
+                    or not is_valid_hold_group_code(org, group)
                 )
             )
         ):
@@ -159,18 +163,19 @@ def validate(
         ):
             raise ValueError("campos GERP inválidos")
         fields = {normalize_header(key): value for key, value in values.items()}
+        hold_group_code = normalize_header(fields.get("HOLDGROUPCODE", ""))
         if (
             not all(fields)
             or len(fields) != len(values)
             or normalize_header(fields.get("STATUS", "")) != "HOLD"
-            or not fields.get("HOLDGROUPCODE", "").strip()
+            or not is_valid_hold_group_code(org, hold_group_code)
         ):
             raise ValueError("registro GERP inválido")
         expected_headers = frozenset(fields)
         if headers is not None and headers != expected_headers:
             raise ValueError("cabeçalhos GERP divergentes")
         headers = expected_headers
-        if normalize_header(fields["HOLDGROUPCODE"]) == by_org[org]["hold_conferido"]:
+        if hold_group_code == by_org[org]["hold_conferido"]:
             observed.add(org)
         counts[org] += 1
         normalized.append({"organizacao": org, "dados": fields})

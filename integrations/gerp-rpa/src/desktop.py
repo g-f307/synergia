@@ -604,7 +604,7 @@ def export_validated(pilot, folder, group):
     output = Path(tempfile.mkdtemp(prefix="synergia-gerp-wip-", dir="/tmp")) / f"wip-check-{pilot.organization.lower()}.tsv"
     try:
         shutil.copyfile(file, output)
-        rows = validate_export(output, group)
+        rows = validate_export(output, group, organization=pilot.organization)
     except (OSError, GerpError):
         output.unlink(missing_ok=True)
         output.parent.rmdir()

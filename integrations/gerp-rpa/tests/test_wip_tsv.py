@@ -52,6 +52,17 @@ class ConsolidateWipTest(unittest.TestCase):
             ("NW4H9876543\tHold\tAguardando\t\n", None, "zero registros"),
             ("NW4H9876543\tReleased\tAguardando\t\n", "NW4H9876543", "status diferente de Hold"),
             ("NW4H9876543\tHold\tAguardando\t\n", "NW4H1111111", "conferido na tela"),
+            (
+                "NW4H9876543\tHold\tAguardando\t\nNW8H1234568\tHold\tOutro\t\n",
+                "NW4H9876543",
+                "incompatível com a responsabilidade",
+            ),
+            (
+                "NW4H9876543\tHold\tAguardando\t\nMALFORMED\tHold\tOutro\t\n",
+                "NW4H9876543",
+                "incompatível com a responsabilidade",
+            ),
+            ("NW8H9876543\tHold\tAguardando\t\n", "NW8H9876543", "não pertence à responsabilidade"),
         )
         for rows, group, reason in cases:
             with self.subTest(reason=reason), self.assertRaisesRegex(GerpError, reason):
