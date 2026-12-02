@@ -203,6 +203,14 @@ na rede autorizada; não registrar token real em repositório ou evidência.
 | `NFP_MAX_BYTES` | backend e nfp-worker | 10485760 | Tamanho descompactado por resposta; positivo, no máximo 10 MiB. |
 | `NFP_ATTEMPTS` | backend e nfp-worker | 3 | Inteiro de 1 a 3 tentativas persistidas por unidade/rodada. |
 | `NFP_RETRY_AFTER_LIMIT` | backend e nfp-worker | 60 | Segundos positivos, finitos, no máximo 300; não antecipa Retry-After. |
+| `GMES_RPA_ENABLED` | backend e gmes-worker | false | Somente true/false; habilita a coleta principal RPA Total Decision e os endpoints de acionamento `/integrations/gmes-oqc/*` (fail-closed quando false). |
+| `GMES_RPA_COMMAND` | gmes-worker | `python /opt/synergia/integrations/gmes-oqc/collect.py` | Comando executado pelo worker para rodar o coletor RPA e gerar o XLSX + manifesto `gmes-rpa@1.0.0`. |
+| `GMES_RPA_TIMEOUT_SECONDS` | gmes-worker | 600 | Prazo máximo em segundos por execução do coletor RPA no worker (encerra o grupo de processos ao expirar). |
+| `GMES_RPA_CONFIG_DIR` | Somente overlay `docker-compose.gmes-rpa.yml` | vazio | Diretório privado opcional contendo `.env` do coletor GMES/OQC, montado somente para leitura em `/run/synergia-gmes-oqc`. |
+| `GMES_API_ENABLED` | backend e gmes-worker | false | Somente true/false; habilita o canal complementar da API GMES Local (5 rotas fechadas). |
+| `GMES_API_BASE_URL` | backend e gmes-worker | vazio | Origem HTTPS (ou HTTP explicitamente aprovada) do gateway GMES Local, sem credenciais. |
+| `GMES_API_TOKEN` | backend e gmes-worker | vazio | Segredo Bearer da API GMES Local; obrigatório quando `GMES_API_ENABLED=true`. |
+| `GMES_API_HTTP_APPROVED_ORIGIN` | backend e gmes-worker | vazio | Origem HTTP exata autorizada pela TI quando `GMES_API_BASE_URL` usa `http://`. |
 | `NFP_COLLECTION_MAX_BYTES` | backend e nfp-worker | 134217728 | Limite agregado minimizado; inteiro positivo de até 512 MiB. |
 | `NFP_COLLECTION_MAX_ROWS` | backend e nfp-worker | 100000 | Limite agregado de registros; inteiro positivo de até 500.000. |
 

@@ -1,5 +1,23 @@
 # Contratos da API
 
+A API `0.26.0` acrescenta a integração híbrida GMES/OQC (#249), com **RPA Total
+Decision como canal principal** e **API GMES Local como canal complementar**:
+`GET /integrations/gmes-oqc/configuration`, `GET /integrations/gmes-oqc/source-organizations`,
+`GET /integrations/gmes-oqc/synchronizations/organizations`,
+`GET/PUT /integrations/gmes-oqc/synchronizations/{organization_id}`,
+`POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` (`202`),
+`POST /integrations/gmes-oqc/rpa/trigger` (`202`),
+`GET /integrations/gmes-oqc/collections`,
+`GET /integrations/gmes-oqc/collections/{collection_id}`,
+`GET /integrations/gmes-oqc/collections/{collection_id}/production-facts`,
+`POST /integrations/gmes-oqc/collections/{collection_id}/cancel` (`200`),
+`POST /integrations/gmes-oqc/collections/{collection_id}/resume` (`202`) e
+`POST /integrations/gmes-oqc/collections/{collection_id}/replay` (`201`, offline).
+Ambos os canais iniciam desabilitados (`GMES_RPA_ENABLED=false`,
+`GMES_API_ENABLED=false`, fail-closed `503 gmes_rpa_disabled`), e a gestão da
+sincronização exige a permissão `gmes.manage` (migration `0047`) somada a
+`import.create` e `import.read`. Ver [guia GMES/OQC](gmes-oqc-integration.md).
+
 A integração GERP OQC WIP Check (#242) acrescenta os endpoints sob `/integrations/gerp`:
 - `GET /integrations/gerp/organizations` (`import.read`): lista organizações ativas autorizadas.
 - `GET /integrations/gerp/sync?organization_id=<UUID>` (`import.read`): retorna configuração de agendamento, execução ativa com barra de progresso real (`stage`, `progress_percent`, `current_organization`, `completed_organizations`, `total_organizations`) e histórico recente.
