@@ -1,6 +1,6 @@
 """Unit tests for GERP OQC WIP Check contract and real-time progress parser."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -10,6 +10,7 @@ from app.gerp_rpa_contract import (
     parse_progress_line,
     validate,
 )
+from app.gerp_rpa_repository import compute_next_run_at
 
 DAY = date(2026, 12, 1)
 SCOPE = frozenset({"NW1", "NW4"})
@@ -152,3 +153,12 @@ def test_parse_progress_line_accepts_structured_events_and_ignores_noise():
         completed_organizations=1,
         total_organizations=4,
     )
+
+
+def test_compute_next_run_at_compares_instants_in_utc_across_dst_repeated_hour():
+    # 2026-11-01 01:15 fold=1 in America/New_York is 06:15 UTC.
+    # 2026-11-01 01:30 fold=0 in America/New_York is 05:30 UTC (already past).
+    now_utc = datetime(2026, 11, 1, 6, 15, tzinfo=UTC)
+    next_run = compute_next_run_at("America/New_York", "01:30", now=now_utc)
+    assert next_run > now_utc
+    assert next_run == datetime(2026, 11, 2, 6, 30, tzinfo=UTC)

@@ -42,15 +42,55 @@ class CollectionCancelled(RuntimeError):
     """Raised when the active GERP run was cancelled by the user."""
 
 
-def _terminate_process_group(child: subprocess.Popen[bytes]) -> None:
+def _process_group_alive(pgid: int) -> bool:
+    proc = Path("/proc")
+    if proc.is_dir():
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8")
+                fields = stat.rsplit(")", 1)[1].split()
+                state, pgrp = fields[0], int(fields[2])
+                if pgrp == pgid and state != "Z":
+                    return True
+            except (OSError, ValueError, IndexError):
+                continue
+        return False
     try:
-        os.killpg(child.pid, signal.SIGTERM)
-        child.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        os.killpg(child.pid, signal.SIGKILL)
-        child.wait()
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def _terminate_process_group(child: subprocess.Popen[bytes]) -> None:
+    pgid = child.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
     except ProcessLookupError:
         pass
+    try:
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait()
+
+    grace_deadline = time.monotonic() + 1.5
+    while _process_group_alive(pgid) and time.monotonic() < grace_deadline:
+        time.sleep(0.05)
+
+    if _process_group_alive(pgid):
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        kill_deadline = time.monotonic() + 2.0
+        while _process_group_alive(pgid) and time.monotonic() < kill_deadline:
+            time.sleep(0.05)
 
 
 def collect(

@@ -30,16 +30,18 @@ class GerpDelegationError(RuntimeError):
 def compute_next_run_at(
     timezone: str, daily_time: str, now: datetime | None = None
 ) -> datetime:
-    current = (now or datetime.now(UTC)).astimezone(ZoneInfo(timezone))
+    reference = (now or datetime.now(UTC)).astimezone(UTC)
+    zone = ZoneInfo(timezone)
+    local = reference.astimezone(zone)
     hour, minute = (int(part) for part in daily_time.split(":", 1))
-    candidate = datetime.combine(
-        current.date(), clock_time(hour, minute), tzinfo=ZoneInfo(timezone)
-    )
-    if candidate <= current:
+    candidate = datetime.combine(local.date(), clock_time(hour, minute), tzinfo=zone)
+    # Compare instants in UTC, not wall times: fold=0 selects the first repeated hour;
+    # a skipped local hour normalizes forward through the UTC conversion.
+    if candidate.astimezone(UTC) <= reference:
         candidate = datetime.combine(
-            current.date() + timedelta(days=1),
+            local.date() + timedelta(days=1),
             clock_time(hour, minute),
-            tzinfo=ZoneInfo(timezone),
+            tzinfo=zone,
         )
     return candidate.astimezone(UTC)
 
@@ -274,8 +276,12 @@ class GerpRpaRepository:
                         ).fetchall()
                         for run in cancelled:
                             record_audit(
-                                conn, actor.user_id, organization_id, str(run["id"]),
-                                "collection_cancelled", reason="schedule_changed",
+                                conn,
+                                actor.user_id,
+                                organization_id,
+                                str(run["id"]),
+                                "collection_cancelled",
+                                reason="schedule_changed",
                             )
                 record_audit(
                     conn,
@@ -548,8 +554,12 @@ class GerpRpaRepository:
             ).fetchall()
             for row in rows:
                 record_audit(
-                    conn, row["requested_by"], row["organization_id"], str(row["id"]),
-                    "collection_failed", error_code="gerp_worker_interrupted",
+                    conn,
+                    row["requested_by"],
+                    row["organization_id"],
+                    str(row["id"]),
+                    "collection_failed",
+                    error_code="gerp_worker_interrupted",
                 )
 
     def update_progress(self, run_id: UUID, update: ProgressUpdate) -> None:

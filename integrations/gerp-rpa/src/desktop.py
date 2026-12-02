@@ -683,7 +683,7 @@ def open_java(desktop, jnlp):
         java_log_path = Path(tempfile.gettempdir()) / "gerp-javaws-last.log"
         java_log = java_log_path.open("w+", encoding="utf-8")
         process = subprocess.Popen(
-            ["javaws", str(jnlp.resolve())], start_new_session=True,
+            ["javaws", str(jnlp.resolve())],
             stdin=subprocess.DEVNULL, stdout=java_log, stderr=subprocess.STDOUT,
         )
         try:
@@ -740,17 +740,56 @@ def open_java(desktop, jnlp):
     return desktop.open_window(next(iter(candidates))), process
 
 
+def _descendant_pids(root_pid):
+    children = {}
+    proc = Path("/proc")
+    if proc.is_dir():
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8")
+                parent_pid = int(stat.rsplit(")", 1)[1].split()[1])
+                children.setdefault(parent_pid, []).append(int(entry.name))
+            except (OSError, ValueError, IndexError):
+                continue
+    ordered = []
+    stack = [root_pid]
+    seen = {root_pid}
+    while stack:
+        current = stack.pop()
+        for child_pid in children.get(current, ()):
+            if child_pid not in seen:
+                seen.add(child_pid)
+                ordered.append(child_pid)
+                stack.append(child_pid)
+    ordered.reverse()
+    ordered.append(root_pid)
+    return ordered
+
+
+def _signal_pids(pids, sig):
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            pass
+
+
 def close_java(process):
     if process is None:
         return
+    pids = _descendant_pids(process.pid)
+    _signal_pids(pids, signal.SIGTERM)
     try:
-        os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=5)
-    except ProcessLookupError:
-        pass
     except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
+        _signal_pids(_descendant_pids(process.pid), signal.SIGKILL)
         process.wait()
+        return
+    remaining = [pid for pid in pids if pid != process.pid]
+    if remaining:
+        _signal_pids(remaining, signal.SIGKILL)
 
 
 def stop(signum, _frame):
