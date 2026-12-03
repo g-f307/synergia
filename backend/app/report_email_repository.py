@@ -349,13 +349,14 @@ class ReportEmailRepository:
                     start, end = report_window(
                         reference, definition.lookback_days, definition.timezone
                     )
+                occurrence_id = preview_id if preview_id is not None else uuid4()
                 occurrence = connection.execute(
                     "INSERT INTO synergia.report_email_occurrences "
                     "(id,routine_id,organization_id,revision,requested_by,request_id,"
                     "trigger_type,scheduled_at,period_start,period_end,preview_id) "
                     "VALUES(%s,%s,%s,%s,%s,%s,'manual',%s,%s,%s,%s) RETURNING *",
                     (
-                        uuid4(),
+                        occurrence_id,
                         routine_id,
                         row["organization_id"],
                         row["current_revision"],

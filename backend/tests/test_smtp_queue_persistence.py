@@ -638,10 +638,6 @@ def test_rollback_before_first_smtp_delivery_preserves_internal_notifications(sc
     ).read_text()
     with psycopg.connect(scene.database) as conn:
         conn.execute(
-            (ROOT / "database/rollbacks/0049_report_email_previews.down.sql")
-            .read_text(), prepare=False,
-        )
-        conn.execute(
             (
                 ROOT / "database/rollbacks/0049_report_email_previews.down.sql"
             ).read_text(),

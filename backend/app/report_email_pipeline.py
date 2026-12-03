@@ -272,6 +272,13 @@ class ReportEmailPipeline:
                 "report_email_incomplete_or_stale",
                 "Fontes parciais, desconhecidas ou desatualizadas",
             )
+        actor_row = connection.execute(
+            "SELECT display_name FROM synergia.identity_users WHERE id=%s",
+            (actor.user_id,),
+        ).fetchone()
+        requested_by_display_name = (
+            actor_row["display_name"] if actor_row is not None else None
+        )
         items, attachments = [], []
         for selection, data in datasets:
             report_id = uuid4()
@@ -332,7 +339,11 @@ class ReportEmailPipeline:
             )
             item = {
                 **PostgresReportRepository._metadata(
-                    {**version, "report_type": selection.report_type}
+                    {
+                        **version,
+                        "report_type": selection.report_type,
+                        "requested_by_display_name": requested_by_display_name,
+                    }
                 ),
                 "data": frozen,
             }
@@ -412,6 +423,13 @@ class ReportEmailPipeline:
                 "report_email_incomplete_or_stale",
                 "Fontes parciais, desconhecidas ou desatualizadas",
             )
+        actor_row = connection.execute(
+            "SELECT display_name FROM synergia.identity_users WHERE id=%s",
+            (actor.user_id,),
+        ).fetchone()
+        requested_by_display_name = (
+            actor_row["display_name"] if actor_row is not None else None
+        )
         items, attachments = [], []
         for selection in definition.reports:
             stored = by_type[selection.report_type]
@@ -440,8 +458,8 @@ class ReportEmailPipeline:
                 """
                 INSERT INTO synergia.report_versions(id,report_id,version,execution_id,organization_id,
                     requested_by_user_id,requested_by_session_id,reference_at,filters,schema_version,
-                    state,completeness,correlation_id,generation_mode)
-                VALUES(%s,%s,1,NULL,%s,%s,NULL,%s,%s,%s,'generating',%s,%s,'periodic') RETURNING *
+                    state,completeness,correlation_id,generation_mode,created_at)
+                VALUES(%s,%s,1,NULL,%s,%s,NULL,%s,%s,%s,'generating',%s,%s,'periodic',%s) RETURNING *
             """,
                 (
                     version_id,
@@ -453,6 +471,7 @@ class ReportEmailPipeline:
                     SCHEMA_VERSION,
                     stored["completeness"],
                     actor.correlation_id,
+                    preview["created_at"],
                 ),
             ).fetchone()
             frozen = stored["report_data"]
@@ -469,8 +488,8 @@ class ReportEmailPipeline:
                 (version_id, Jsonb(frozen), digest),
             )
             version = connection.execute(
-                "UPDATE synergia.report_versions SET state='succeeded',completed_at=clock_timestamp() WHERE id=%s RETURNING *",
-                (version_id,),
+                "UPDATE synergia.report_versions SET state='succeeded',completed_at=%s WHERE id=%s RETURNING *",
+                (preview["created_at"], version_id),
             ).fetchone()
             connection.execute(
                 "INSERT INTO synergia.report_events(report_version_id,event_type,actor_user_id,correlation_id,payload) VALUES(%s,'report.generation_succeeded',%s,%s,%s)",
@@ -489,7 +508,11 @@ class ReportEmailPipeline:
             )
             item = {
                 **PostgresReportRepository._metadata(
-                    {**version, "report_type": selection.report_type}
+                    {
+                        **version,
+                        "report_type": selection.report_type,
+                        "requested_by_display_name": requested_by_display_name,
+                    }
                 ),
                 "data": frozen,
             }
@@ -555,6 +578,16 @@ class ReportEmailPipeline:
                 ref, definition.lookback_days, definition.timezone
             )
             preview_id = uuid4()
+            preview_created_at = connection.execute("SELECT now() AS ts").fetchone()[
+                "ts"
+            ]
+            actor_row = connection.execute(
+                "SELECT display_name FROM synergia.identity_users WHERE id=%s",
+                (actor.user_id,),
+            ).fetchone()
+            requested_by_display_name = (
+                actor_row["display_name"] if actor_row is not None else None
+            )
             synthetic_occ = {
                 "id": preview_id,
                 "revision": row["current_revision"],
@@ -586,9 +619,10 @@ class ReportEmailPipeline:
                     "execution_id": None,
                     "generation_mode": "periodic",
                     "requested_by_user_id": str(actor.user_id),
+                    "requested_by_display_name": requested_by_display_name,
                     "reference_at": ref,
-                    "created_at": ref,
-                    "completed_at": ref,
+                    "created_at": preview_created_at,
+                    "completed_at": preview_created_at,
                     "state": "succeeded",
                     "completeness": completeness,
                     "filters": filters_payload,
@@ -624,8 +658,10 @@ class ReportEmailPipeline:
                 """
                 INSERT INTO synergia.report_email_previews
                 (id, routine_id, organization_id, revision, requested_by, reference_at,
-                 period_start, period_end, export_format, warnings, is_empty, expires_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now() + interval '24 hours')
+                 period_start, period_end, export_format, warnings, is_empty,
+                 created_at, expires_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s + interval '24 hours')
                 """,
                 (
                     preview_id,
@@ -639,6 +675,8 @@ class ReportEmailPipeline:
                     definition.export_format,
                     Jsonb(sorted_warnings),
                     all(count == 0 for count in counts),
+                    preview_created_at,
+                    preview_created_at,
                 ),
             )
             for att_row in persisted_rows:

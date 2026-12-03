@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -537,6 +538,7 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
         )
         assert run_res.status_code == 202, run_res.text
         occ_id = run_res.json()["id"]
+        assert occ_id == preview_id
 
         pipeline = ReportEmailPipeline(
             db, public_base_url="https://synergia.example.com"
@@ -567,6 +569,27 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
         assert f'filename="{preview_filename}"' in dl.headers["content-disposition"]
         assert b"WO-FROZEN-01" in dl.content
         assert b"WO-MUTATED-99" not in dl.content
+
+        if export_format == "json":
+            parsed_json = json.loads(dl.content)
+            assert parsed_json["data"]["periodic"]["occurrence_id"] == occ_id
+
+        # 3b. Official report version export matches preview & e-mail bytes 100%
+        with psycopg.connect(db) as conn:
+            report_id = conn.execute(
+                "SELECT rv.report_id FROM synergia.report_email_attachments a "
+                "JOIN synergia.report_versions rv ON rv.id = a.report_version_id "
+                "WHERE a.occurrence_id = %s",
+                (occ_id,),
+            ).fetchone()[0]
+        official_export = client.get(
+            f"/reports/{report_id}/versions/1/export",
+            params={"format": export_format},
+            headers=headers["manager_a"],
+        )
+        assert official_export.status_code == 200, official_export.text
+        assert official_export.content == preview_bytes
+        assert hashlib.sha256(official_export.content).hexdigest() == preview_sha
 
         # 4. Consumed preview cannot be reused for a new dispatch
         reused = client.post(
