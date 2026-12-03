@@ -258,7 +258,7 @@
                 type="button"
                 class="secondary gmes-pill-button"
                 [disabled]="sourcesLoading()"
-                (click)="refreshSources()"
+                (click)="refreshSources(true)"
               >
                 {{ i18n.t('gmesSync.refreshSources') }}
               </button>
@@ -271,7 +271,9 @@
                 @for (src of sourceOrganizations(); track src.organization_id) {
                   <li class="gmes-chip">
                     <strong>{{ src.organization_name }}</strong>
-                    <span class="technical"> ({{ src.organization_id }})</span>
+                    @if (src.organization_id && src.organization_id !== src.organization_name) {
+                      <span class="technical"> ({{ src.organization_id }})</span>
+                    }
                   </li>
                 }
               </ul>

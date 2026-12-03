@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -291,6 +293,11 @@ def get_gmes_configuration(
     )
 
 
+_SOURCE_ORGS_LOCK = threading.Lock()
+_SOURCE_ORGS_CACHE: tuple[float, list[GmesSourceOrganization]] | None = None
+_SOURCE_ORGS_TTL_SECONDS = 1800.0
+
+
 @router.get(
     "/source-organizations",
     response_model=list[GmesSourceOrganization],
@@ -299,12 +306,43 @@ def get_gmes_configuration(
 def get_gmes_source_organizations(
     actor: Annotated[ActorContext, Depends(require_permission("import.read"))],
     authorization_repository: AuthorizationRepo,
+    refresh: Annotated[bool, Query()] = False,
 ) -> list[GmesSourceOrganization]:
+    global _SOURCE_ORGS_CACHE
+    now = time.monotonic()
+    if not refresh:
+        with _SOURCE_ORGS_LOCK:
+            if _SOURCE_ORGS_CACHE is not None and _SOURCE_ORGS_CACHE[0] > now:
+                return _SOURCE_ORGS_CACHE[1]
+        org_ids = _authorized_org_ids(actor, authorization_repository, "import.read")
+        collections = _repo().list_collections(organization_ids=org_ids, limit=1)
+        if collections and collections[0].get("source_organizations"):
+            return [
+                GmesSourceOrganization(
+                    organization_id=code, organization_name=code, applicable=True
+                )
+                for code in collections[0]["source_organizations"]
+            ]
+
     try:
         api_cfg = GmesApiConfig.from_environment()
         if api_cfg.enabled:
-            orgs = GmesApiClient(api_cfg).discover_organizations()
-            return [
+            fast_cfg = GmesApiConfig(
+                enabled=api_cfg.enabled,
+                base_url=api_cfg.base_url,
+                token=api_cfg.token,
+                http_approved_origin=api_cfg.http_approved_origin,
+                max_days=api_cfg.max_days,
+                connect_timeout=api_cfg.connect_timeout,
+                read_timeout=min(api_cfg.read_timeout, 15.0),
+                attempt_deadline=min(api_cfg.attempt_deadline, 20.0),
+                max_bytes=api_cfg.max_bytes,
+                max_rows=api_cfg.max_rows,
+                attempts=1,
+                retry_after_limit=api_cfg.retry_after_limit,
+            )
+            orgs = GmesApiClient(fast_cfg).discover_organizations()
+            result = [
                 GmesSourceOrganization(
                     organization_id=o["organization_id"],
                     organization_name=o["organization_name"],
@@ -312,8 +350,15 @@ def get_gmes_source_organizations(
                 )
                 for o in orgs
             ]
+            with _SOURCE_ORGS_LOCK:
+                _SOURCE_ORGS_CACHE = (
+                    time.monotonic() + _SOURCE_ORGS_TTL_SECONDS,
+                    result,
+                )
+            return result
     except GmesError:
         pass
+
     org_ids = _authorized_org_ids(actor, authorization_repository, "import.read")
     collections = _repo().list_collections(organization_ids=org_ids, limit=1)
     if collections and collections[0].get("source_organizations"):

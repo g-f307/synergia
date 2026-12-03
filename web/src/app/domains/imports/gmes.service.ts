@@ -158,8 +158,10 @@ export class GmesService {
   configuration() {
     return this.http.get<GmesConfiguration>(`${this.base}/configuration`);
   }
-  sourceOrganizations() {
-    return this.http.get<GmesSourceOrganization[]>(`${this.base}/source-organizations`);
+  sourceOrganizations(refresh = false) {
+    return this.http.get<GmesSourceOrganization[]>(`${this.base}/source-organizations`, {
+      params: refresh ? new HttpParams().set('refresh', 'true') : undefined,
+    });
   }
   syncOrganizations() {
     return this.http.get<OrganizationOption[]>(`${this.base}/synchronizations/organizations`);

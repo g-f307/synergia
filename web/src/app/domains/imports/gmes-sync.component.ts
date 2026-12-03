@@ -144,13 +144,15 @@ export class GmesSyncComponent implements OnInit {
       });
   }
 
-  refreshSources(): void {
+  refreshSources(refresh = false): void {
     if (this.sourcesLoading()) return;
     this.sourcesLoading.set(true);
     this.sourcesFailure.set(null);
-    this.sourceOrganizations.set([]);
+    if (refresh) {
+      this.sourceOrganizations.set([]);
+    }
     this.discovery = this.api
-      .sourceOrganizations()
+      .sourceOrganizations(refresh)
       .pipe(
         takeUntilDestroyed(this.destroy),
         finalize(() => this.sourcesLoading.set(false))
