@@ -184,6 +184,7 @@ def _sync_rpa_lots_with_published_xlsx(
     search_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     effective: list[dict[str, Any]] = []
     decision_changes = 0
+    hold_qty_changes = 0
     for row in search_rows:
         wo = str(
             row.get("WO_NAME")
@@ -198,16 +199,32 @@ def _sync_rpa_lots_with_published_xlsx(
         xlsx_rec = xlsx_by_key.get(key)
         if xlsx_rec is not None:
             xlsx_dec = xlsx_rec.get("total_decision_result")
-            old_dec = row.get("TOTAL_DECISION_RESULT") or row.get(
-                "total_decision_result"
+            old_dec = (
+                row["TOTAL_DECISION_RESULT"]
+                if "TOTAL_DECISION_RESULT" in row
+                and row["TOTAL_DECISION_RESULT"] is not None
+                else row.get("total_decision_result")
             )
             if (
                 str(xlsx_dec or "").strip().upper()
                 != str(old_dec or "").strip().upper()
             ):
                 decision_changes += 1
-                updated_row["TOTAL_DECISION_RESULT"] = xlsx_dec
-                updated_row["total_decision_result"] = xlsx_dec
+            updated_row["TOTAL_DECISION_RESULT"] = xlsx_dec
+            updated_row["total_decision_result"] = xlsx_dec
+
+            xlsx_hold = xlsx_rec.get("hold_qty")
+            old_hold = (
+                row["HOLD_QTY"]
+                if "HOLD_QTY" in row and row["HOLD_QTY"] is not None
+                else row.get("hold_qty")
+            )
+            if (None if xlsx_hold is None else str(xlsx_hold).strip()) != (
+                None if old_hold is None else str(old_hold).strip()
+            ):
+                hold_qty_changes += 1
+            updated_row["HOLD_QTY"] = xlsx_hold
+            updated_row["hold_qty"] = xlsx_hold
         effective.append(updated_row)
 
     added_keys = [k for k in xlsx_by_key if k not in search_by_key]
@@ -226,7 +243,9 @@ def _sync_rpa_lots_with_published_xlsx(
                     "WO_NAME": rec.get("workorder_number"),
                     "OQC_LOT_ID": rec.get("oqc_lot_id"),
                     "TOTAL_DECISION_RESULT": rec.get("total_decision_result"),
+                    "total_decision_result": rec.get("total_decision_result"),
                     "HOLD_QTY": rec.get("hold_qty"),
+                    "hold_qty": rec.get("hold_qty"),
                 }
             )
             added_incorporated += 1
@@ -239,6 +258,7 @@ def _sync_rpa_lots_with_published_xlsx(
         "added_incorporated": added_incorporated,
         "missing_in_xlsx": len(missing_keys),
         "decision_changes": decision_changes,
+        "hold_qty_changes": hold_qty_changes,
     }
     return effective, consistency
 

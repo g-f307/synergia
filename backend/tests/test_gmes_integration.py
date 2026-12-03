@@ -758,3 +758,102 @@ def test_round6_xlsx_consistency_429_deadline_streaming_and_as_completed_timeout
         )
     assert exc_top.value.code == "gmes_timeout"
     assert (time.perf_counter() - t0) < 1.5
+
+
+def test_sync_rpa_lots_updates_hold_qty_zero_increase_and_none_without_false_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import gmes_worker
+
+    fake_xlsx_records = [
+        # Case 1: HOLD/120 in search -> OK/0 in published XLSX (must NOT conflict!)
+        {
+            "workorder_number": "WO-RELEASED",
+            "oqc_lot_id": "LOT-1",
+            "total_decision_result": "OK",
+            "hold_qty": 0,
+        },
+        # Case 2: OK/0 in search -> OK/15 in XLSX (hold increased -> conflict!)
+        {
+            "workorder_number": "WO-HELD",
+            "oqc_lot_id": "LOT-2",
+            "total_decision_result": "OK",
+            "hold_qty": 15,
+        },
+        # Case 3: HOLD/50 in search -> OK/None in published XLSX (None preserved!)
+        {
+            "workorder_number": "WO-NULL-HOLD",
+            "oqc_lot_id": "LOT-3",
+            "total_decision_result": "OK",
+            "hold_qty": None,
+        },
+    ]
+    monkeypatch.setattr(
+        gmes_worker, "_parse_total_decision_xlsx_lots", lambda _b: fake_xlsx_records
+    )
+
+    search_rows = [
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": "WO-RELEASED",
+            "OQC_LOT_ID": "LOT-1",
+            "TOTAL_DECISION_RESULT": "HOLD",
+            "HOLD_QTY": 120,
+            "hold_qty": 120,
+        },
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": "WO-HELD",
+            "OQC_LOT_ID": "LOT-2",
+            "TOTAL_DECISION_RESULT": "OK",
+            "HOLD_QTY": 0,
+        },
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": "WO-NULL-HOLD",
+            "OQC_LOT_ID": "LOT-3",
+            "TOTAL_DECISION_RESULT": "HOLD",
+            "HOLD_QTY": 50,
+            "hold_qty": 50,
+        },
+    ]
+    effective, consistency = gmes_worker._sync_rpa_lots_with_published_xlsx(
+        b"synthetic", search_rows, ["NW1"]
+    )
+    assert consistency["decision_changes"] == 2
+    assert consistency["hold_qty_changes"] == 3
+    assert effective[0]["HOLD_QTY"] == 0
+    assert effective[0]["hold_qty"] == 0
+    assert effective[1]["HOLD_QTY"] == 15
+    assert effective[1]["hold_qty"] == 15
+    assert effective[2]["HOLD_QTY"] is None
+    assert effective[2]["hold_qty"] is None
+
+    rec = reconcile_gmes_channels(
+        rpa_lots=effective,
+        api_prod_status_rows=[
+            {
+                "ORGANIZATION_CODE": "NW1",
+                "WORK_ORDER_NAME": "WO-RELEASED",
+                "OQC_RSLT": "OK",
+            },
+            {
+                "ORGANIZATION_CODE": "NW1",
+                "WORK_ORDER_NAME": "WO-HELD",
+                "OQC_RSLT": "OK",
+            },
+            {
+                "ORGANIZATION_CODE": "NW1",
+                "WORK_ORDER_NAME": "WO-NULL-HOLD",
+                "OQC_RSLT": "OK",
+            },
+        ],
+        api_pom_wo_rows=[],
+        rpa_available=True,
+        api_available=True,
+    )
+    by_wo = {f.workorder_number: f.reconciliation_status for f in rec.facts}
+    assert by_wo["WO-RELEASED"] == "matched_rpa"
+    assert by_wo["WO-HELD"] == "oqc_rslt_masked_conflict"
+    assert by_wo["WO-NULL-HOLD"] == "matched_rpa"
+    assert rec.summary["conflicts"]["oqc_rslt_masked_by_api"] == 1
