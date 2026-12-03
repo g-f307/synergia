@@ -276,7 +276,8 @@
   align-content: stretch;
   grid-auto-rows: initial;
   grid-template-rows: auto minmax(0, 1fr);
-  min-height: 22rem;
+  height: 0;
+  min-height: 100%;
   overflow: hidden;
 }
 
@@ -360,10 +361,17 @@
   border-top: 1px solid var(--line);
   display: grid;
   grid-auto-rows: max-content;
+  max-height: 22rem;
   min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-gutter: stable;
+}
+
+.row-chevron {
+  color: var(--syn-text-secondary);
+  font-size: 1.3rem;
+  text-align: right;
 }
 
 .gmes-run-row {
@@ -419,6 +427,7 @@
   }
 
   .gmes-runs-panel {
+    height: auto;
     max-height: 24rem;
     min-height: 0;
   }

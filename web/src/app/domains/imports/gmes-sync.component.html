@@ -196,7 +196,7 @@
       </div>
 
       <div class="gmes-grid">
-        <section class="gmes-panel">
+        <section class="gmes-panel gmes-schedule-panel">
           <header class="panel-heading">
             <h2>{{ i18n.t('gmesSync.scheduleTitle') }}</h2>
             <span class="status-pill" [attr.data-state]="current.enabled ? 'completed' : 'neutral'">
@@ -240,60 +240,20 @@
               </div>
             </div>
 
-            <div class="gmes-actions">
-              @if (current.can_manage) {
+            @if (current.can_manage) {
+              <div class="gmes-actions">
                 <button type="submit" class="gmes-pill-button" [disabled]="busy()">
                   {{ i18n.t('gmesSync.saveSchedule') }}
                 </button>
-                <button
-                  type="button"
-                  class="secondary gmes-pill-button"
-                  [disabled]="busy() || !!activeCollection()"
-                  (click)="runSync()"
-                >
-                  {{ i18n.t('gmesSync.runNow') }}
-                </button>
-              }
-              @if (current.last_published_execution_id; as execId) {
-                <a class="secondary gmes-pill-button" [routerLink]="['/executions', execId]">
-                  {{ i18n.t('gmesSync.openExecution') }}
-                </a>
-              }
-            </div>
+              </div>
+            }
           </form>
-
-          <header class="panel-heading">
-            <h2>{{ i18n.t('gmesSync.sourceOrganizations') }}</h2>
-            <button
-              type="button"
-              class="secondary gmes-pill-button"
-              [disabled]="sourcesLoading()"
-              (click)="refreshSources()"
-            >
-              {{ i18n.t('gmesSync.refreshSources') }}
-            </button>
-          </header>
-
-          @if (sourcesFailure(); as srcErr) {
-            <p class="error" role="alert">{{ i18n.t('gmesSync.sourceFailure') }} ({{ srcErr.code }})</p>
-          } @else if (sourceOrganizations().length) {
-            <ul class="gmes-chip-list">
-              @for (src of sourceOrganizations(); track src.organization_id) {
-                <li class="gmes-chip">
-                  <strong>{{ src.organization_name }}</strong>
-                  <span class="technical"> ({{ src.organization_id }})</span>
-                </li>
-              }
-            </ul>
-          } @else {
-            <p class="panel-meta">{{ i18n.t('gmesSync.sourceHelp') }}</p>
-          }
         </section>
 
         <section class="gmes-panel gmes-runs-panel">
           <header class="panel-heading">
             <h2>{{ i18n.t('gmesSync.collectionsTitle') }}</h2>
-            <span class="panel-meta">{{ orgCollections().length }}</span>
+            <span class="panel-meta technical">{{ orgCollections().length }}</span>
           </header>
 
           @if (orgCollections().length) {
@@ -311,7 +271,7 @@
                     <strong>{{ col.reconciliation_summary?.oqc_coverage?.total_rpa_lots ?? col.accepted }}</strong>
                     <small>{{ i18n.t('gmesSync.kpiLots') }}</small>
                   </span>
-                  <span aria-hidden="true">›</span>
+                  <span class="row-chevron" aria-hidden="true">›</span>
                 </a>
               }
             </div>
@@ -324,6 +284,35 @@
           }
         </section>
       </div>
+
+      <section class="gmes-panel">
+        <header class="panel-heading">
+          <h2>{{ i18n.t('gmesSync.sourceOrganizations') }}</h2>
+          <button
+            type="button"
+            class="secondary gmes-pill-button"
+            [disabled]="sourcesLoading()"
+            (click)="refreshSources()"
+          >
+            {{ i18n.t('gmesSync.refreshSources') }}
+          </button>
+        </header>
+
+        @if (sourcesFailure()) {
+          <p class="panel-meta">{{ i18n.t('gmesSync.sourceFailure') }}</p>
+        } @else if (sourceOrganizations().length) {
+          <ul class="gmes-chip-list">
+            @for (src of sourceOrganizations(); track src.organization_id) {
+              <li class="gmes-chip">
+                <strong>{{ src.organization_name }}</strong>
+                <span class="technical"> ({{ src.organization_id }})</span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="panel-meta">{{ i18n.t('gmesSync.sourceHelp') }}</p>
+        }
+      </section>
     }
   </div>
 </section>
