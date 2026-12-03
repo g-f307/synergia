@@ -247,19 +247,19 @@ async def apply_period(
         return
     label = pane.get_by_text(re.compile(r"^Period\s*\*?$", re.I)).first
     if not await label.count():
-        return
+        raise CollectionError("Campo Period não encontrado na tela Total Decision.")
     container = label.locator(
         'xpath=ancestor::*[count(.//input[not(@type="hidden")]) >= 2][1]'
     )
     if not await container.count():
-        return
+        raise CollectionError("Container de datas do campo Period não encontrado.")
     inputs = container.locator('input:not([type="hidden"]):visible')
     if await inputs.count() < 2:
-        return
+        raise CollectionError("Inputs visíveis do filtro Period não encontrados.")
     for idx, iso_target in ((0, period_from), (1, period_to)):
         field_input = inputs.nth(idx)
         if not await field_input.is_editable():
-            continue
+            raise CollectionError("Campo Period não está editável na tela Total Decision.")
         current = (await field_input.input_value()).strip()
         target_val = _format_for_input(iso_target, current)
         if current == target_val:
@@ -268,6 +268,11 @@ async def apply_period(
         await page.keyboard.press("Control+a")
         await page.keyboard.type(target_val, delay=15)
         await page.keyboard.press("Tab")
+        applied = (await field_input.input_value()).strip()
+        if applied != target_val:
+            raise CollectionError(
+                f"Filtro Period não aceitou a data solicitada ({target_val})."
+            )
 
 
 async def search(
@@ -370,6 +375,27 @@ def validate_and_parse_xlsx(workbook_path: Path) -> list[dict[str, Any]]:
         ) from None
 
 
+def count_xlsx_data_rows(sheets: list[dict[str, Any]]) -> int:
+    """Count non-empty data rows in the primary worksheet excluding header/total rows."""
+    if not sheets:
+        return 0
+    rows = sheets[0].get("rows") or []
+    if len(rows) <= 1:
+        return 0
+    data_rows = 0
+    for row in rows[1:]:
+        if not any(cell is not None and str(cell).strip() != "" for cell in row):
+            continue
+        first_non_empty = next(
+            (str(cell).strip().lower() for cell in row if cell is not None and str(cell).strip()),
+            "",
+        )
+        if first_non_empty in {"total", "sum", "subtotal"}:
+            continue
+        data_rows += 1
+    return data_rows
+
+
 async def save_json(
     download: Download,
     row_count: int,
@@ -379,6 +405,7 @@ async def save_json(
     period_from: str | None = None,
     period_to: str | None = None,
     search_rows: list[dict[str, Any]] | None = None,
+    search_payload: dict[str, Any] | None = None,
     output_dir: Path | None = None,
     manifest_json: Path | None = None,
 ) -> Path:
@@ -395,6 +422,13 @@ async def save_json(
         workbook.chmod(0o600)
 
         sheets = validate_and_parse_xlsx(workbook)
+        if manifest_json is not None:
+            xlsx_data_rows = count_xlsx_data_rows(sheets)
+            if xlsx_data_rows != row_count:
+                raise CollectionError(
+                    f"Divergência entre contagem da pesquisa ({row_count}) e "
+                    f"linhas de dados no XLSX exportado ({xlsx_data_rows})."
+                )
         xlsx_bytes = workbook.read_bytes()
         xlsx_sha256 = hashlib.sha256(xlsx_bytes).hexdigest()
         collected_at = datetime.now(UTC).isoformat()
@@ -454,6 +488,17 @@ async def save_json(
                 }
             )
             today_iso = datetime.now(UTC).date().isoformat()
+            payload = search_payload or {}
+            raw_judge = (
+                payload.get("OQC_RSLT")
+                or payload.get("JUDGE")
+                or payload.get("TOTAL_DECISION_RESULT")
+            )
+            judge_filter = (
+                ",".join(str(v) for v in raw_judge)
+                if isinstance(raw_judge, list)
+                else (str(raw_judge).strip() if raw_judge else "ALL")
+            )
             manifest_payload = {
                 "schema_version": SCHEMA_VERSION,
                 "status": "ok",
@@ -463,10 +508,11 @@ async def save_json(
                 "period_from": _format_iso_period(period_from) or today_iso,
                 "period_to": _format_iso_period(period_to) or today_iso,
                 "searched_rows": row_count,
+                "xlsx_data_rows": count_xlsx_data_rows(sheets),
                 "xlsx_filename": xlsx_final_name,
                 "xlsx_sha256": xlsx_sha256,
                 "discovered_organizations": discovered_organizations or [],
-                "judge_filter": "OK,NG,HOLD,TEST,PROGRESS",
+                "judge_filter": judge_filter,
                 "source_org_ids": source_org_ids,
                 "source_line_ids": source_line_ids,
                 "earliest_prod_date": prod_dates[0] if prod_dates else None,
@@ -577,6 +623,18 @@ async def collect(config: Config) -> tuple[int, Path]:
 
             step = "aguardar o resultado da consulta"
             row_count, search_rows, search_payload = await search(oqc_page, pane)
+            sent_from = _format_iso_period(str(search_payload.get("PERIOD_FROM") or ""))
+            sent_to = _format_iso_period(str(search_payload.get("PERIOD_TO") or ""))
+            if config.period_from and sent_from and sent_from != config.period_from:
+                raise CollectionError(
+                    f"Período inicial enviado ({sent_from}) diverge do solicitado "
+                    f"({config.period_from})."
+                )
+            if config.period_to and sent_to and sent_to != config.period_to:
+                raise CollectionError(
+                    f"Período final enviado ({sent_to}) diverge do solicitado "
+                    f"({config.period_to})."
+                )
 
             step = "baixar o XLSX e gerar o JSON"
             async with oqc_page.expect_download(
@@ -595,6 +653,7 @@ async def collect(config: Config) -> tuple[int, Path]:
                     search_payload.get("PERIOD_TO") or config.period_to or ""
                 ),
                 search_rows=search_rows,
+                search_payload=search_payload,
                 output_dir=config.output_dir,
                 manifest_json=config.manifest_json,
             )

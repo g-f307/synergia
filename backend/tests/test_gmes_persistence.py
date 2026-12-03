@@ -85,7 +85,8 @@ def test_gmes_hybrid_publish_isolation_resume_and_offline_replay(
         )
         c.commit()
 
-    # 1. Configure sync and verify due scheduler enqueues a collection
+    # 1. Configure sync: activation immediately enqueues first round; after
+    # cancelling it, due scheduler enqueues the next collection when due.
     repo.upsert_sync_settings(
         actor=actor,
         organization_id=org_a,
@@ -93,6 +94,9 @@ def test_gmes_hybrid_publish_isolation_resume_and_offline_replay(
         timezone_name="America/Manaus",
         daily_time="06:00",
     )
+    initial_cols = repo.list_collections(organization_ids=[org_a])
+    assert len(initial_cols) == 1
+    repo.cancel_collection(actor=actor, collection_id=initial_cols[0]["id"])
     past = datetime.now(UTC) - timedelta(minutes=5)
     with repo.connect() as c:
         c.execute(
@@ -154,6 +158,7 @@ def test_gmes_hybrid_publish_isolation_resume_and_offline_replay(
             xlsx_bytes=xlsx_bytes,
             search_rows=[
                 {
+                    "ORG_CODE": "NW1",
                     "WO_NAME": "WO-SYN-0001",
                     "TOTAL_DECISION_RESULT": None,
                     "HOLD_QTY": "120",
@@ -208,3 +213,276 @@ def test_gmes_hybrid_publish_isolation_resume_and_offline_replay(
         storage_root=storage,
     )
     assert replayed["execution_id"] == published["execution_id"]
+
+
+def test_gmes_cancel_lease_recovery_schedule_edit_fingerprint_and_api_degradation(
+    nfp_dataset,  # noqa: F811
+) -> None:
+    """Regression suite for PR #255 review items #1–#5 on real PostgreSQL 16."""
+    nfp_repo, actor, org_a, _org_b, storage = nfp_dataset
+    repo = GmesRepository(nfp_repo.database_url)
+
+    with repo.connect() as c:
+        c.execute(
+            """INSERT INTO synergia.user_role_assignments (
+                user_id, role_id, organization_id
+            )
+            SELECT %s, r.id, %s FROM synergia.roles r
+            WHERE r.normalized_key = 'gestor'
+            ON CONFLICT DO NOTHING""",
+            (actor.user_id, org_a),
+        )
+        c.commit()
+
+    xlsx_bytes = build_workbook(rows=3)
+
+    # Item #3: Activation immediately enqueues first round; editing enabled
+    # schedule abandons stale sync_run & cancels its queued collection.
+    repo.upsert_sync_settings(
+        actor=actor,
+        organization_id=org_a,
+        enabled=True,
+        timezone_name="America/Manaus",
+        daily_time="06:00",
+    )
+    first_cols = repo.list_collections(organization_ids=[org_a])
+    assert len(first_cols) == 1
+    assert first_cols[0]["state"] == "queued"
+
+    repo.upsert_sync_settings(
+        actor=actor,
+        organization_id=org_a,
+        enabled=True,
+        timezone_name="America/Manaus",
+        daily_time="07:00",
+    )
+    stale_col = repo.get_collection(first_cols[0]["id"], organization_ids=[org_a])
+    assert stale_col["state"] == "cancelled"
+
+    # Item #1: Cancelling during RPA is never overwritten and never publishes.
+    col_cancel = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 4, 1),
+        to_date=date(2026, 4, 2),
+    )
+    claimed_cancel = repo.claim_next_queued(worker_id="worker-cancel-test")
+    assert claimed_cancel is not None and claimed_cancel["id"] == col_cancel["id"]
+
+    def cancel_mid_rpa(_cfg, **_kw) -> GmesRpaOutcome:
+        repo.cancel_collection(actor=actor, collection_id=col_cancel["id"])
+        return GmesRpaOutcome(
+            manifest={
+                "schema_version": GMES_RPA_SCHEMA_VERSION,
+                "status": "ok",
+                "runner_version": "1.0.0",
+                "collected_at": "2026-04-02T12:00:00+00:00",
+                "organization": "ALL",
+                "period_from": "2026-04-01",
+                "period_to": "2026-04-02",
+                "searched_rows": 1,
+                "xlsx_filename": "total-decision.xlsx",
+                "xlsx_sha256": digest(xlsx_bytes),
+                "discovered_organizations": ["NW1"],
+                "source_org_ids": ["220922"],
+            },
+            xlsx_bytes=xlsx_bytes,
+            search_rows=[{"ORG_CODE": "NW1", "WO_NAME": "WO-C1"}],
+            awaiting_authentication=False,
+        )
+
+    res_cancel = process_gmes_collection(
+        repo,
+        claimed_cancel,
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(enabled=False),
+        rpa_runner=cancel_mid_rpa,
+    )
+    assert res_cancel["state"] == "cancelled"
+    assert res_cancel["execution_id"] is None
+
+    # Item #2: Expired lease recovers back to queued and can be claimed again.
+    col_crash = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 4, 3),
+        to_date=date(2026, 4, 4),
+    )
+    claimed_crash = repo.claim_next_queued(worker_id="dead-worker", lease_seconds=60)
+    assert claimed_crash is not None and claimed_crash["id"] == col_crash["id"]
+    recovered = repo.recover_expired_leases(
+        now=datetime.now(UTC) + timedelta(minutes=10)
+    )
+    assert recovered >= 1
+    reclaimed = repo.claim_next_queued(worker_id="live-worker")
+    assert reclaimed is not None and reclaimed["id"] == col_crash["id"]
+    assert reclaimed["claimed_by"] == "live-worker"
+
+    # Item #5 (user rule): Partial/full API failure marks hybrid_complete=False
+    # and api_state='failed', but RPA primary collection still publishes cleanly!
+    class _PartialFailApiClient(_FakeGmesApiClient):
+        def discover_schedule_groups(self, org_id):
+            if org_id == "999999":
+                raise GmesError("gmes_upstream")
+            return super().discover_schedule_groups(org_id)
+
+    def two_org_rpa(_cfg, **_kw) -> GmesRpaOutcome:
+        return GmesRpaOutcome(
+            manifest={
+                "schema_version": GMES_RPA_SCHEMA_VERSION,
+                "status": "ok",
+                "runner_version": "1.0.0",
+                "collected_at": "2026-04-04T12:00:00+00:00",
+                "organization": "ALL",
+                "period_from": "2026-04-03",
+                "period_to": "2026-04-04",
+                "searched_rows": 1,
+                "xlsx_filename": "total-decision.xlsx",
+                "xlsx_sha256": digest(xlsx_bytes),
+                "discovered_organizations": ["NW1", "NWH"],
+                "source_org_ids": ["220922", "999999"],
+            },
+            xlsx_bytes=xlsx_bytes,
+            search_rows=[
+                {
+                    "ORG_CODE": "NW1",
+                    "WO_NAME": "WO-SYN-0001",
+                    "TOTAL_DECISION_RESULT": "OK",
+                }
+            ],
+            awaiting_authentication=False,
+        )
+
+    partial_res = process_gmes_collection(
+        repo,
+        reclaimed,
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True,
+            base_url="https://gmes.example.invalid",
+            token="synthetic-tok",
+        ),
+        rpa_runner=two_org_rpa,
+        api_client_factory=_PartialFailApiClient,
+    )
+    assert partial_res["rpa_state"] == "done"
+    assert partial_res["api_state"] == "failed"
+    assert partial_res["execution_id"] is not None
+    assert (
+        partial_res["reconciliation_summary"]["technical_coverage"]["hybrid_complete"]
+        is False
+    )
+
+    # Item #4: Changing an API quantity (1 -> 999) with identical XLSX &
+    # identity_sha256 produces a NEW execution_id; identical reuse exposes
+    # shared facts via list_production_facts(collection_id=...).
+    finish_value = {"qty": 1}
+
+    class _DynamicApiClient(_FakeGmesApiClient):
+        def fetch_production_status(self, **kwargs):
+            rows = super().fetch_production_status(**kwargs)
+            rows[0]["FINISH_QTY"] = finish_value["qty"]
+            return rows
+
+        def fetch_pom_workorder_results(self, **kwargs):
+            rows = super().fetch_pom_workorder_results(**kwargs)
+            rows[0]["FINISH_QTY"] = finish_value["qty"]
+            return rows
+
+    def one_org_rpa(_cfg, **_kw) -> GmesRpaOutcome:
+        return GmesRpaOutcome(
+            manifest={
+                "schema_version": GMES_RPA_SCHEMA_VERSION,
+                "status": "ok",
+                "runner_version": "1.0.0",
+                "collected_at": "2026-04-05T12:00:00+00:00",
+                "organization": "ALL",
+                "period_from": "2026-04-05",
+                "period_to": "2026-04-05",
+                "searched_rows": 1,
+                "xlsx_filename": "total-decision.xlsx",
+                "xlsx_sha256": digest(xlsx_bytes),
+                "discovered_organizations": ["NW1"],
+                "source_org_ids": ["220922"],
+            },
+            xlsx_bytes=xlsx_bytes,
+            search_rows=[
+                {
+                    "ORG_CODE": "NW1",
+                    "WO_NAME": "WO-SYN-0001",
+                    "TOTAL_DECISION_RESULT": "OK",
+                }
+            ],
+            awaiting_authentication=False,
+        )
+
+    col_v1 = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 4, 5),
+        to_date=date(2026, 4, 5),
+    )
+    res_v1 = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w1"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True, base_url="https://gmes.example.invalid", token="tok"
+        ),
+        rpa_runner=one_org_rpa,
+        api_client_factory=_DynamicApiClient,
+    )
+    assert res_v1["id"] == col_v1["id"]
+
+    # Identical second run reuses execution_id AND still lists facts!
+    col_v1_dup = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 4, 5),
+        to_date=date(2026, 4, 5),
+    )
+    res_v1_dup = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w2"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True, base_url="https://gmes.example.invalid", token="tok"
+        ),
+        rpa_runner=one_org_rpa,
+        api_client_factory=_DynamicApiClient,
+    )
+    assert res_v1_dup["execution_id"] == res_v1["execution_id"]
+    dup_facts = repo.list_production_facts(
+        collection_id=col_v1_dup["id"], organization_ids=[org_a]
+    )
+    assert dup_facts["total"] == 1
+
+    # Changing quantity 1 -> 999 publishes a brand new execution_id!
+    finish_value["qty"] = 999
+    col_v2 = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 4, 5),
+        to_date=date(2026, 4, 5),
+    )
+    res_v2 = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w3"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True, base_url="https://gmes.example.invalid", token="tok"
+        ),
+        rpa_runner=one_org_rpa,
+        api_client_factory=_DynamicApiClient,
+    )
+    assert res_v2["execution_id"] != res_v1["execution_id"]
+    v2_facts = repo.list_production_facts(
+        collection_id=col_v2["id"], organization_ids=[org_a]
+    )
+    assert v2_facts["total"] == 1
+    assert float(v2_facts["items"][0]["finish_qty"]) == 999.0

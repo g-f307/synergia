@@ -91,9 +91,24 @@ def test_filter_raw_production_status_rows_excludes_totals() -> None:
 
 def test_reconcile_detects_test_invisible_and_api_ok_masking_hold() -> None:
     rpa_lots = [
-        {"WO_NAME": "WO-HOLD", "TOTAL_DECISION_RESULT": None, "HOLD_QTY": "471"},
-        {"WO_NAME": "WO-TEST", "TOTAL_DECISION_RESULT": "TEST", "HOLD_QTY": "0"},
-        {"WO_NAME": "WO-OK", "TOTAL_DECISION_RESULT": "OK", "HOLD_QTY": "0"},
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": "WO-HOLD",
+            "TOTAL_DECISION_RESULT": None,
+            "HOLD_QTY": "471",
+        },
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": "WO-TEST",
+            "TOTAL_DECISION_RESULT": "TEST",
+            "HOLD_QTY": "0",
+        },
+        {
+            "ORG_CODE": "NWH",
+            "WO_NAME": "WO-OK",
+            "TOTAL_DECISION_RESULT": "OK",
+            "HOLD_QTY": "0",
+        },
     ]
     api_ps = [
         {
@@ -285,3 +300,111 @@ def test_worker_aligns_complementary_api_window_to_rpa_period() -> None:
     )
     assert api_from == date(2026, 12, 1)
     assert api_to == date(2026, 12, 2)
+
+
+def test_reconcile_isolates_homonymous_workorders_across_organizations() -> None:
+    rpa_lots = [
+        {"ORG_CODE": "ORG-A", "WO_NAME": "WO-SHARED", "TOTAL_DECISION_RESULT": "OK"},
+    ]
+    api_ps = [
+        {
+            "ORGANIZATION_CODE": "ORG-B",
+            "WORK_ORDER_NAME": "WO-SHARED",
+            "FINISH_QTY": 10,
+        },
+        {"WORK_ORDER_NAME": "WO-NO-ORG", "FINISH_QTY": 5},
+        {"WORK_ORDER_NAME": "WO-NO-ORG", "FINISH_QTY": 7},
+    ]
+    result = reconcile_gmes_channels(
+        rpa_lots=rpa_lots,
+        api_prod_status_rows=api_ps,
+        api_pom_wo_rows=[],
+        rpa_available=True,
+        api_available=True,
+    )
+    assert result.summary["api_coverage"]["matched_with_rpa"] == 0
+    assert result.summary["oqc_coverage"]["rpa_only_workorders"] == 1
+    assert result.summary["conflicts"]["missing_org_api_rows"] == 2
+    assert len(result.facts) == 3
+
+
+def test_canonical_facts_digest_detects_quantity_change_and_ignores_order() -> None:
+    from app.gmes_repository import _canonical_fact_payload
+
+    r1 = reconcile_gmes_channels(
+        rpa_lots=[],
+        api_prod_status_rows=[
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-1", "FINISH_QTY": 1},
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-2", "FINISH_QTY": 2},
+        ],
+        api_pom_wo_rows=[],
+        rpa_available=True,
+        api_available=True,
+    )
+    r2_reordered = reconcile_gmes_channels(
+        rpa_lots=[],
+        api_prod_status_rows=[
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-2", "FINISH_QTY": 2},
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-1", "FINISH_QTY": 1},
+        ],
+        api_pom_wo_rows=[],
+        rpa_available=True,
+        api_available=True,
+    )
+    r3_changed = reconcile_gmes_channels(
+        rpa_lots=[],
+        api_prod_status_rows=[
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-1", "FINISH_QTY": 999},
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-2", "FINISH_QTY": 2},
+        ],
+        api_pom_wo_rows=[],
+        rpa_available=True,
+        api_available=True,
+    )
+
+    def _d(res):
+        return digest(
+            sorted(
+                (_canonical_fact_payload(f) for f in res.facts),
+                key=lambda x: (
+                    x["identity_sha256"],
+                    x["external_organization"],
+                    x["workorder_number"],
+                ),
+            )
+        )
+
+    assert _d(r1) == _d(r2_reordered)
+    assert _d(r1) != _d(r3_changed)
+
+
+def test_deploy_flow_required_app_services_includes_enabled_gmes_worker() -> None:
+    import sys
+    from pathlib import Path
+
+    scripts_dir = str(Path(__file__).resolve().parents[2] / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from deploy_flow import ApplyWorkflow
+
+    wf = ApplyWorkflow.__new__(ApplyWorkflow)
+    wf.config = {
+        "services": {
+            "backend": {},
+            "web": {},
+            "gmes-worker": {"environment": {"GMES_RPA_ENABLED": "true"}},
+            "gerp-worker": {"environment": {"GERP_RPA_ENABLED": "false"}},
+        }
+    }
+    assert wf.required_app_services() == ("backend", "web", "gmes-worker")
+
+    wf.config["services"]["gerp-worker"]["environment"]["GERP_RPA_ENABLED"] = "true"
+    assert wf.required_app_services() == (
+        "backend",
+        "web",
+        "gerp-worker",
+        "gmes-worker",
+    )
+
+    wf.config["services"]["gmes-worker"]["environment"]["GMES_RPA_ENABLED"] = "false"
+    assert wf.required_app_services() == ("backend", "web", "gerp-worker")

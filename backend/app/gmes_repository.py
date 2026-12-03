@@ -34,6 +34,48 @@ from app.pipeline import read_source, run_pipeline
 from app.total_decision_spec import SOURCE as TOTAL_DECISION_SOURCE
 
 GMES_ADAPTER_VERSION = "total_decision@1.0.0"
+TERMINAL_COLLECTION_STATES = (
+    "cancelled",
+    "completed",
+    "completed_with_errors",
+    "validation_failed",
+    "incomplete",
+)
+MAX_RECOVERY_ATTEMPTS = 3
+
+
+def _canonical_fact_payload(fact: Any) -> dict[str, Any]:
+    def _dec(v: Any) -> str | None:
+        if v is None:
+            return None
+        normalized = v.normalize()
+        if normalized == 0:
+            return "0"
+        return format(normalized, "f")
+
+    return {
+        "identity_sha256": fact.identity_sha256,
+        "external_organization": fact.external_organization,
+        "schedule_group_name": fact.schedule_group_name,
+        "wip_line_code": fact.wip_line_code,
+        "workorder_id": fact.workorder_id,
+        "workorder_number": fact.workorder_number,
+        "model_name": fact.model_name,
+        "suffix_name": fact.suffix_name,
+        "wo_qty": _dec(fact.wo_qty),
+        "plan_qty": _dec(fact.plan_qty),
+        "finish_qty": _dec(fact.finish_qty),
+        "complete_qty": _dec(fact.complete_qty),
+        "wo_result_qty": _dec(fact.wo_result_qty),
+        "oqc_rslt_raw": fact.oqc_rslt_raw,
+        "oqc_ok_qty": _dec(fact.oqc_ok_qty),
+        "oqc_hold_qty": _dec(fact.oqc_hold_qty),
+        "oqc_ng_qty": _dec(fact.oqc_ng_qty),
+        "oqc_rework_qty": _dec(fact.oqc_rework_qty),
+        "wms_transfer_qty": _dec(fact.wms_transfer_qty),
+        "erp_transfer_qty": _dec(fact.erp_transfer_qty),
+        "reconciliation_status": fact.reconciliation_status,
+    }
 
 
 def _compute_next_run(timezone_name: str, daily_time: str, now: datetime) -> datetime:
@@ -271,7 +313,9 @@ class GmesRepository:
                 ),
                 (organization_id,),
             ).fetchone()
+            was_enabled = bool(existing["enabled"]) if existing is not None else False
             if existing is None:
+                new_rev = 1
                 c.execute(
                     """INSERT INTO synergia.gmes_sync_settings (
                         organization_id, enabled, timezone, daily_time,
@@ -309,13 +353,91 @@ class GmesRepository:
                         organization_id,
                     ),
                 )
-                if not enabled:
+                # Abandon any active sync_run from the previous revision (whether
+                # disabling or editing an enabled schedule) so stale runs cannot
+                # block new rounds or publish under superseded settings.
+                abandoned = c.execute(
+                    """UPDATE synergia.gmes_sync_runs
+                    SET state = 'abandoned', finished_at = %s
+                    WHERE organization_id = %s AND state = 'running'
+                    RETURNING id""",
+                    (ts, organization_id),
+                ).fetchall()
+                if abandoned:
+                    abandoned_ids = [r["id"] for r in abandoned]
                     c.execute(
-                        """UPDATE synergia.gmes_sync_runs
-                        SET state = 'abandoned', finished_at = %s
-                        WHERE organization_id = %s AND state = 'running'""",
-                        (ts, organization_id),
+                        """UPDATE synergia.gmes_collections
+                        SET state = 'cancelled',
+                            rpa_state = CASE
+                                WHEN rpa_state = 'pending' THEN 'skipped'
+                                ELSE rpa_state
+                            END,
+                            api_state = CASE
+                                WHEN api_state = 'pending' THEN 'skipped'
+                                ELSE api_state
+                            END,
+                            error_code = 'gmes_cancelled',
+                            updated_at = %s,
+                            finished_at = %s
+                        WHERE sync_run_id = ANY(%s)
+                          AND NOT (state = ANY(%s))""",
+                        (ts, ts, abandoned_ids, list(TERMINAL_COLLECTION_STATES)),
                     )
+            # Immediate first round upon activation (disabled/new -> enabled).
+            if enabled and not was_enabled:
+                try:
+                    local_today = ts.astimezone(ZoneInfo(timezone_name)).date()
+                except ZoneInfoNotFoundError:
+                    local_today = ts.date()
+                win_from, win_to = calendar_month_window(local_today)
+                run_id = uuid4()
+                col_id = uuid4()
+                idem_key = uuid4()
+                req_hash = digest(
+                    {
+                        "organization_id": str(organization_id),
+                        "from_date": win_from.isoformat(),
+                        "to_date": win_to.isoformat(),
+                        "sync_run_id": str(run_id),
+                    }
+                )
+                c.execute(
+                    """INSERT INTO synergia.gmes_sync_runs (
+                        id, organization_id, revision, from_date, to_date,
+                        state, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, 'running', %s)""",
+                    (run_id, organization_id, new_rev, win_from, win_to, ts),
+                )
+                c.execute(
+                    """INSERT INTO synergia.gmes_collections (
+                        id, organization_id, requested_by, session_id, correlation_id,
+                        executor, idempotency_key, request_hash, from_date, to_date,
+                        state, rpa_state, api_state, contract_version, adapter_version,
+                        pipeline_version, rule_catalog_version, sync_run_id,
+                        created_at, updated_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, 'gmes-worker:hybrid', %s, %s, %s, %s,
+                        'queued', 'pending', 'pending', %s, %s, %s, %s, %s, %s, %s
+                    )""",
+                    (
+                        col_id,
+                        organization_id,
+                        actor.user_id,
+                        actor.session_id,
+                        actor.correlation_id,
+                        idem_key,
+                        req_hash,
+                        win_from,
+                        win_to,
+                        GMES_CONTRACT_VERSION,
+                        GMES_ADAPTER_VERSION,
+                        PIPELINE_VERSION,
+                        RULE_CATALOG["version"],
+                        run_id,
+                        ts,
+                        ts,
+                    ),
+                )
             self._audit(
                 c,
                 action="sync_configured",
@@ -514,7 +636,7 @@ class GmesRepository:
     ) -> dict[str, Any]:
         with self.connect() as c:
             col = c.execute(
-                """SELECT id, organization_id
+                """SELECT id, organization_id, execution_id
                 FROM synergia.gmes_collections
                 WHERE id = %s""",
                 (collection_id,),
@@ -529,19 +651,25 @@ class GmesRepository:
                 if matched_only
                 else ""
             )
+            if col.get("execution_id"):
+                scope_col = "execution_id"
+                scope_val: Any = str(col["execution_id"])
+            else:
+                scope_col = "collection_id"
+                scope_val = collection_id
             total = int(
                 c.execute(
                     f"""SELECT COUNT(*) AS n
                     FROM synergia.gmes_production_facts
-                    WHERE collection_id = %s{filter_sql}""",
-                    (collection_id,),
+                    WHERE {scope_col} = %s{filter_sql}""",
+                    (scope_val,),
                 ).fetchone()["n"]
             )
             items = c.execute(
                 f"""SELECT * FROM synergia.gmes_production_facts
-                WHERE collection_id = %s{filter_sql}
+                WHERE {scope_col} = %s{filter_sql}
                 ORDER BY id ASC LIMIT %s OFFSET %s""",
-                (collection_id, page_size, (page - 1) * page_size),
+                (scope_val, page_size, (page - 1) * page_size),
             ).fetchall()
         return {"items": items, "total": total, "page": page, "page_size": page_size}
 
@@ -697,8 +825,71 @@ class GmesRepository:
             c.commit()
         return enqueued
 
-    def claim_next_queued(self) -> dict[str, Any] | None:
-        now = datetime.now(UTC)
+    def recover_expired_leases(self, *, now: datetime | None = None) -> int:
+        """Requeue or fail collections whose worker lease expired after a crash."""
+        ts = now or datetime.now(UTC)
+        recovered = 0
+        with self.connect() as c:
+            stale = c.execute(
+                """SELECT id, sync_run_id, recovery_attempts
+                FROM synergia.gmes_collections
+                WHERE state IN (
+                    'collecting_rpa', 'collecting_api', 'reconciling', 'processing'
+                )
+                  AND (
+                      (lease_expires_at IS NOT NULL AND lease_expires_at < %s)
+                      OR (lease_expires_at IS NULL AND updated_at < %s)
+                  )
+                FOR UPDATE SKIP LOCKED""",
+                (ts, ts - timedelta(seconds=300)),
+            ).fetchall()
+            for row in stale:
+                attempts = int(row["recovery_attempts"] or 0)
+                if attempts < MAX_RECOVERY_ATTEMPTS:
+                    c.execute(
+                        """UPDATE synergia.gmes_collections
+                        SET state = 'queued',
+                            claimed_by = NULL,
+                            lease_expires_at = NULL,
+                            recovery_attempts = recovery_attempts + 1,
+                            updated_at = %s
+                        WHERE id = %s""",
+                        (ts, row["id"]),
+                    )
+                else:
+                    c.execute(
+                        """UPDATE synergia.gmes_collections
+                        SET state = 'incomplete',
+                            claimed_by = NULL,
+                            lease_expires_at = NULL,
+                            error_code = 'gmes_timeout',
+                            updated_at = %s,
+                            finished_at = %s
+                        WHERE id = %s""",
+                        (ts, ts, row["id"]),
+                    )
+                    if row.get("sync_run_id") is not None:
+                        c.execute(
+                            """UPDATE synergia.gmes_sync_runs
+                            SET state = 'abandoned', finished_at = %s
+                            WHERE id = %s AND state = 'running'""",
+                            (ts, row["sync_run_id"]),
+                        )
+                recovered += 1
+            c.commit()
+        return recovered
+
+    def claim_next_queued(
+        self,
+        *,
+        worker_id: str | None = None,
+        lease_seconds: int = 300,
+        now: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        ts = now or datetime.now(UTC)
+        owner = worker_id or f"gmes-worker:{os.getpid()}:{uuid4().hex[:8]}"
+        self.recover_expired_leases(now=ts)
+        lease_until = ts + timedelta(seconds=max(30, lease_seconds))
         with self.connect() as c:
             row = c.execute(
                 """SELECT * FROM synergia.gmes_collections
@@ -708,15 +899,46 @@ class GmesRepository:
             ).fetchone()
             if row is None:
                 return None
-            c.execute(
+            updated = c.execute(
+                """UPDATE synergia.gmes_collections
+                SET state = 'collecting_rpa',
+                    claimed_by = %s,
+                    lease_expires_at = %s,
+                    updated_at = %s
+                WHERE id = %s
+                RETURNING *""",
+                (owner, lease_until, ts, row["id"]),
+            ).fetchone()
+            c.commit()
+            return dict(updated)
+
+    def renew_lease(
+        self,
+        collection_id: UUID,
+        *,
+        worker_id: str,
+        lease_seconds: int = 300,
+        now: datetime | None = None,
+    ) -> bool:
+        ts = now or datetime.now(UTC)
+        lease_until = ts + timedelta(seconds=max(30, lease_seconds))
+        with self.connect() as c:
+            cur = c.execute(
+                """UPDATE synergia.gmes_collections
+                SET lease_expires_at = %s, updated_at = %s
+                WHERE id = %s
+                  AND claimed_by = %s
+                  AND NOT (state = ANY(%s))""",
                 (
-                    "UPDATE synergia.gmes_collections SET state = 'collecting_rpa', "
-                    "updated_at = %s WHERE id = %s"
+                    lease_until,
+                    ts,
+                    collection_id,
+                    worker_id,
+                    list(TERMINAL_COLLECTION_STATES),
                 ),
-                (now, row["id"]),
             )
             c.commit()
-            return dict(row)
+            return cur.rowcount > 0
 
     def record_unit(
         self,
@@ -808,11 +1030,39 @@ class GmesRepository:
         rpa_manifest: dict[str, Any] | None = None,
         reconciliation_summary: dict[str, Any] | None = None,
         finished: bool = False,
-    ) -> None:
+        expected_owner: str | None = None,
+    ) -> bool:
         now = datetime.now(UTC)
         with self.connect() as c:
-            c.execute(
-                """UPDATE synergia.gmes_collections
+            owner_clause = (
+                " AND (claimed_by = %s OR claimed_by IS NULL)"
+                if expected_owner is not None
+                else ""
+            )
+            params: list[Any] = [
+                state,
+                rpa_state,
+                api_state,
+                error_code,
+                Jsonb(source_organizations)
+                if source_organizations is not None
+                else None,
+                Jsonb(rpa_manifest) if rpa_manifest is not None else None,
+                Jsonb(reconciliation_summary)
+                if reconciliation_summary is not None
+                else None,
+                now,
+                finished,
+                now,
+                finished,
+                finished,
+                collection_id,
+                list(TERMINAL_COLLECTION_STATES),
+            ]
+            if expected_owner is not None:
+                params.append(expected_owner)
+            cur = c.execute(
+                f"""UPDATE synergia.gmes_collections
                 SET state = %s,
                     rpa_state = COALESCE(%s, rpa_state),
                     api_state = COALESCE(%s, api_state),
@@ -821,27 +1071,30 @@ class GmesRepository:
                     rpa_manifest = COALESCE(%s, rpa_manifest),
                     reconciliation_summary = COALESCE(%s, reconciliation_summary),
                     updated_at = %s,
-                    finished_at = CASE WHEN %s THEN %s ELSE finished_at END
-                WHERE id = %s""",
-                (
-                    state,
-                    rpa_state,
-                    api_state,
-                    error_code,
-                    Jsonb(source_organizations)
-                    if source_organizations is not None
-                    else None,
-                    Jsonb(rpa_manifest) if rpa_manifest is not None else None,
-                    Jsonb(reconciliation_summary)
-                    if reconciliation_summary is not None
-                    else None,
-                    now,
-                    finished,
-                    now,
-                    collection_id,
-                ),
+                    finished_at = CASE WHEN %s THEN %s ELSE finished_at END,
+                    claimed_by = CASE WHEN %s THEN NULL ELSE claimed_by END,
+                    lease_expires_at = CASE
+                        WHEN %s THEN NULL ELSE lease_expires_at
+                    END
+                WHERE id = %s
+                  AND NOT (state = ANY(%s)){owner_clause}""",
+                tuple(params),
             )
+            updated = cur.rowcount > 0
+            if updated and finished and state == "incomplete":
+                row = c.execute(
+                    "SELECT sync_run_id FROM synergia.gmes_collections WHERE id = %s",
+                    (collection_id,),
+                ).fetchone()
+                if row and row.get("sync_run_id") is not None:
+                    c.execute(
+                        """UPDATE synergia.gmes_sync_runs
+                        SET state = 'abandoned', finished_at = %s
+                        WHERE id = %s AND state = 'running'""",
+                        (now, row["sync_run_id"]),
+                    )
             c.commit()
+            return updated
 
     def publish_collection(
         self,
@@ -853,6 +1106,7 @@ class GmesRepository:
         storage_root: Path,
         api_state: str,
         revalidate_actor: bool = True,
+        expected_owner: str | None = None,
     ) -> dict[str, Any]:
         """Atomically publish validated Total Decision XLSX and API facts into
         Synergia."""
@@ -865,7 +1119,15 @@ class GmesRepository:
             else None
         )
         xlsx_sha = digest(xlsx_bytes)
-        facts_digest = digest([f.identity_sha256 for f in reconciliation.facts])
+        canonical_facts = sorted(
+            (_canonical_fact_payload(f) for f in reconciliation.facts),
+            key=lambda item: (
+                item["identity_sha256"],
+                item["external_organization"],
+                item["workorder_number"],
+            ),
+        )
+        facts_digest = digest(canonical_facts)
         pub_fingerprint = digest(
             {
                 "contract": GMES_CONTRACT_VERSION,
@@ -880,6 +1142,35 @@ class GmesRepository:
         )
 
         with self.connect() as c:
+            # Atomic state, cancellation, ownership, and sync_run guard under row lock.
+            locked_col = c.execute(
+                """SELECT state, claimed_by, sync_run_id
+                FROM synergia.gmes_collections
+                WHERE id = %s FOR UPDATE""",
+                (collection_id,),
+            ).fetchone()
+            if locked_col is None:
+                raise GmesError("gmes_not_found")
+            if locked_col["state"] == "cancelled":
+                raise GmesError("gmes_cancelled")
+            if locked_col["state"] in TERMINAL_COLLECTION_STATES:
+                raise GmesError("gmes_cancel_not_allowed")
+            if (
+                expected_owner is not None
+                and locked_col.get("claimed_by") not in (None, expected_owner)
+            ):
+                raise GmesError(
+                    "gmes_delegation_revoked",
+                    "Reserva da coleta perdida para outro worker.",
+                )
+            if sync_run_id is not None:
+                sr = c.execute(
+                    "SELECT state FROM synergia.gmes_sync_runs WHERE id = %s",
+                    (sync_run_id,),
+                ).fetchone()
+                if sr is None or sr["state"] != "running":
+                    raise GmesError("gmes_cancelled")
+
             if revalidate_actor:
                 actor = self._assert_live_authorization(
                     c,
@@ -901,7 +1192,7 @@ class GmesRepository:
 
             self._lock_publication(c, organization_id, pub_fingerprint)
             previous = c.execute(
-                """SELECT execution_id FROM synergia.gmes_publications
+                """SELECT execution_id, collection_id FROM synergia.gmes_publications
                 WHERE organization_id = %s AND fingerprint = %s""",
                 (organization_id, pub_fingerprint),
             ).fetchone()
@@ -917,6 +1208,15 @@ class GmesRepository:
                     (execution_id,),
                 ).fetchone()
                 final_state = str(exec_row["status"]) if exec_row else "completed"
+                prev_col = c.execute(
+                    """SELECT accepted, rejected, duplicates
+                    FROM synergia.gmes_collections WHERE id = %s""",
+                    (previous["collection_id"],),
+                ).fetchone()
+                if prev_col is not None:
+                    accepted_count = int(prev_col["accepted"] or 0)
+                    rejected_count = int(prev_col["rejected"] or 0)
+                    duplicates_count = int(prev_col["duplicates"] or 0)
             else:
                 execution_id = str(uuid4())
                 repo = TransactionalImportRepository(self.database_url, c)
@@ -1081,17 +1381,14 @@ class GmesRepository:
                 ),
             )
             if sync_run_id is not None:
+                # RPA Total Decision is the primary channel; when it publishes
+                # successfully, the sync run is completed even if the
+                # complementary GMES API was temporarily unavailable.
                 c.execute(
                     """UPDATE synergia.gmes_sync_runs
-                    SET state = %s, finished_at = %s
+                    SET state = 'completed', finished_at = %s
                     WHERE id = %s AND state = 'running'""",
-                    (
-                        "completed"
-                        if api_state in {"done", "disabled", "skipped"}
-                        else "partial",
-                        now,
-                        sync_run_id,
-                    ),
+                    (now, sync_run_id),
                 )
 
             self._audit(
@@ -1166,26 +1463,76 @@ class GmesRepository:
         xlsx_bytes = read_gmes_artifact(
             storage_root, rpa_unit["artifact_key"], rpa_unit["artifact_sha256"]
         )
-        api_ps_rows: list[dict[str, Any]] = []
-        api_pw_rows: list[dict[str, Any]] = []
-        for u in api_units:
-            if u.get("artifact_key") and u.get("artifact_sha256"):
-                raw = read_gmes_artifact(
-                    storage_root, u["artifact_key"], u["artifact_sha256"]
-                )
-                parsed = json.loads(raw.decode("utf-8"))
-                api_ps_rows.extend(parsed.get("prod_status") or [])
-                api_pw_rows.extend(parsed.get("pom_wo") or [])
-
-        from app.gmes_reconciliation import reconcile_gmes_channels
-
-        reconciliation = reconcile_gmes_channels(
-            rpa_lots=[],
-            api_prod_status_rows=api_ps_rows,
-            api_pom_wo_rows=api_pw_rows,
-            rpa_available=True,
-            api_available=bool(api_units),
+        from app.gmes_reconciliation import (
+            ReconciledProductionFact,
+            reconcile_gmes_channels,
         )
+
+        source_exec_id = source.get("execution_id")
+        persisted_facts: list[dict[str, Any]] = []
+        if source_exec_id:
+            with self.connect() as c:
+                persisted_facts = c.execute(
+                    """SELECT * FROM synergia.gmes_production_facts
+                    WHERE execution_id = %s ORDER BY id ASC""",
+                    (source_exec_id,),
+                ).fetchall()
+
+        if persisted_facts:
+            reconciliation = ReconciliationResult(
+                facts=[
+                    ReconciledProductionFact(
+                        identity_sha256=f["identity_sha256"],
+                        external_organization=f["external_organization"],
+                        schedule_group_name=f["schedule_group_name"],
+                        wip_line_code=f["wip_line_code"],
+                        workorder_id=f["workorder_id"],
+                        workorder_number=f["workorder_number"],
+                        model_name=f["model_name"],
+                        suffix_name=f["suffix_name"],
+                        wo_qty=f["wo_qty"],
+                        plan_qty=f["plan_qty"],
+                        finish_qty=f["finish_qty"],
+                        complete_qty=f["complete_qty"],
+                        wo_result_qty=f["wo_result_qty"],
+                        oqc_rslt_raw=f["oqc_rslt_raw"],
+                        oqc_ok_qty=f["oqc_ok_qty"],
+                        oqc_hold_qty=f["oqc_hold_qty"],
+                        oqc_ng_qty=f["oqc_ng_qty"],
+                        oqc_rework_qty=f["oqc_rework_qty"],
+                        wms_transfer_qty=f["wms_transfer_qty"],
+                        erp_transfer_qty=f["erp_transfer_qty"],
+                        reconciliation_status=f["reconciliation_status"],
+                        source_values=dict(f["source_values"] or {}),
+                        origins=list(f["origins"] or []),
+                    )
+                    for f in persisted_facts
+                ],
+                summary=dict(source.get("reconciliation_summary") or {}),
+            )
+        else:
+            selected_units = [
+                u
+                for u in api_units
+                if str(u.get("unit_key") or "").startswith("api:complementary:")
+            ] or api_units
+            api_ps_rows = []
+            api_pw_rows = []
+            for u in selected_units:
+                if u.get("artifact_key") and u.get("artifact_sha256"):
+                    raw = read_gmes_artifact(
+                        storage_root, u["artifact_key"], u["artifact_sha256"]
+                    )
+                    parsed = json.loads(raw.decode("utf-8"))
+                    api_ps_rows.extend(parsed.get("prod_status") or [])
+                    api_pw_rows.extend(parsed.get("pom_wo") or [])
+            reconciliation = reconcile_gmes_channels(
+                rpa_lots=[],
+                api_prod_status_rows=api_ps_rows,
+                api_pom_wo_rows=api_pw_rows,
+                rpa_available=True,
+                api_available=bool(selected_units),
+            )
 
         with self.connect() as c:
             self._lock_idempotency(c, org_id, idempotency_key)

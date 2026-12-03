@@ -116,6 +116,22 @@ class SaveJsonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             hashlib.sha256(xlsx_file.read_bytes()).hexdigest(), manifest["xlsx_sha256"]
         )
+        self.assertEqual(manifest["xlsx_data_rows"], 1)
+
+    async def test_rejects_mismatched_xlsx_row_count_in_worker_mode(self) -> None:
+        dl = workbook_download("0042")
+        manifest_path = self.output / "manifest.json"
+        with self.assertRaises(collect.CollectionError):
+            await collect.save_json(
+                dl,
+                row_count=5,
+                organization="ALL",
+                discovered_organizations=["NW1"],
+                period_from="20261202",
+                period_to="20261202",
+                output_dir=self.output,
+                manifest_json=manifest_path,
+            )
 
 
 if __name__ == "__main__":

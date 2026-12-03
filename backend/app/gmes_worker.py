@@ -171,6 +171,7 @@ def process_gmes_collection(
 ) -> dict[str, Any]:
     """Execute one GMES/OQC collection: RPA first, then GMES API, then publish."""
     col_id = UUID(str(collection["id"]))
+    worker_id = collection.get("claimed_by")
     from_date = (
         date.fromisoformat(collection["from_date"])
         if isinstance(collection["from_date"], str)
@@ -195,6 +196,7 @@ def process_gmes_collection(
             api_state="skipped",
             error_code=exc.code,
             finished=True,
+            expected_owner=worker_id,
         )
         return repo.get_collection(col_id)
 
@@ -229,6 +231,7 @@ def process_gmes_collection(
             api_state="skipped",
             error_code=exc.code,
             finished=True,
+            expected_owner=worker_id,
         )
         safe_log(
             logging.WARNING,
@@ -237,8 +240,23 @@ def process_gmes_collection(
             error_code=exc.code,
         )
         return repo.get_collection(col_id)
+    except Exception:
+        repo.update_collection_progress(
+            col_id,
+            state="incomplete",
+            rpa_state="failed",
+            api_state="skipped",
+            error_code="gmes_rpa_failed",
+            finished=True,
+            expected_owner=worker_id,
+        )
+        raise
 
     dur_rpa_ms = int((time.perf_counter() - t_rpa) * 1000)
+    # Check cancellation BEFORE any state transition so cancelled is never overwritten.
+    if repo.is_collection_cancelled(col_id):
+        return repo.get_collection(col_id)
+
     if rpa_outcome.awaiting_authentication or rpa_outcome.xlsx_bytes is None:
         repo.record_unit(
             collection_id=col_id,
@@ -260,6 +278,7 @@ def process_gmes_collection(
             api_state="skipped",
             error_code="gmes_awaiting_authentication",
             rpa_manifest=rpa_outcome.manifest,
+            expected_owner=worker_id,
         )
         return repo.get_collection(col_id)
 
@@ -288,22 +307,26 @@ def process_gmes_collection(
             or []
         },
     )
-    repo.update_collection_progress(
+    if not repo.update_collection_progress(
         col_id,
         state="collecting_api",
         rpa_state="done",
         source_organizations=rpa_outcome.manifest.get("discovered_organizations") or [],
         rpa_manifest=rpa_outcome.manifest,
-    )
-
-    # Abort cleanly if cancelled while RPA was running — do not invoke API or publish.
-    if repo.is_collection_cancelled(col_id):
+        expected_owner=worker_id,
+    ):
+        return repo.get_collection(col_id)
+    if worker_id is not None and not repo.renew_lease(col_id, worker_id=worker_id):
         return repo.get_collection(col_id)
 
     # --- STEP 2 (COMPLEMENTARY): GMES API ---
     api_ps_rows: list[dict[str, Any]] = []
     api_pw_rows: list[dict[str, Any]] = []
     api_state = "disabled"
+    api_orgs_expected = 0
+    api_orgs_succeeded = 0
+    api_orgs_failed = 0
+    org_id_to_code: dict[str, str] = {}
     if a_cfg.enabled and not rpa_outcome.search_rows:
         api_state = "skipped"
     elif a_cfg.enabled:
@@ -323,9 +346,23 @@ def process_gmes_collection(
             if not target_org_ids:
                 discovered = api_client_factory(a_cfg).discover_organizations()
                 target_org_ids = [o["organization_id"] for o in discovered]
+                org_id_to_code.update(
+                    {o["organization_id"]: o["organization_name"] for o in discovered}
+                )
+            for row in rpa_outcome.search_rows:
+                rid = str(row.get("ORG_ID") or "").strip()
+                rcode = str(
+                    row.get("ORG_CODE")
+                    or row.get("ORGANIZATION_CODE")
+                    or row.get("ORG_NAME")
+                    or ""
+                ).strip()
+                if rid and rcode:
+                    org_id_to_code.setdefault(rid, rcode)
 
+            api_orgs_expected = len(target_org_ids)
             max_workers = min(4, max(1, len(target_org_ids)))
-            org_errors: list[GmesError] = []
+            org_errors: dict[str, GmesError] = {}
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
                 futures = {
                     pool.submit(
@@ -341,62 +378,104 @@ def process_gmes_collection(
                     for oid in target_org_ids
                 }
                 for fut in as_completed(futures):
+                    oid = futures[fut]
                     if repo.is_collection_cancelled(col_id):
                         pool.shutdown(wait=False, cancel_futures=True)
                         return repo.get_collection(col_id)
+                    org_label = org_id_to_code.get(oid, oid)
                     try:
                         ps_rows, pw_rows = fut.result()
+                        for r in ps_rows:
+                            r.setdefault("_ctx_org", org_label)
+                        for r in pw_rows:
+                            r.setdefault("_ctx_org", org_label)
                         api_ps_rows.extend(ps_rows)
                         api_pw_rows.extend(pw_rows)
+                        api_orgs_succeeded += 1
+                        org_key, org_sha, org_size = write_gmes_artifact(
+                            storage_root,
+                            col_id,
+                            "api",
+                            f"gmes-api-{oid}.json",
+                            {"prod_status": ps_rows, "pom_wo": pw_rows},
+                        )
+                        repo.record_unit(
+                            collection_id=col_id,
+                            channel="api",
+                            unit_key=f"api:{oid}:{api_from.isoformat()}..{api_to.isoformat()}",
+                            external_organization=org_label,
+                            from_date=api_from,
+                            to_date=api_to,
+                            state="done",
+                            attempts=1,
+                            row_count=len(ps_rows) + len(pw_rows),
+                            source_sha256=org_sha,
+                            artifact_sha256=org_sha,
+                            artifact_key=org_key,
+                            size_bytes=org_size,
+                            duration_ms=int((time.perf_counter() - t_api) * 1000),
+                        )
                     except GmesError as exc:
-                        org_errors.append(exc)
+                        org_errors[oid] = exc
+                        api_orgs_failed += 1
+                        repo.record_unit(
+                            collection_id=col_id,
+                            channel="api",
+                            unit_key=f"api:{oid}:{api_from.isoformat()}..{api_to.isoformat()}",
+                            external_organization=org_label,
+                            from_date=api_from,
+                            to_date=api_to,
+                            state="failed",
+                            attempts=1,
+                            error_code=exc.code,
+                            duration_ms=int((time.perf_counter() - t_api) * 1000),
+                        )
                         safe_log(
                             logging.WARNING,
                             "gmes.api.org_failed",
                             collection_id=str(col_id),
-                            external_org=futures[fut],
+                            external_org=oid,
                             error_code=exc.code,
                         )
 
-            if not api_ps_rows and not api_pw_rows and org_errors:
-                raise org_errors[0]
-
-            # Deduplicate API rows by workorder so unit row_count reflects
-            # distinct Workorders rather than summing both endpoints.
-            preview_rec = reconcile_gmes_channels(
-                rpa_lots=rpa_outcome.search_rows,
-                api_prod_status_rows=api_ps_rows,
-                api_pom_wo_rows=api_pw_rows,
-                rpa_available=True,
-                api_available=True,
-            )
-            dedup_wo_count = int(
-                preview_rec.summary["api_coverage"]["total_api_workorders"]
-            )
-            api_key, api_sha, api_size = write_gmes_artifact(
-                storage_root,
-                col_id,
-                "api",
-                "gmes-api-complementary.json",
-                {"prod_status": api_ps_rows, "pom_wo": api_pw_rows},
-            )
-            repo.record_unit(
-                collection_id=col_id,
-                channel="api",
-                unit_key=f"api:complementary:{api_from.isoformat()}..{api_to.isoformat()}",
-                external_organization="ALL",
-                from_date=api_from,
-                to_date=api_to,
-                state="done",
-                attempts=1,
-                row_count=dedup_wo_count,
-                source_sha256=api_sha,
-                artifact_sha256=api_sha,
-                artifact_key=api_key,
-                size_bytes=api_size,
-                duration_ms=int((time.perf_counter() - t_api) * 1000),
-            )
-            api_state = "done"
+            if org_errors:
+                api_state = "failed"
+            else:
+                preview_rec = reconcile_gmes_channels(
+                    rpa_lots=rpa_outcome.search_rows,
+                    api_prod_status_rows=api_ps_rows,
+                    api_pom_wo_rows=api_pw_rows,
+                    rpa_available=True,
+                    api_available=True,
+                    org_id_to_code=org_id_to_code,
+                )
+                dedup_wo_count = int(
+                    preview_rec.summary["api_coverage"]["total_api_workorders"]
+                )
+                api_key, api_sha, api_size = write_gmes_artifact(
+                    storage_root,
+                    col_id,
+                    "api",
+                    "gmes-api-complementary.json",
+                    {"prod_status": api_ps_rows, "pom_wo": api_pw_rows},
+                )
+                repo.record_unit(
+                    collection_id=col_id,
+                    channel="api",
+                    unit_key=f"api:complementary:{api_from.isoformat()}..{api_to.isoformat()}",
+                    external_organization="ALL",
+                    from_date=api_from,
+                    to_date=api_to,
+                    state="done",
+                    attempts=1,
+                    row_count=dedup_wo_count,
+                    source_sha256=api_sha,
+                    artifact_sha256=api_sha,
+                    artifact_key=api_key,
+                    size_bytes=api_size,
+                    duration_ms=int((time.perf_counter() - t_api) * 1000),
+                )
+                api_state = "done"
         except GmesError as exc:
             repo.record_unit(
                 collection_id=col_id,
@@ -418,28 +497,44 @@ def process_gmes_collection(
                 error_code=exc.code,
             )
 
-    # Abort cleanly if cancelled while API was running — do not publish any data.
-    if repo.is_collection_cancelled(col_id):
+    # --- STEP 3: RECONCILE & PUBLISH ---
+    if not repo.update_collection_progress(
+        col_id, state="reconciling", api_state=api_state, expected_owner=worker_id
+    ):
+        return repo.get_collection(col_id)
+    if worker_id is not None and not repo.renew_lease(col_id, worker_id=worker_id):
         return repo.get_collection(col_id)
 
-    # --- STEP 3: RECONCILE & PUBLISH ---
-    repo.update_collection_progress(col_id, state="reconciling", api_state=api_state)
     reconciliation = reconcile_gmes_channels(
         rpa_lots=rpa_outcome.search_rows,
         api_prod_status_rows=api_ps_rows,
         api_pom_wo_rows=api_pw_rows,
         rpa_available=True,
         api_available=(api_state == "done"),
+        org_id_to_code=org_id_to_code,
     )
-    return repo.publish_collection(
-        collection=collection,
-        xlsx_bytes=rpa_outcome.xlsx_bytes,
-        rpa_manifest=rpa_outcome.manifest,
-        reconciliation=reconciliation,
-        storage_root=storage_root,
-        api_state=api_state,
-        revalidate_actor=True,
+    reconciliation.summary["technical_coverage"]["api_orgs_expected"] = (
+        api_orgs_expected
     )
+    reconciliation.summary["technical_coverage"]["api_orgs_succeeded"] = (
+        api_orgs_succeeded
+    )
+    reconciliation.summary["technical_coverage"]["api_orgs_failed"] = api_orgs_failed
+    try:
+        return repo.publish_collection(
+            collection=collection,
+            xlsx_bytes=rpa_outcome.xlsx_bytes,
+            rpa_manifest=rpa_outcome.manifest,
+            reconciliation=reconciliation,
+            storage_root=storage_root,
+            api_state=api_state,
+            revalidate_actor=True,
+            expected_owner=worker_id,
+        )
+    except GmesError as exc:
+        if exc.code == "gmes_cancelled":
+            return repo.get_collection(col_id)
+        raise
 
 
 def run_worker_once(

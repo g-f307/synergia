@@ -1,15 +1,5 @@
 -- GMES/OQC hybrid integration (RPA primary + GMES API complementary).
--- Explicit, revocable manager delegation; IAM destination never derives from external org.
-UPDATE synergia.permission_catalog_versions SET is_active = false WHERE is_active;
-INSERT INTO synergia.permission_catalog_versions(version, description, is_active)
-VALUES ('1.8.0', 'Sincronizacao automatica GMES/OQC (RPA principal + API complementar)', true);
-INSERT INTO synergia.permissions(permission_key, resource_type, description, catalog_version, is_reserved)
-VALUES ('gmes.manage', 'gmes_synchronization', 'Configure and request automatic GMES/OQC synchronization', '1.8.0', true);
-INSERT INTO synergia.role_permissions(role_id, permission_id)
-SELECT r.id, p.id
-FROM synergia.roles r
-CROSS JOIN synergia.permissions p
-WHERE r.normalized_key = 'gestor' AND p.normalized_key = 'gmes.manage';
+-- Explicit, revocable delegation via import.create/import.read; IAM destination never derives from external org.
 
 CREATE TABLE synergia.gmes_sync_settings (
     organization_id uuid PRIMARY KEY REFERENCES synergia.iam_organizations(id),
@@ -84,6 +74,9 @@ CREATE TABLE synergia.gmes_collections (
     replay_of uuid REFERENCES synergia.gmes_collections(id),
     sync_run_id uuid,
     sync_round integer NOT NULL DEFAULT 0 CHECK (sync_round BETWEEN 0 AND 3),
+    claimed_by text,
+    lease_expires_at timestamptz,
+    recovery_attempts integer NOT NULL DEFAULT 0 CHECK (recovery_attempts >= 0),
     retry_at timestamptz,
     execution_id text REFERENCES synergia.executions(id),
     error_code text CHECK (error_code IS NULL OR error_code ~ '^gmes_[a-z_]+$'),
