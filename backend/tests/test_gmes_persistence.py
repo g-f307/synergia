@@ -778,3 +778,123 @@ def test_gmes_round2_lease_loss_resume_and_replay_fidelity(
     )
     assert rep2["api_state"] == "done"
     assert rep2["execution_id"] == res_hyb["execution_id"]
+
+
+def test_gmes_resume_reuses_rpa_unit_and_preserves_reconciliation_lots(
+    nfp_dataset,  # noqa: F811
+) -> None:
+    """Round-6 Item #1: Resuming after RPA persisted reuses XLSX + rpa-lots.json
+    without invoking the browser and preserves lots, matches, conflicts & scope."""
+    nfp_repo, actor, org_a, _org_b, storage = nfp_dataset
+    repo = GmesRepository(nfp_repo.database_url)
+    with repo.connect() as c:
+        c.execute(
+            """INSERT INTO synergia.user_role_assignments (
+                user_id, role_id, organization_id
+            )
+            SELECT %s, r.id, %s FROM synergia.roles r
+            WHERE r.normalized_key = 'gestor'
+            ON CONFLICT DO NOTHING""",
+            (actor.user_id, org_a),
+        )
+        c.commit()
+
+    xlsx_bytes = build_workbook(rows=3)
+    col = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 5, 10),
+        to_date=date(2026, 5, 10),
+    )
+    claimed = repo.claim_next_queued(worker_id="w-rpa-reuse-1")
+    assert claimed is not None and claimed["id"] == col["id"]
+
+    # Persist completed RPA unit + minimized rpa-lots.json + manifest, then
+    # simulate crash/interruption before publish (mark incomplete).
+    from app.gmes_storage import write_gmes_artifact
+
+    art_key, art_sha, art_size = write_gmes_artifact(
+        storage, col["id"], "rpa", "total-decision.xlsx", xlsx_bytes
+    )
+    lots = [
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": "WO-SYN-0001",
+            "TOTAL_DECISION_RESULT": None,
+            "HOLD_QTY": "120",
+        }
+    ]
+    lots_key, lots_sha, _ = write_gmes_artifact(
+        storage, col["id"], "rpa", "rpa-lots.json", lots
+    )
+    manifest = {
+        "schema_version": GMES_RPA_SCHEMA_VERSION,
+        "status": "ok",
+        "collected_at": datetime.now(UTC).isoformat(),
+        "organization": "ALL",
+        "period_from": "2026-05-10",
+        "period_to": "2026-05-10",
+        "searched_rows": 1,
+        "xlsx_data_rows": 3,
+        "xlsx_filename": "total-decision.xlsx",
+        "xlsx_sha256": art_sha,
+        "discovered_organizations": ["NW1"],
+        "source_org_ids": ["220922"],
+    }
+    repo.record_unit(
+        collection_id=col["id"],
+        channel="rpa",
+        unit_key="rpa:ALL:2026-05-10..2026-05-10",
+        external_organization="ALL",
+        from_date=date(2026, 5, 10),
+        to_date=date(2026, 5, 10),
+        state="done",
+        attempts=1,
+        row_count=1,
+        source_sha256=art_sha,
+        artifact_sha256=art_sha,
+        artifact_key=art_key,
+        size_bytes=art_size,
+        metadata={
+            "discovered_organizations": ["NW1"],
+            "rpa_lots_key": lots_key,
+            "rpa_lots_sha256": lots_sha,
+        },
+        expected_owner="w-rpa-reuse-1",
+    )
+    repo.update_collection_progress(
+        col["id"],
+        state="incomplete",
+        rpa_state="done",
+        api_state="failed",
+        error_code="gmes_timeout",
+        rpa_manifest=manifest,
+        finished=True,
+        expected_owner="w-rpa-reuse-1",
+    )
+
+    # Resume and process with a browser runner that MUST NOT be called!
+    resumed = repo.resume_collection(actor=actor, collection_id=col["id"])
+    assert resumed["state"] == "queued"
+
+    def _forbidden_rpa(*_a, **_kw):
+        raise AssertionError("RPA browser must not run when unit is done")
+
+    published = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w-rpa-reuse-2"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True, base_url="https://gmes.example.invalid", token="tok"
+        ),
+        rpa_runner=_forbidden_rpa,
+        api_client_factory=_FakeGmesApiClient,
+    )
+    assert published["state"] == "completed"
+    rec = published["reconciliation_summary"]
+    assert rec["oqc_coverage"]["total_rpa_lots"] == 1
+    assert rec["api_coverage"]["matched_with_rpa"] == 1
+    assert rec["conflicts"]["oqc_rslt_masked_by_api"] == 1
+    assert rec["technical_coverage"]["api_scope"] == "rpa_scoped"
+    assert rec["technical_coverage"]["xlsx_vs_search_delta"] == 2

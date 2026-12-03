@@ -646,3 +646,115 @@ def test_round5_manifest_xlsx_rows_client_deadline_heartbeat_and_dst_utc() -> No
     second_0115_ny_utc = datetime(2026, 11, 1, 6, 15, tzinfo=UTC)
     nxt = _compute_next_run("America/New_York", "01:30", second_0115_ny_utc)
     assert nxt > second_0115_ny_utc
+
+
+def test_round6_xlsx_consistency_429_deadline_streaming_and_as_completed_timeout() -> (
+    None
+):
+    import time
+
+    from scripts.generate_total_decision_fixture import build_workbook
+
+    from app.gmes_worker import (
+        _get_org_topology,
+        _parse_total_decision_xlsx_lots,
+        _sync_rpa_lots_with_published_xlsx,
+    )
+
+    # 1. Item #2: XLSX capture consistency detects added/missing lots & decision change
+    xlsx_bytes = build_workbook(rows=3)
+    records = _parse_total_decision_xlsx_lots(xlsx_bytes)
+    first = records[0]
+    second = records[1]
+    search_rows = [
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": first["workorder_number"],
+            "OQC_LOT_ID": first["oqc_lot_id"],
+            "TOTAL_DECISION_RESULT": "HOLD"
+            if str(first.get("total_decision_result") or "").upper() != "HOLD"
+            else "NG",
+        },
+        {
+            "ORG_CODE": "NW1",
+            "WO_NAME": second["workorder_number"],
+            "OQC_LOT_ID": second["oqc_lot_id"],
+            "TOTAL_DECISION_RESULT": second.get("total_decision_result"),
+        },
+    ]
+    effective, consistency = _sync_rpa_lots_with_published_xlsx(
+        xlsx_bytes, search_rows, ["NW1"]
+    )
+    assert consistency["verified"] is True
+    assert consistency["decision_changes"] == 1
+    assert consistency["added_in_xlsx"] == 1
+    assert consistency["added_incorporated"] == 1
+    assert len(effective) == 3
+    assert effective[0]["TOTAL_DECISION_RESULT"] == first.get("total_decision_result")
+
+    # 2. Item #3a: HTTP 429 with Retry-After > remaining deadline raises gmes_timeout
+    slept: list[float] = []
+
+    def _429_handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"Retry-After": "30"})
+
+    cfg = GmesApiConfig(
+        enabled=True, base_url="https://gmes.example.invalid", token="tok", attempts=2
+    )
+    c429 = GmesApiClient(
+        cfg,
+        transport=httpx.MockTransport(_429_handler),
+        sleep_fn=slept.append,
+        deadline=time.perf_counter() + 1.0,
+    )
+    with pytest.raises(GmesError) as exc429:
+        c429.discover_organizations()
+    assert exc429.value.code == "gmes_timeout"
+    assert slept == []
+
+    # 3. Item #3b: Streaming chunks past aggregate deadline raise gmes_timeout
+    class _SlowStream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b'{"data": ['
+            time.sleep(0.15)
+            yield b"]}"
+
+    def _slow_stream_handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={"content-type": "application/json"}, stream=_SlowStream()
+        )
+
+    c_stream = GmesApiClient(
+        cfg,
+        transport=httpx.MockTransport(_slow_stream_handler),
+        deadline=time.perf_counter() + 0.05,
+    )
+    with pytest.raises(GmesError) as exc_st:
+        c_stream.discover_organizations()
+    assert exc_st.value.code == "gmes_timeout"
+
+    # 4. Item #3c: _get_org_topology aborts promptly on as_completed timeout
+    class _HangingGroupClient:
+        def __init__(self, _cfg, **_kw) -> None:
+            pass
+
+        def discover_schedule_groups(self, _oid: str):
+            return [
+                {"schedule_group_id": "G1", "facility_code": "AZ_FA"},
+                {"schedule_group_id": "G2", "facility_code": "AZ_FA"},
+            ]
+
+        def discover_wip_lines(self, _gid: str):
+            time.sleep(5.0)
+            return []
+
+    t0 = time.perf_counter()
+    with pytest.raises(GmesError) as exc_top:
+        _get_org_topology(
+            oid="777111",
+            api_config=cfg,
+            api_client_factory=_HangingGroupClient,
+            deadline=t0 + 0.15,
+        )
+    assert exc_top.value.code == "gmes_timeout"
+    assert (time.perf_counter() - t0) < 1.5

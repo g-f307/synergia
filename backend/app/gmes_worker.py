@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -22,6 +23,8 @@ from app.gmes_repository import MAX_RECOVERY_ATTEMPTS, GmesRepository
 from app.gmes_rpa_runner import GmesRpaConfig, GmesRpaOutcome, run_gmes_rpa
 from app.gmes_storage import read_gmes_artifact, write_gmes_artifact
 from app.observability.telemetry import safe_log
+from app.pipeline import read_source
+from app.total_decision_spec import SOURCE as TOTAL_DECISION_SOURCE
 
 
 def _resolve_api_window(
@@ -107,11 +110,137 @@ _ALLOWED_PW_KEYS = frozenset(
 )
 
 
+_ALLOWED_RPA_LOT_KEYS = frozenset(
+    {
+        "ORG_ID",
+        "ORGANIZATION_ID",
+        "ORG_CODE",
+        "ORGANIZATION_CODE",
+        "ORG_NAME",
+        "external_organization",
+        "WO_NAME",
+        "WORK_ORDER_NAME",
+        "workorder_number",
+        "OQC_LOT_ID",
+        "oqc_lot_id",
+        "TOTAL_DECISION_RESULT",
+        "total_decision_result",
+        "HOLD_QTY",
+        "hold_qty",
+    }
+)
+
+
 def _minimize_api_rows(
     rows: list[dict[str, Any]], allowed_keys: frozenset[str]
 ) -> list[dict[str, Any]]:
     """Strip any non-allowlisted/restricted fields before persisting API rows."""
     return [{k: v for k, v in row.items() if k in allowed_keys} for row in rows]
+
+
+def _parse_total_decision_xlsx_lots(xlsx_bytes: bytes) -> list[dict[str, Any]]:
+    """Extract normalized lot dicts from a validated Total Decision XLSX."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="gmes-xlsx-sync-") as td:
+        xlsx_path = Path(td) / "total-decision.xlsx"
+        xlsx_path.write_bytes(xlsx_bytes)
+        tables, _issues = read_source(xlsx_path, ".xlsx", TOTAL_DECISION_SOURCE)
+        if not tables:
+            return []
+        _sheet_name, headers, rows_iter = tables[0]
+        records: list[dict[str, Any]] = []
+        for row in rows_iter:
+            mapped = dict(zip(headers, row, strict=False))
+            records.append(
+                {
+                    "workorder_number": mapped.get("J:WO Name"),
+                    "oqc_lot_id": mapped.get("BE:OQC_LOT_ID"),
+                    "total_decision_result": mapped.get("AK:Total Decision / Result"),
+                    "hold_qty": mapped.get("AX:Hold Qty"),
+                    "org_id": mapped.get("BM:ORG_ID"),
+                }
+            )
+        return records
+
+
+def _sync_rpa_lots_with_published_xlsx(
+    xlsx_bytes: bytes,
+    search_rows: list[dict[str, Any]],
+    discovered_organizations: list[str],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Compare published XLSX lots against search_rows and align decisions."""
+    try:
+        xlsx_records = _parse_total_decision_xlsx_lots(xlsx_bytes)
+    except Exception:
+        return list(search_rows), {"verified": False}
+    xlsx_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for rec in xlsx_records:
+        wo = str(rec.get("workorder_number") or "").strip()
+        lot_id = str(rec.get("oqc_lot_id") or "").strip()
+        if wo or lot_id:
+            xlsx_by_key[(wo, lot_id)] = rec
+
+    search_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    effective: list[dict[str, Any]] = []
+    decision_changes = 0
+    for row in search_rows:
+        wo = str(
+            row.get("WO_NAME")
+            or row.get("WORK_ORDER_NAME")
+            or row.get("workorder_number")
+            or ""
+        ).strip()
+        lot_id = str(row.get("OQC_LOT_ID") or row.get("oqc_lot_id") or "").strip()
+        key = (wo, lot_id)
+        search_by_key[key] = row
+        updated_row = dict(row)
+        xlsx_rec = xlsx_by_key.get(key)
+        if xlsx_rec is not None:
+            xlsx_dec = xlsx_rec.get("total_decision_result")
+            old_dec = row.get("TOTAL_DECISION_RESULT") or row.get(
+                "total_decision_result"
+            )
+            if (
+                str(xlsx_dec or "").strip().upper()
+                != str(old_dec or "").strip().upper()
+            ):
+                decision_changes += 1
+                updated_row["TOTAL_DECISION_RESULT"] = xlsx_dec
+                updated_row["total_decision_result"] = xlsx_dec
+        effective.append(updated_row)
+
+    added_keys = [k for k in xlsx_by_key if k not in search_by_key]
+    missing_keys = [k for k in search_by_key if k not in xlsx_by_key]
+    # Incorporate newly arrived XLSX lots when org context is unambiguous.
+    default_org = (
+        discovered_organizations[0] if len(discovered_organizations) == 1 else None
+    )
+    added_incorporated = 0
+    if search_by_key and any(k in xlsx_by_key for k in search_by_key) and default_org:
+        for k in added_keys:
+            rec = xlsx_by_key[k]
+            effective.append(
+                {
+                    "ORG_CODE": default_org,
+                    "WO_NAME": rec.get("workorder_number"),
+                    "OQC_LOT_ID": rec.get("oqc_lot_id"),
+                    "TOTAL_DECISION_RESULT": rec.get("total_decision_result"),
+                    "HOLD_QTY": rec.get("hold_qty"),
+                }
+            )
+            added_incorporated += 1
+
+    consistency = {
+        "verified": True,
+        "xlsx_lot_count": len(xlsx_records),
+        "search_lot_count": len(search_rows),
+        "added_in_xlsx": len(added_keys),
+        "added_incorporated": added_incorporated,
+        "missing_in_xlsx": len(missing_keys),
+        "decision_changes": decision_changes,
+    }
+    return effective, consistency
 
 
 def _extract_org_code(name: str | None, fallback: str) -> str:
@@ -218,14 +347,16 @@ def _get_org_topology(
         gpool = ThreadPoolExecutor(max_workers=min(4, len(selected_groups)))
         try:
             futs = [gpool.submit(_load_lines, grp) for grp in selected_groups]
-            for fut in as_completed(futs):
-                rem = deadline - time.perf_counter()
-                if rem <= 0:
-                    raise GmesError("gmes_timeout")
-                try:
+            try:
+                for fut in as_completed(
+                    futs, timeout=max(0.05, deadline - time.perf_counter())
+                ):
+                    rem = deadline - time.perf_counter()
+                    if rem <= 0:
+                        raise GmesError("gmes_timeout")
                     topology.append(fut.result(timeout=rem))
-                except TimeoutError:
-                    raise GmesError("gmes_timeout") from None
+            except TimeoutError:
+                raise GmesError("gmes_timeout") from None
         finally:
             gpool.shutdown(wait=False, cancel_futures=True)
 
@@ -487,10 +618,21 @@ def _process_gmes_collection_body(
                 existing_rpa["artifact_key"],
                 existing_rpa["artifact_sha256"],
             )
+            reused_rows: list[dict[str, Any]] = []
+            unit_meta = existing_rpa.get("metadata") or {}
+            if unit_meta.get("rpa_lots_key") and unit_meta.get("rpa_lots_sha256"):
+                raw_lots = read_gmes_artifact(
+                    storage_root,
+                    unit_meta["rpa_lots_key"],
+                    unit_meta["rpa_lots_sha256"],
+                )
+                parsed_lots = json.loads(raw_lots.decode("utf-8"))
+                if isinstance(parsed_lots, list):
+                    reused_rows = parsed_lots
             rpa_outcome = GmesRpaOutcome(
                 manifest=dict(collection["rpa_manifest"]),
                 xlsx_bytes=reused_bytes,
-                search_rows=[],
+                search_rows=reused_rows,
                 awaiting_authentication=False,
             )
             reused_rpa = True
@@ -625,6 +767,12 @@ def _process_gmes_collection_body(
         art_key, art_sha, art_size = write_gmes_artifact(
             storage_root, col_id, "rpa", "total-decision.xlsx", rpa_outcome.xlsx_bytes
         )
+        minimized_rpa_lots = _minimize_api_rows(
+            rpa_outcome.search_rows, _ALLOWED_RPA_LOT_KEYS
+        )
+        lots_key, lots_sha, _lots_size = write_gmes_artifact(
+            storage_root, col_id, "rpa", "rpa-lots.json", minimized_rpa_lots
+        )
         if not repo.record_unit(
             collection_id=col_id,
             channel="rpa",
@@ -646,7 +794,9 @@ def _process_gmes_collection_body(
                 "discovered_organizations": rpa_outcome.manifest.get(
                     "discovered_organizations"
                 )
-                or []
+                or [],
+                "rpa_lots_key": lots_key,
+                "rpa_lots_sha256": lots_sha,
             },
             expected_owner=worker_id,
         ):
@@ -741,50 +891,84 @@ def _process_gmes_collection_body(
                     ): oid
                     for oid in target_org_ids
                 }
-                for fut in as_completed(futures):
-                    oid = futures[fut]
-                    if heartbeat.lost.is_set() or repo.is_collection_cancelled(col_id):
-                        return repo.get_collection(col_id)
-                    org_label = org_id_to_code.get(oid, oid)
-                    try:
-                        ps_rows, pw_rows, skipped_grps = fut.result()
-                        api_groups_skipped += skipped_grps
-                        ps_rows = _minimize_api_rows(ps_rows, _ALLOWED_PS_KEYS)
-                        pw_rows = _minimize_api_rows(pw_rows, _ALLOWED_PW_KEYS)
-                        for r in ps_rows:
-                            r.setdefault("_ctx_org", org_label)
-                        for r in pw_rows:
-                            r.setdefault("_ctx_org", org_label)
-                        api_ps_rows.extend(ps_rows)
-                        api_pw_rows.extend(pw_rows)
-                        api_orgs_succeeded += 1
-                        org_key, org_sha, org_size = write_gmes_artifact(
-                            storage_root,
-                            col_id,
-                            "api",
-                            f"gmes-api-{oid}.json",
-                            {"prod_status": ps_rows, "pom_wo": pw_rows},
-                        )
-                        if not repo.record_unit(
-                            collection_id=col_id,
-                            channel="api",
-                            unit_key=f"api:{oid}:{api_from.isoformat()}..{api_to.isoformat()}",
-                            external_organization=org_label,
-                            from_date=api_from,
-                            to_date=api_to,
-                            state="done",
-                            attempts=1,
-                            row_count=len(ps_rows) + len(pw_rows),
-                            source_sha256=org_sha,
-                            artifact_sha256=org_sha,
-                            artifact_key=org_key,
-                            size_bytes=org_size,
-                            duration_ms=int((time.perf_counter() - t_api) * 1000),
-                            expected_owner=worker_id,
+                done_oids: set[str] = set()
+                try:
+                    for fut in as_completed(
+                        futures, timeout=max(0.05, deadline - time.perf_counter())
+                    ):
+                        oid = futures[fut]
+                        done_oids.add(oid)
+                        if heartbeat.lost.is_set() or repo.is_collection_cancelled(
+                            col_id
                         ):
                             return repo.get_collection(col_id)
-                    except GmesError as exc:
-                        org_errors[oid] = exc
+                        org_label = org_id_to_code.get(oid, oid)
+                        try:
+                            ps_rows, pw_rows, skipped_grps = fut.result()
+                            api_groups_skipped += skipped_grps
+                            ps_rows = _minimize_api_rows(ps_rows, _ALLOWED_PS_KEYS)
+                            pw_rows = _minimize_api_rows(pw_rows, _ALLOWED_PW_KEYS)
+                            for r in ps_rows:
+                                r.setdefault("_ctx_org", org_label)
+                            for r in pw_rows:
+                                r.setdefault("_ctx_org", org_label)
+                            api_ps_rows.extend(ps_rows)
+                            api_pw_rows.extend(pw_rows)
+                            api_orgs_succeeded += 1
+                            org_key, org_sha, org_size = write_gmes_artifact(
+                                storage_root,
+                                col_id,
+                                "api",
+                                f"gmes-api-{oid}.json",
+                                {"prod_status": ps_rows, "pom_wo": pw_rows},
+                            )
+                            if not repo.record_unit(
+                                collection_id=col_id,
+                                channel="api",
+                                unit_key=f"api:{oid}:{api_from.isoformat()}..{api_to.isoformat()}",
+                                external_organization=org_label,
+                                from_date=api_from,
+                                to_date=api_to,
+                                state="done",
+                                attempts=1,
+                                row_count=len(ps_rows) + len(pw_rows),
+                                source_sha256=org_sha,
+                                artifact_sha256=org_sha,
+                                artifact_key=org_key,
+                                size_bytes=org_size,
+                                duration_ms=int((time.perf_counter() - t_api) * 1000),
+                                expected_owner=worker_id,
+                            ):
+                                return repo.get_collection(col_id)
+                        except GmesError as exc:
+                            org_errors[oid] = exc
+                            api_orgs_failed += 1
+                            repo.record_unit(
+                                collection_id=col_id,
+                                channel="api",
+                                unit_key=f"api:{oid}:{api_from.isoformat()}..{api_to.isoformat()}",
+                                external_organization=org_label,
+                                from_date=api_from,
+                                to_date=api_to,
+                                state="failed",
+                                attempts=1,
+                                error_code=exc.code,
+                                duration_ms=int((time.perf_counter() - t_api) * 1000),
+                                expected_owner=worker_id,
+                            )
+                            safe_log(
+                                logging.WARNING,
+                                "gmes.api.org_failed",
+                                collection_id=str(col_id),
+                                external_org=oid,
+                                error_code=exc.code,
+                            )
+                except TimeoutError:
+                    for oid in target_org_ids:
+                        if oid in done_oids:
+                            continue
+                        org_label = org_id_to_code.get(oid, oid)
+                        org_errors[oid] = GmesError("gmes_timeout")
                         api_orgs_failed += 1
                         repo.record_unit(
                             collection_id=col_id,
@@ -795,16 +979,9 @@ def _process_gmes_collection_body(
                             to_date=api_to,
                             state="failed",
                             attempts=1,
-                            error_code=exc.code,
+                            error_code="gmes_timeout",
                             duration_ms=int((time.perf_counter() - t_api) * 1000),
                             expected_owner=worker_id,
-                        )
-                        safe_log(
-                            logging.WARNING,
-                            "gmes.api.org_failed",
-                            collection_id=str(col_id),
-                            external_org=oid,
-                            error_code=exc.code,
                         )
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
@@ -881,13 +1058,21 @@ def _process_gmes_collection_body(
     if worker_id is not None and not repo.renew_lease(col_id, worker_id=worker_id):
         return repo.get_collection(col_id)
 
+    effective_rpa_lots, xlsx_consistency = _sync_rpa_lots_with_published_xlsx(
+        rpa_outcome.xlsx_bytes,
+        rpa_outcome.search_rows,
+        list(rpa_outcome.manifest.get("discovered_organizations") or []),
+    )
     reconciliation = reconcile_gmes_channels(
-        rpa_lots=rpa_outcome.search_rows,
+        rpa_lots=effective_rpa_lots,
         api_prod_status_rows=api_ps_rows,
         api_pom_wo_rows=api_pw_rows,
         rpa_available=True,
         api_available=(api_state == "done"),
         org_id_to_code=org_id_to_code,
+    )
+    reconciliation.summary["technical_coverage"]["xlsx_capture_consistency"] = (
+        xlsx_consistency
     )
     reconciliation.summary["technical_coverage"]["api_probe_ok"] = api_probe_ok
     reconciliation.summary["technical_coverage"]["api_scope"] = (

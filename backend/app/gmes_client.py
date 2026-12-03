@@ -239,6 +239,9 @@ class GmesApiClient:
                             raise GmesError("gmes_retry_after_exceeded")
                         last_error = GmesError("gmes_rate_limited")
                         if attempt < self.config.attempts:
+                            rem = self._remaining_deadline()
+                            if rem is not None and retry_after >= rem:
+                                raise GmesError("gmes_timeout")
                             self._sleep(retry_after)
                         continue
                     if status_code >= 500:
@@ -257,6 +260,7 @@ class GmesApiClient:
                             )
                         buf = bytearray()
                         for chunk in response.iter_bytes():
+                            self._remaining_deadline()
                             buf.extend(chunk)
                             if len(buf) > self.config.max_bytes:
                                 raise GmesError("gmes_response_too_large")
