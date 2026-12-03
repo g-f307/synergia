@@ -94,7 +94,14 @@ export class GmesSyncComponent implements OnInit {
   readonly selectedCollectionId = signal<string | null>(null);
   readonly facts = signal<GmesProductionFact[]>([]);
   readonly factsTotal = signal(0);
+  readonly factsPage = signal(1);
+  readonly factsPageSize = 50;
+  readonly factsLoading = signal(false);
+  readonly factsFailure = signal<ApiFailure | null>(null);
   readonly matchedOnly = signal(true);
+  readonly factsTotalPages = computed(() =>
+    Math.max(1, Math.ceil(this.factsTotal() / this.factsPageSize))
+  );
 
   readonly latestCollection = computed<GmesCollection | null>(() => {
     const fromStatus = this.status()?.last_collection ?? null;
@@ -121,6 +128,7 @@ export class GmesSyncComponent implements OnInit {
   private polling?: Subscription;
   private mutation?: Subscription;
   private discovery?: Subscription;
+  private factsSub?: Subscription;
   private dirty = false;
   private pollingFast = false;
 
@@ -129,6 +137,7 @@ export class GmesSyncComponent implements OnInit {
       this.polling?.unsubscribe();
       this.mutation?.unsubscribe();
       this.discovery?.unsubscribe();
+      this.factsSub?.unsubscribe();
     });
   }
 
@@ -189,11 +198,18 @@ export class GmesSyncComponent implements OnInit {
   select(id: string): void {
     this.polling?.unsubscribe();
     this.mutation?.unsubscribe();
+    this.factsSub?.unsubscribe();
     this.busy.set(false);
     this.cancelConfirmOpen.set(false);
     this.organizationId.set(id);
     this.status.set(null);
     this.queuedCollectionId.set(null);
+    this.selectedCollectionId.set(null);
+    this.facts.set([]);
+    this.factsTotal.set(0);
+    this.factsPage.set(1);
+    this.factsLoading.set(false);
+    this.factsFailure.set(null);
     this.failure.set(null);
     this.feedback.set(null);
     this.dirty = false;
@@ -318,30 +334,71 @@ export class GmesSyncComponent implements OnInit {
 
   inspectCollection(col: GmesCollection): void {
     this.selectedCollectionId.set(col.id);
-    this.loadFacts(col.id);
+    this.factsPage.set(1);
+    this.loadFacts(col.id, 1);
   }
 
   toggleMatchedOnly(checked: boolean): void {
     this.matchedOnly.set(checked);
     const id = this.selectedCollectionId();
     if (id) {
-      this.loadFacts(id);
+      this.factsPage.set(1);
+      this.loadFacts(id, 1);
     }
   }
 
-  private loadFacts(id: string): void {
-    this.api
-      .productionFacts(id, 1, 50, this.matchedOnly())
-      .pipe(takeUntilDestroyed(this.destroy))
+  goToFactsPage(page: number): void {
+    const id = this.selectedCollectionId();
+    const clamped = Math.max(1, Math.min(page, this.factsTotalPages()));
+    if (!id || clamped === this.factsPage()) return;
+    this.factsPage.set(clamped);
+    this.loadFacts(id, clamped);
+  }
+
+  private loadFacts(id: string, page = this.factsPage()): void {
+    this.factsSub?.unsubscribe();
+    this.factsLoading.set(true);
+    this.factsFailure.set(null);
+    this.factsSub = this.api
+      .productionFacts(id, page, this.factsPageSize, this.matchedOnly())
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.factsLoading.set(false))
+      )
       .subscribe({
-        next: (page) => {
-          this.facts.set(page.items);
-          this.factsTotal.set(page.total);
+        next: (res) => {
+          if (this.selectedCollectionId() !== id) return;
+          this.facts.set(res.items);
+          this.factsTotal.set(res.total);
         },
-        error: () => {
+        error: (error: ApiFailure) => {
+          if (this.selectedCollectionId() !== id) return;
           this.facts.set([]);
           this.factsTotal.set(0);
+          this.factsFailure.set(error);
         },
+      });
+  }
+
+  resumeActive(): void {
+    const active = this.activeCollection();
+    if (!active || active.state !== 'awaiting_authentication' || this.busy()) return;
+    this.busy.set(true);
+    this.failure.set(null);
+    this.feedback.set(null);
+    this.mutation = this.api
+      .resume(active.id)
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.busy.set(false))
+      )
+      .subscribe({
+        next: () => {
+          this.feedback.set(this.i18n.t('gmesSync.runResumed'));
+          this.refreshCollections();
+          this.startPolling(this.organizationId(), true);
+        },
+        error: (error: ApiFailure) => this.failure.set(error),
       });
   }
 

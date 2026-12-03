@@ -46,7 +46,7 @@ def _resolve_api_window(
     if isinstance(earliest_prod, str) and len(earliest_prod) >= 10:
         try:
             prod_d = date.fromisoformat(earliest_prod[:10])
-            if prod_d < api_from and (api_from - prod_d).days <= 31:
+            if prod_d < api_from and (api_from - prod_d).days <= 90:
                 api_from = prod_d
         except ValueError:
             pass
@@ -57,6 +57,61 @@ def _resolve_api_window(
 
 _SAFE_ORG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _BRACKET_ORG_RE = re.compile(r"^\[([A-Za-z0-9._-]+)\]")
+
+_ALLOWED_PS_KEYS = frozenset(
+    {
+        "FLAG",
+        "ORGANIZATION_ID",
+        "ORG_ID",
+        "ORGANIZATION_CODE",
+        "ORG_CODE",
+        "ORG_NAME",
+        "SCHEDULE_GROUP_NAME",
+        "WIP_LINE_CODE",
+        "WORK_ORDER_ID",
+        "WORK_ORDER_NAME",
+        "WO_NAME",
+        "MODEL_NAME",
+        "SUFFIX_NAME",
+        "WO_QTY",
+        "FINISH_QTY",
+        "COMPLETE_QTY",
+        "WO_RESULT_QTY",
+        "OQC_RSLT",
+        "_ctx_org",
+    }
+)
+_ALLOWED_PW_KEYS = frozenset(
+    {
+        "ORGANIZATION_ID",
+        "ORG_ID",
+        "ORGANIZATION_CODE",
+        "ORG_CODE",
+        "ORG_NAME",
+        "SCHEDULE_GROUP_ABBR_NAME",
+        "WIP_LINE_CODE",
+        "WORK_ORDER_NAME",
+        "WO_NAME",
+        "PRODUCT_SPECIFICATION_ID",
+        "PRODUCTION_PLAN_QTY",
+        "PLAN_QTY",
+        "FINISH_QTY",
+        "OQC_OK_QTY",
+        "OQC_HOLD_QTY",
+        "OQC_NG_QTY",
+        "OQC_REWORK_QTY",
+        "WMS_TRANSFER_QTY",
+        "ERP_TRANSFER_QTY",
+        "_ctx_org",
+    }
+)
+
+
+def _minimize_api_rows(
+    rows: list[dict[str, Any]], allowed_keys: frozenset[str]
+) -> list[dict[str, Any]]:
+    """Strip any non-allowlisted/restricted fields before persisting API rows."""
+    return [{k: v for k, v in row.items() if k in allowed_keys} for row in rows]
 
 
 def _extract_org_code(name: str | None, fallback: str) -> str:
@@ -405,7 +460,7 @@ def process_gmes_collection(
     )
     next_state = (
         "collecting_api"
-        if (a_cfg.enabled and api_probe_ok is True and rpa_outcome.search_rows)
+        if (a_cfg.enabled and api_probe_ok is True)
         else "reconciling"
     )
     if not repo.update_collection_progress(
@@ -435,8 +490,6 @@ def process_gmes_collection(
     }
     if a_cfg.enabled and api_probe_ok is False:
         api_state = "failed"
-    elif a_cfg.enabled and not rpa_outcome.search_rows:
-        api_state = "skipped"
     elif a_cfg.enabled:
         t_api = time.perf_counter()
         api_budget = max(
@@ -501,6 +554,8 @@ def process_gmes_collection(
                     org_label = org_id_to_code.get(oid, oid)
                     try:
                         ps_rows, pw_rows = fut.result()
+                        ps_rows = _minimize_api_rows(ps_rows, _ALLOWED_PS_KEYS)
+                        pw_rows = _minimize_api_rows(pw_rows, _ALLOWED_PW_KEYS)
                         for r in ps_rows:
                             r.setdefault("_ctx_org", org_label)
                         for r in pw_rows:

@@ -983,8 +983,12 @@ class GmesRepository:
                 )
                 ON CONFLICT (collection_id, channel, unit_key) DO UPDATE SET
                     state = EXCLUDED.state,
-                    attempts = EXCLUDED.attempts,
-                    budget_used = LEAST(EXCLUDED.attempts, 3),
+                    attempts = (
+                        synergia.gmes_collection_units.attempts + EXCLUDED.attempts
+                    ),
+                    budget_used = LEAST(
+                        synergia.gmes_collection_units.attempts + EXCLUDED.attempts, 3
+                    ),
                     row_count = EXCLUDED.row_count,
                     error_code = EXCLUDED.error_code,
                     source_sha256 = EXCLUDED.source_sha256,
@@ -1613,7 +1617,7 @@ class GmesRepository:
             reconciliation=reconciliation,
             storage_root=storage_root,
             api_state="done" if api_units else "skipped",
-            revalidate_actor=False,
+            revalidate_actor=True,
         )
 
     def is_collection_cancelled(self, collection_id: UUID) -> bool:

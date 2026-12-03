@@ -461,3 +461,72 @@ def test_probe_gmes_api_functional_fail_fast_and_empty_catalog() -> None:
     assert ok3 is False
     assert orgs3 == []
     assert err3 == "gmes_timeout"
+
+
+def test_reconcile_preserves_zero_and_flags_duplicate_api_divergence() -> None:
+    res = reconcile_gmes_channels(
+        rpa_lots=[],
+        api_prod_status_rows=[
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-Z", "FINISH_QTY": 7},
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-Z", "FINISH_QTY": 999},
+        ],
+        api_pom_wo_rows=[
+            {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-Z", "FINISH_QTY": 0},
+        ],
+        rpa_available=True,
+        api_available=True,
+    )
+    assert len(res.facts) == 1
+    assert res.facts[0].finish_qty == Decimal("0")
+    assert res.facts[0].source_values["duplicate_api_conflict"] is True
+    assert res.summary["conflicts"]["duplicate_api_wo_conflicts"] == 1
+
+
+def test_gmes_client_streaming_max_bytes_and_http_date_retry_after() -> None:
+    from datetime import UTC, datetime, timedelta
+    from email.utils import format_datetime
+
+    future_http_date = format_datetime(
+        datetime.now(UTC) + timedelta(seconds=12), usegmt=True
+    )
+    parsed = GmesApiClient._parse_retry_after(future_http_date)
+    assert 8.0 <= parsed <= 15.0
+
+    def _huge_handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            content=b'{"data": [' + (b'{"CBO_CODE":"1"},' * 500) + b"{}]}",
+        )
+
+    cfg = GmesApiConfig(
+        enabled=True,
+        base_url="https://gmes.example.invalid",
+        token="tok",
+        max_bytes=512,
+        attempts=1,
+    )
+    client = GmesApiClient(cfg, transport=httpx.MockTransport(_huge_handler))
+    with pytest.raises(GmesError) as exc:
+        client.discover_organizations()
+    assert exc.value.code == "gmes_response_too_large"
+
+
+def test_minimize_api_rows_strips_restricted_fields() -> None:
+    from app.gmes_worker import _ALLOWED_PS_KEYS, _minimize_api_rows
+
+    minimized = _minimize_api_rows(
+        [
+            {
+                "ORGANIZATION_CODE": "NW1",
+                "WORK_ORDER_NAME": "WO-1",
+                "FINISH_QTY": 10,
+                "OPERATOR_EMAIL": "secret@example.invalid",
+                "INTERNAL_CPF": "00000000000",
+            }
+        ],
+        _ALLOWED_PS_KEYS,
+    )
+    assert minimized == [
+        {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-1", "FINISH_QTY": 10}
+    ]

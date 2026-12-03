@@ -162,12 +162,37 @@ def reconcile_gmes_channels(
     api_only_keys: set[tuple[str, str]] = set()
     masked_conflicts = 0
     test_lots_invisible_in_api = 0
+    duplicate_api_wo_conflicts = 0
+
+    def _has_qty_divergence(rows: list[dict[str, Any]], keys: tuple[str, ...]) -> bool:
+        if len(rows) <= 1:
+            return False
+        for key in keys:
+            vals = {_qty(r, key) for r in rows if _qty(r, key) is not None}
+            if len(vals) > 1:
+                return True
+        return False
 
     for org, wo in all_api_keys:
         ps_list = ps_by_key.get((org, wo), [])
         pw_list = pw_by_key.get((org, wo), [])
         ps0 = ps_list[0] if ps_list else {}
         pw0 = pw_list[0] if pw_list else {}
+        dup_conflict = _has_qty_divergence(
+            ps_list, ("WO_QTY", "FINISH_QTY", "COMPLETE_QTY", "WO_RESULT_QTY")
+        ) or _has_qty_divergence(
+            pw_list,
+            (
+                "PRODUCTION_PLAN_QTY",
+                "PLAN_QTY",
+                "FINISH_QTY",
+                "OQC_OK_QTY",
+                "OQC_HOLD_QTY",
+                "OQC_NG_QTY",
+            ),
+        )
+        if dup_conflict:
+            duplicate_api_wo_conflicts += 1
         rpa_wo_lots = (
             [] if org.startswith("UNRESOLVED_") else rpa_by_key.get((org, wo), [])
         )
@@ -235,6 +260,7 @@ def reconcile_gmes_channels(
             "oqc_rslt_raw": oqc_rslt_raw,
             "rpa_lot_count": len(rpa_wo_lots),
             "reconciliation_status": status,
+            "duplicate_api_conflict": dup_conflict,
         }
         identity = digest({"org": org, "workorder_number": wo})
 
@@ -311,6 +337,7 @@ def reconcile_gmes_channels(
             "test_lots_null_in_api": test_lots_invisible_in_api,
             "missing_org_rpa_lots": missing_org_rpa_lots,
             "missing_org_api_rows": missing_org_api_rows,
+            "duplicate_api_wo_conflicts": duplicate_api_wo_conflicts,
         },
     }
     return ReconciliationResult(facts=facts, summary=summary)

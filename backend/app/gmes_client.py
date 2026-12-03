@@ -3,12 +3,14 @@ RPA)."""
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -193,65 +195,80 @@ class GmesApiClient:
         for attempt in range(1, self.config.attempts + 1):
             deadline_start = time.monotonic()
             try:
-                with httpx.Client(
-                    headers=headers,
-                    timeout=timeout,
-                    verify=True,
-                    follow_redirects=False,
-                    transport=self._transport,
-                ) as client:
-                    response = client.post(url, json=payload)
+                with (
+                    httpx.Client(
+                        headers=headers,
+                        timeout=timeout,
+                        verify=True,
+                        follow_redirects=False,
+                        transport=self._transport,
+                    ) as client,
+                    client.stream("POST", url, json=payload) as response,
+                ):
+                    status_code = response.status_code
+                    resp_headers = response.headers
+                    if 300 <= status_code < 400:
+                        raise GmesError(
+                            "gmes_response_contract",
+                            "Redirect bloqueado para proteger credenciais.",
+                        )
+                    if status_code == 401:
+                        self._auth_blocked = True
+                        raise GmesError("gmes_credentials")
+                    if status_code == 403:
+                        raise GmesError("gmes_forbidden")
+                    if status_code == 429:
+                        retry_after = self._parse_retry_after(
+                            resp_headers.get("Retry-After")
+                        )
+                        if retry_after > self.config.retry_after_limit:
+                            raise GmesError("gmes_retry_after_exceeded")
+                        last_error = GmesError("gmes_rate_limited")
+                        if attempt < self.config.attempts:
+                            self._sleep(retry_after)
+                        continue
+                    if status_code >= 500:
+                        last_error = GmesError("gmes_upstream")
+                    elif status_code != 200:
+                        raise GmesError(
+                            "gmes_response_contract",
+                            f"HTTP inesperado da API GMES: {status_code}",
+                        )
+                    else:
+                        content_type = (resp_headers.get("content-type") or "").lower()
+                        if "html" in content_type:
+                            raise GmesError(
+                                "gmes_response_contract",
+                                "Resposta HTML recebida no lugar de JSON.",
+                            )
+                        buf = bytearray()
+                        for chunk in response.iter_bytes():
+                            buf.extend(chunk)
+                            if len(buf) > self.config.max_bytes:
+                                raise GmesError("gmes_response_too_large")
+                            if (
+                                time.monotonic() - deadline_start
+                                > self.config.attempt_deadline
+                            ):
+                                raise httpx.ReadTimeout("deadline exceeded")
+                        if (
+                            time.monotonic() - deadline_start
+                            > self.config.attempt_deadline
+                        ):
+                            last_error = GmesError("gmes_timeout")
+                        else:
+                            try:
+                                body = json.loads(buf.decode("utf-8"))
+                            except (UnicodeDecodeError, ValueError):
+                                raise GmesError("gmes_response_contract") from None
+                            rows = _extract_rows(body)
+                            if len(rows) > self.config.max_rows:
+                                raise GmesError("gmes_response_too_large")
+                            return rows
             except httpx.TimeoutException:
                 last_error = GmesError("gmes_timeout")
             except httpx.HTTPError:
                 last_error = GmesError("gmes_network")
-            else:
-                if time.monotonic() - deadline_start > self.config.attempt_deadline:
-                    last_error = GmesError("gmes_timeout")
-                elif 300 <= response.status_code < 400:
-                    raise GmesError(
-                        "gmes_response_contract",
-                        "Redirect bloqueado para proteger credenciais.",
-                    )
-                elif response.status_code == 401:
-                    self._auth_blocked = True
-                    raise GmesError("gmes_credentials")
-                elif response.status_code == 403:
-                    raise GmesError("gmes_forbidden")
-                elif response.status_code == 429:
-                    retry_after = self._parse_retry_after(
-                        response.headers.get("Retry-After")
-                    )
-                    if retry_after > self.config.retry_after_limit:
-                        raise GmesError("gmes_retry_after_exceeded")
-                    last_error = GmesError("gmes_rate_limited")
-                    if attempt < self.config.attempts:
-                        self._sleep(retry_after)
-                    continue
-                elif response.status_code >= 500:
-                    last_error = GmesError("gmes_upstream")
-                elif response.status_code != 200:
-                    raise GmesError(
-                        "gmes_response_contract",
-                        f"HTTP inesperado da API GMES: {response.status_code}",
-                    )
-                else:
-                    if len(response.content) > self.config.max_bytes:
-                        raise GmesError("gmes_response_too_large")
-                    content_type = (response.headers.get("content-type") or "").lower()
-                    if "html" in content_type:
-                        raise GmesError(
-                            "gmes_response_contract",
-                            "Resposta HTML recebida no lugar de JSON.",
-                        )
-                    try:
-                        body = response.json()
-                    except ValueError:
-                        raise GmesError("gmes_response_contract") from None
-                    rows = _extract_rows(body)
-                    if len(rows) > self.config.max_rows:
-                        raise GmesError("gmes_response_too_large")
-                    return rows
 
             if attempt < self.config.attempts:
                 backoff = min(2 ** (attempt - 1) + random.uniform(0.05, 0.25), 10.0)
@@ -263,9 +280,17 @@ class GmesApiClient:
     def _parse_retry_after(raw: str | None) -> float:
         if not raw:
             return 1.0
+        text = raw.strip()
         try:
-            return max(float(raw.strip()), 0.0)
+            return max(float(text), 0.0)
         except ValueError:
+            pass
+        try:
+            dt = parsedate_to_datetime(text)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            return max((dt - datetime.now(UTC)).total_seconds(), 0.0)
+        except (TypeError, ValueError):
             return 1.0
 
     def discover_organizations(self) -> list[dict[str, str]]:

@@ -1476,5 +1476,8 @@
   "gmesSync.stages.completed": "Coleta concluída",
   "gmesSync.stages.completed_with_errors": "Coleta concluída com avisos",
   "gmesSync.stages.validation_failed": "Falha de validação na publicação",
-  "gmesSync.stages.cancelled": "Coleta cancelada pelo usuário"
+  "gmesSync.stages.cancelled": "Coleta cancelada pelo usuário",
+  "gmesSync.resumeRun": "Retomar coleta",
+  "gmesSync.runResumed": "Coleta GMES/OQC retomada.",
+  "gmesSync.noFactsFound": "Nenhum fato de produção para o filtro atual."
 }

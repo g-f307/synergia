@@ -245,5 +245,8 @@
   "gmesSync.stages.completed": "Recolección completada",
   "gmesSync.stages.completed_with_errors": "Recolección completada con avisos",
   "gmesSync.stages.validation_failed": "Error de validación al publicar",
-  "gmesSync.stages.cancelled": "Recolección cancelada por el usuario"
+  "gmesSync.stages.cancelled": "Recolección cancelada por el usuario",
+  "gmesSync.resumeRun": "Reanudar recolección",
+  "gmesSync.runResumed": "Recolección GMES/OQC reanudada.",
+  "gmesSync.noFactsFound": "Sin hechos de producción para el filtro actual."
 }

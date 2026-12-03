@@ -31,6 +31,16 @@
 
         @if (status()?.can_manage) {
           <div class="gmes-actions">
+            @if (running.state === 'awaiting_authentication') {
+              <button
+                type="button"
+                class="gmes-pill-button"
+                [disabled]="busy()"
+                (click)="resumeActive()"
+              >
+                {{ i18n.t('gmesSync.resumeRun') }}
+              </button>
+            }
             <button
               type="button"
               class="secondary gmes-pill-button"
@@ -311,7 +321,7 @@
         </section>
       </div>
 
-      @if (selectedCollectionId() && (facts().length || !matchedOnly())) {
+      @if (selectedCollectionId()) {
         <section class="gmes-panel">
           <header class="panel-heading">
             <h2>{{ i18n.t('gmesSync.productionFacts') }}</h2>
@@ -326,34 +336,66 @@
             </label>
           </header>
 
-          <syn-responsive-table [label]="i18n.t('gmesSync.productionFacts')">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Workorder</th>
-                  <th scope="col">{{ i18n.t('gmesSync.org') }}</th>
-                  <th scope="col">WO Qty</th>
-                  <th scope="col">Finish Qty</th>
-                  <th scope="col">Complete Qty</th>
-                  <th scope="col">OQC RSLT (API)</th>
-                  <th scope="col">{{ i18n.t('nfp.status') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (f of facts(); track f.workorder_number + f.external_organization) {
+          @if (factsFailure(); as fErr) {
+            <syn-alert [title]="i18n.t('nfp.failure')" [message]="fErr.message" />
+          } @else if (factsLoading()) {
+            <syn-state state="loading" [title]="i18n.t('nfp.loading')" [message]="i18n.t('nfp.wait')" />
+          } @else if (facts().length) {
+            <syn-responsive-table [label]="i18n.t('gmesSync.productionFacts')">
+              <table>
+                <thead>
                   <tr>
-                    <td class="technical">{{ f.workorder_number }}</td>
-                    <td>{{ f.external_organization }}</td>
-                    <td>{{ f.wo_qty ?? '-' }}</td>
-                    <td>{{ f.finish_qty ?? '-' }}</td>
-                    <td>{{ f.complete_qty ?? '-' }}</td>
-                    <td class="technical">{{ f.oqc_rslt_raw ?? '-' }}</td>
-                    <td class="technical">{{ f.reconciliation_status }}</td>
+                    <th scope="col">Workorder</th>
+                    <th scope="col">{{ i18n.t('gmesSync.org') }}</th>
+                    <th scope="col">WO Qty</th>
+                    <th scope="col">Finish Qty</th>
+                    <th scope="col">Complete Qty</th>
+                    <th scope="col">OQC RSLT (API)</th>
+                    <th scope="col">{{ i18n.t('nfp.status') }}</th>
                   </tr>
-                }
-              </tbody>
-            </table>
-          </syn-responsive-table>
+                </thead>
+                <tbody>
+                  @for (f of facts(); track f.workorder_number + f.external_organization) {
+                    <tr>
+                      <td class="technical">{{ f.workorder_number }}</td>
+                      <td>{{ f.external_organization }}</td>
+                      <td>{{ f.wo_qty ?? '-' }}</td>
+                      <td>{{ f.finish_qty ?? '-' }}</td>
+                      <td>{{ f.complete_qty ?? '-' }}</td>
+                      <td class="technical">{{ f.oqc_rslt_raw ?? '-' }}</td>
+                      <td class="technical">{{ f.reconciliation_status }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </syn-responsive-table>
+
+            @if (factsTotalPages() > 1) {
+              <nav class="gmes-actions" [attr.aria-label]="i18n.t('pagination.label')">
+                <button
+                  type="button"
+                  class="secondary gmes-pill-button"
+                  [disabled]="factsPage() <= 1 || factsLoading()"
+                  (click)="goToFactsPage(factsPage() - 1)"
+                >
+                  {{ i18n.t('pagination.previous') }}
+                </button>
+                <span class="panel-meta">
+                  {{ i18n.t('pagination.status', { page: factsPage(), pages: factsTotalPages() }) }}
+                </span>
+                <button
+                  type="button"
+                  class="secondary gmes-pill-button"
+                  [disabled]="factsPage() >= factsTotalPages() || factsLoading()"
+                  (click)="goToFactsPage(factsPage() + 1)"
+                >
+                  {{ i18n.t('pagination.next') }}
+                </button>
+              </nav>
+            }
+          } @else {
+            <p class="panel-meta">{{ i18n.t('gmesSync.noFactsFound') }}</p>
+          }
         </section>
       }
 

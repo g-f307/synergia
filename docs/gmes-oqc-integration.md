@@ -25,7 +25,7 @@ Tela Angular (/integrations/gmes-oqc) → FastAPI (/integrations/gmes-oqc/*)
 ## Garantias de segurança e operação
 
 - **Fail-closed por padrão:** `GMES_RPA_ENABLED=false` e `GMES_API_ENABLED=false`.
-- **Autorização explícita:** nova permissão `gmes.manage` (migration `0047_create_gmes_oqc_integration.sql`), exigindo também `import.create` e `import.read` no mesmo escopo IAM.
+- **Autorização explícita:** alinhada ao contrato operacional do GERP (`import.create` e `import.read` no mesmo escopo IAM, com `execution.reprocess` para replay offline), mantendo o catálogo de permissões em `1.7.0` na migration `0047_create_gmes_oqc_integration.sql`.
 - **Segredos isolados:** credenciais do portal residem apenas no `.env` montado em modo `read_only` via `docker-compose.gmes-rpa.yml` (`/run/synergia-gmes-oqc`); tokens de API ficam apenas no backend/worker.
 - **Limpeza de processos no timeout:** `gmes_rpa_runner.py` executa em sessão isolada (`start_new_session=True`) e encerra todo o grupo de processos (`os.killpg`) em caso de timeout.
 - **Reprodução offline:** artefatos XLSX e JSON da API são persistidos em armazenamento privado (`0700`/`0600`) com verificação SHA-256 para replay sem acesso externo.

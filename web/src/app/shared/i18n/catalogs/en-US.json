@@ -1476,5 +1476,8 @@
   "gmesSync.stages.completed": "Collection completed",
   "gmesSync.stages.completed_with_errors": "Collection completed with warnings",
   "gmesSync.stages.validation_failed": "Validation failed during publication",
-  "gmesSync.stages.cancelled": "Collection cancelled by user"
+  "gmesSync.stages.cancelled": "Collection cancelled by user",
+  "gmesSync.resumeRun": "Resume collection",
+  "gmesSync.runResumed": "GMES/OQC collection resumed.",
+  "gmesSync.noFactsFound": "No production facts for the current filter."
 }

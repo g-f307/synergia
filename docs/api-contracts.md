@@ -15,8 +15,8 @@ Decision como canal principal** e **API GMES Local como canal complementar**:
 `POST /integrations/gmes-oqc/collections/{collection_id}/replay` (`201`, offline).
 Ambos os canais iniciam desabilitados (`GMES_RPA_ENABLED=false`,
 `GMES_API_ENABLED=false`, fail-closed `503 gmes_rpa_disabled`), e a gestão da
-sincronização exige a permissão `gmes.manage` (migration `0047`) somada a
-`import.create` e `import.read`. Ver [guia GMES/OQC](gmes-oqc-integration.md).
+sincronização exige `import.create` e `import.read` no escopo da organização
+(alinhada ao GERP; migration aditiva `0047`). Ver [guia GMES/OQC](gmes-oqc-integration.md).
 
 A integração GERP OQC WIP Check (#242) acrescenta os endpoints sob `/integrations/gerp`:
 - `GET /integrations/gerp/organizations` (`import.read`): lista organizações ativas autorizadas.
