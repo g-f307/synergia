@@ -235,9 +235,58 @@ def _format_for_input(iso_date: str, existing_value: str) -> str:
         return parsed.strftime("%Y/%m/%d")
     if re.match(r"^\d{2}/\d{2}/\d{4}$", sample):
         return parsed.strftime("%m/%d/%Y")
+    if re.match(r"^\d{1,2}/\d{1,2}/\d{4}$", sample):
+        return f"{parsed.month}/{parsed.day}/{parsed.year}"
     if re.match(r"^\d{8}$", sample):
         return parsed.strftime("%Y%m%d")
     return parsed.isoformat()
+
+
+_EN_MONTHS = {
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "august": 8,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+}
+
+
+def _parse_calendar_month(label_text: str) -> tuple[int, int] | None:
+    parts = label_text.strip().split()
+    if len(parts) == 2 and parts[0].lower() in _EN_MONTHS and parts[1].isdigit():
+        return int(parts[1]), _EN_MONTHS[parts[0].lower()]
+    return None
+
+
+async def _pick_wijmo_calendar_date(cal: Locator, target: date) -> None:
+    month_loc = cal.locator('[wj-part="span-month"]').first
+    for _ in range(36):
+        cur = _parse_calendar_month(await month_loc.inner_text())
+        if cur is None:
+            raise CollectionError(
+                f"Cabeçalho de mês inesperado no calendário Period: {await month_loc.inner_text()!r}."
+            )
+        if cur == (target.year, target.month):
+            break
+        if cur > (target.year, target.month):
+            await cal.locator('[wj-part="btn-prev"]').first.click()
+        else:
+            await cal.locator('[wj-part="btn-next"]').first.click()
+    day_cell = (
+        cal.locator(
+            'table[wj-part="tbl-month"] td:not(.wj-day-othermonth):not(.wj-header)'
+        )
+        .filter(has_text=re.compile(rf"^\s*{target.day}\s*$"))
+        .first
+    )
+    await day_cell.click()
 
 
 async def apply_period(
@@ -256,22 +305,49 @@ async def apply_period(
     inputs = container.locator('input:not([type="hidden"]):visible')
     if await inputs.count() < 2:
         raise CollectionError("Inputs visíveis do filtro Period não encontrados.")
+
+    targets: list[tuple[int, str, str]] = []
+    needs_change = False
     for idx, iso_target in ((0, period_from), (1, period_to)):
-        field_input = inputs.nth(idx)
-        if not await field_input.is_editable():
-            raise CollectionError("Campo Period não está editável na tela Total Decision.")
-        current = (await field_input.input_value()).strip()
+        current = (await inputs.nth(idx).input_value()).strip()
         target_val = _format_for_input(iso_target, current)
-        if current == target_val:
-            continue
-        await field_input.click(timeout=5_000)
-        await page.keyboard.press("Control+a")
-        await page.keyboard.type(target_val, delay=15)
-        await page.keyboard.press("Tab")
-        applied = (await field_input.input_value()).strip()
+        targets.append((idx, iso_target, target_val))
+        if current != target_val:
+            needs_change = True
+    if not needs_change:
+        return
+
+    cal_btn = container.locator("button:has(.wj-glyph-calendar):visible").first
+    if not await inputs.nth(0).is_editable() and await cal_btn.count():
+        await cal_btn.click(timeout=5_000)
+        popup = page.locator(".wj-popup:visible").first
+        await popup.wait_for(state="visible", timeout=5_000)
+        calendars = popup.locator(".wj-calendar")
+        if await calendars.count() < 2:
+            raise CollectionError("Calendários de período não encontrados no popup.")
+        for idx, iso_target, _target_val in targets:
+            await _pick_wijmo_calendar_date(
+                calendars.nth(idx), date.fromisoformat(iso_target)
+            )
+        if await popup.is_visible():
+            await page.keyboard.press("Escape")
+    else:
+        for idx, _iso_target, target_val in targets:
+            field_input = inputs.nth(idx)
+            if not await field_input.is_editable():
+                raise CollectionError(
+                    "Campo Period não está editável na tela Total Decision."
+                )
+            await field_input.click(timeout=5_000)
+            await page.keyboard.press("Control+a")
+            await page.keyboard.type(target_val, delay=15)
+            await page.keyboard.press("Tab")
+
+    for idx, _iso_target, target_val in targets:
+        applied = (await inputs.nth(idx).input_value()).strip()
         if applied != target_val:
             raise CollectionError(
-                f"Filtro Period não aceitou a data solicitada ({target_val})."
+                f"Filtro Period não aceitou a data solicitada ({target_val}; atual={applied!r})."
             )
 
 
@@ -376,18 +452,33 @@ def validate_and_parse_xlsx(workbook_path: Path) -> list[dict[str, Any]]:
 
 
 def count_xlsx_data_rows(sheets: list[dict[str, Any]]) -> int:
-    """Count non-empty data rows in the primary worksheet excluding header/total rows."""
+    """Count non-empty data rows in the primary worksheet excluding header and
+    summary rows (Total Decision exports use 2 header rows + 1 summary row,
+    with data starting at row 4)."""
     if not sheets:
         return 0
     rows = sheets[0].get("rows") or []
     if len(rows) <= 1:
         return 0
+    header_row_0 = [str(c or "").strip().lower() for c in rows[0]]
+    is_total_decision_layout = len(rows) >= 3 and (
+        any(c is None for c in rows[0])
+        or any(
+            h in {"organization", "oqc lot", "total decision", "lot id"}
+            for h in header_row_0
+        )
+    )
+    start_idx = 3 if is_total_decision_layout else 1
     data_rows = 0
-    for row in rows[1:]:
+    for row in rows[start_idx:]:
         if not any(cell is not None and str(cell).strip() != "" for cell in row):
             continue
         first_non_empty = next(
-            (str(cell).strip().lower() for cell in row if cell is not None and str(cell).strip()),
+            (
+                str(cell).strip().lower()
+                for cell in row
+                if cell is not None and str(cell).strip()
+            ),
             "",
         )
         if first_non_empty in {"total", "sum", "subtotal"}:
