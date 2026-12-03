@@ -157,7 +157,7 @@ describe('ReportSchedulesComponent', () => {
     fixture.componentInstance.confirmRun();
     const failedReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/reports/schedules/routine-1/run'));
     expect(failedReq.request.body.request_id).toBe(firstKey);
-    expect(failedReq.request.body.reference_at).toBe('2026-12-03T12:00:00Z');
+    expect(failedReq.request.body.reference_at).toBeUndefined();
     expect(failedReq.request.body.preview_id).toBe('preview-run-1');
     failedReq.flush({ message: 'Transient error' }, { status: 503, statusText: 'Service Unavailable' });
 

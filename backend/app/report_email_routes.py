@@ -135,13 +135,11 @@ class RoutineToggleRequest(BaseModel):
 
 class RoutinePreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reference_at: datetime | None = None
 
 
 class RoutineRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    reference_at: datetime | None = None
     test_send: bool = False
     preview_id: UUID | None = None
 
@@ -380,8 +378,8 @@ def preview_routine(
     pipeline: Pipeline,
     payload: RoutinePreviewRequest | None = None,
 ) -> RoutinePreviewResponse:
-    ref = payload.reference_at if payload else None
-    result = pipeline.preview(actor, routine_id, reference=ref)
+    _ = payload
+    result = pipeline.preview(actor, routine_id)
     return RoutinePreviewResponse.model_validate(result)
 
 
@@ -397,7 +395,7 @@ def run_routine_now(
     actor: Manager,
     repo: Repository,
 ) -> OccurrenceResponse:
-    reference = (payload.reference_at or datetime.now(UTC)).astimezone(UTC)
+    reference = datetime.now(UTC)
     occurrence = repo.reserve(
         actor,
         routine_id,

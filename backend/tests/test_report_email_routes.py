@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.authorization import ActorContext, get_actor_context
@@ -408,5 +409,41 @@ def test_preview_fails_closed_without_public_base_url(monkeypatch) -> None:
         res = client.post(f"/reports/schedules/{ROUTINE_ID}/preview", json={})
         assert res.status_code == 503
         assert res.json()["error"]["code"] == "report_email_configuration_invalid"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    "client_reference",
+    [
+        "2099-01-01T12:00:00Z",  # future
+        "2020-01-01T12:00:00Z",  # past
+        "2026-12-03T12:00:00",  # naive (no timezone)
+    ],
+)
+def test_preview_and_manual_run_reject_client_supplied_reference_at(
+    client_reference: str,
+) -> None:
+    app.dependency_overrides[get_actor_context] = _manager_actor
+    app.dependency_overrides[require_report_schedule_manager] = _manager_actor
+    app.dependency_overrides[get_report_email_repository] = _FakeRepo
+    app.dependency_overrides[get_report_email_pipeline] = _FakePipeline
+    try:
+        client = TestClient(app)
+        preview_res = client.post(
+            f"/reports/schedules/{ROUTINE_ID}/preview",
+            json={"reference_at": client_reference},
+        )
+        assert preview_res.status_code == 422, preview_res.text
+
+        run_res = client.post(
+            f"/reports/schedules/{ROUTINE_ID}/run",
+            json={
+                "request_id": str(uuid4()),
+                "test_send": False,
+                "reference_at": client_reference,
+            },
+        )
+        assert run_res.status_code == 422, run_res.text
     finally:
         app.dependency_overrides.clear()

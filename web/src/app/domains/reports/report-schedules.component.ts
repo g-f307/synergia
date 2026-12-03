@@ -635,7 +635,7 @@ export class ReportSchedulesComponent implements OnInit {
     this.busy.set(true);
     this.failure.set(null);
     this.api
-      .run(routine.id, requestId, this.confirmTestSend(), preview.reference_at, preview.preview_id)
+      .run(routine.id, requestId, this.confirmTestSend(), preview.preview_id)
       .pipe(
         takeUntilDestroyed(this.destroy),
         finalize(() => this.busy.set(false))

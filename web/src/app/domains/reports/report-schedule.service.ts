@@ -190,10 +190,10 @@ export class ReportScheduleService {
     });
   }
 
-  preview(routineId: string, referenceAt?: string): Observable<ReportSchedulePreview> {
+  preview(routineId: string): Observable<ReportSchedulePreview> {
     return this.http.post<ReportSchedulePreview>(
       `${this.base}/${encodeURIComponent(routineId)}/preview`,
-      referenceAt ? { reference_at: referenceAt } : {}
+      {}
     );
   }
 
@@ -201,13 +201,11 @@ export class ReportScheduleService {
     routineId: string,
     requestId: string,
     testSend = false,
-    referenceAt?: string,
     previewId?: string
   ): Observable<ReportScheduleOccurrence> {
     return this.http.post<ReportScheduleOccurrence>(`${this.base}/${encodeURIComponent(routineId)}/run`, {
       request_id: requestId,
       test_send: testSend,
-      ...(referenceAt ? { reference_at: referenceAt } : {}),
       ...(previewId ? { preview_id: previewId } : {})
     });
   }

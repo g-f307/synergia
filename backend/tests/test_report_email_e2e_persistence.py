@@ -6,7 +6,7 @@ import base64
 import hashlib
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import psycopg
@@ -211,7 +211,6 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
         assert "/reports/" not in preview.json()["html"]
         assert len(preview.json()["attachments"]) == 1
         preview_id = preview.json()["preview_id"]
-        preview_ref = preview.json()["reference_at"]
         preview_sha = preview.json()["attachments"][0]["sha256"]
         preview_filename = preview.json()["attachments"][0]["filename"]
 
@@ -222,7 +221,6 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
             json={
                 "request_id": req_id,
                 "test_send": True,
-                "reference_at": preview_ref,
                 "preview_id": preview_id,
             },
             headers=headers["manager_a"],
@@ -232,7 +230,6 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
             json={
                 "request_id": req_id,
                 "test_send": True,
-                "reference_at": preview_ref,
                 "preview_id": preview_id,
             },
             headers=headers["manager_a"],
@@ -246,7 +243,6 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
             json={
                 "request_id": req_id,
                 "test_send": False,
-                "reference_at": preview_ref,
                 "preview_id": preview_id,
             },
             headers=headers["manager_a"],
@@ -451,16 +447,18 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
     headers = report_email_env["headers"]
     capture_dir = report_email_env["capture_dir"]
 
-    # Seed a Workorder inside the lookback window
-    ref_time = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+    # Seed a Workorder inside the server's current 7-day lookback window
+    now_utc = datetime.now(UTC)
+    exec_started = now_utc - timedelta(days=3)
+    exec_finished = now_utc - timedelta(days=1)
+    wo_updated = now_utc - timedelta(days=2)
     exec_id = f"preview-immutable-{uuid4()}"
     with psycopg.connect(db) as conn:
         conn.execute(
             "INSERT INTO synergia.executions"
             "(id,status,organization_id,source,started_at,finished_at) "
-            "VALUES(%s,'completed',%s,'N-FP',"
-            "'2026-11-28T00:00:00Z','2026-12-02T12:00:00Z')",
-            (exec_id, org_a),
+            "VALUES(%s,'completed',%s,'N-FP',%s,%s)",
+            (exec_id, org_a, exec_started, exec_finished),
         )
         source_id = conn.execute(
             "INSERT INTO synergia.source_files(execution_id,file_name,content_hash) "
@@ -471,9 +469,8 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
             "INSERT INTO synergia.workorders"
             "(workorder_number,execution_id,source_file_id,"
             "planned_quantity,produced_quantity,processing_status,updated_at) "
-            "VALUES('WO-FROZEN-01',%s,%s,42,10,'consolidated',"
-            "'2026-12-01T12:00:00Z') RETURNING id",
-            (exec_id, source_id),
+            "VALUES('WO-FROZEN-01',%s,%s,42,10,'consolidated',%s) RETURNING id",
+            (exec_id, source_id, wo_updated),
         ).fetchone()[0]
 
     with TestClient(app) as client:
@@ -508,10 +505,10 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
         assert created.status_code == 201, created.text
         routine_id = created.json()["id"]
 
-        # 1. Materialize preview
+        # 1. Materialize preview (server-side reference_at only)
         preview = client.post(
             f"/reports/schedules/{routine_id}/preview",
-            json={"reference_at": ref_time.isoformat()},
+            json={},
             headers=headers["manager_a"],
         )
         assert preview.status_code == 200, preview.text
@@ -538,7 +535,6 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
             json={
                 "request_id": str(uuid4()),
                 "test_send": False,
-                "reference_at": preview_body["reference_at"],
                 "preview_id": preview_id,
             },
             headers=headers["manager_a"],
@@ -614,7 +610,7 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
         # 5. Stale preview after revision change is rejected (no silent fallback)
         preview2 = client.post(
             f"/reports/schedules/{routine_id}/preview",
-            json={"reference_at": ref_time.isoformat()},
+            json={},
             headers=headers["manager_a"],
         )
         assert preview2.status_code == 200
@@ -642,7 +638,7 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
         # 6. Revoked recipient blocks preview-bound dispatch on revalidation
         preview3 = client.post(
             f"/reports/schedules/{routine_id}/preview",
-            json={"reference_at": ref_time.isoformat()},
+            json={},
             headers=headers["manager_a"],
         )
         assert preview3.status_code == 200
