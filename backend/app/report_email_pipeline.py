@@ -6,7 +6,7 @@ import base64
 import hashlib
 import json
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import psycopg
 from psycopg.errors import SerializationFailure
@@ -21,6 +21,16 @@ from app.report_email_contracts import ReportEmailRoutine, report_window
 from app.report_email_rendering import render_report_email, validate_public_base_url
 from app.report_email_repository import _authorize, _event
 from app.reports import PostgresReportRepository, _export_payload
+
+
+def _deterministic_report_id(
+    routine_id: UUID, revision: int, report_type: str, reference_at: datetime
+) -> UUID:
+    return uuid5(
+        NAMESPACE_URL,
+        f"synergia:report-email:{routine_id}:{revision}:{report_type}:"
+        f"{reference_at.astimezone(UTC).isoformat()}",
+    )
 
 
 def delegated_actor(connection, user_id, correlation_id):
@@ -187,7 +197,18 @@ class ReportEmailPipeline:
                 )
             items, attachments = [], []
             for selection, data in datasets:
-                report_id, version_id = uuid4(), uuid4()
+                candidate_report_id = _deterministic_report_id(
+                    row["routine_id"],
+                    row["revision"],
+                    selection.report_type,
+                    row["scheduled_at"],
+                )
+                exists = connection.execute(
+                    "SELECT 1 FROM synergia.reports WHERE id = %s",
+                    (candidate_report_id,),
+                ).fetchone()
+                report_id = uuid4() if exists else candidate_report_id
+                version_id = uuid4()
                 connection.execute(
                     "INSERT INTO synergia.reports(id,report_type,organization_id,created_by_user_id) VALUES(%s,%s,%s,%s)",
                     (
@@ -404,8 +425,14 @@ class ReportEmailPipeline:
                 )
                 warnings.update(data["periodic"]["warnings"])
                 frozen = json.loads(json.dumps(data, default=str, sort_keys=True))
+                report_id = _deterministic_report_id(
+                    routine_id,
+                    row["current_revision"],
+                    selection.report_type,
+                    ref,
+                )
                 item = {
-                    "report_id": str(uuid4()),
+                    "report_id": str(report_id),
                     "version_id": str(uuid4()),
                     "version": 1,
                     "report_type": selection.report_type,

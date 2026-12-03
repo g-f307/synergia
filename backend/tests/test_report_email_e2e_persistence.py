@@ -139,15 +139,18 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
             )
             assert res.status_code == 201, res.text
 
-        # Verify audit event was recorded for recipient authorization
+        # #6: Verify audit event uses opaque recipient_ref (no plaintext email)
         with psycopg.connect(db) as conn:
-            audit_count = conn.execute(
-                "SELECT count(*) FROM synergia.identity_access_events "
+            audit_rows = conn.execute(
+                "SELECT entity_id, payload::text FROM synergia.identity_access_events "
                 "WHERE event_key = 'report_email.recipient_authorized' "
                 "AND organization_id = %s",
                 (org_a,),
-            ).fetchone()[0]
-            assert audit_count == 2
+            ).fetchall()
+            assert len(audit_rows) == 2
+            for entity_id, payload_text in audit_rows:
+                assert "@" not in entity_id
+                assert "@" not in payload_text
 
         # Analyst lacks report.schedule.manage for routine listing -> 403
         assert (
@@ -198,22 +201,44 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
         assert preview.json()["template_version"] == "report-email-v16@1.0.0"
         assert "/reports/" not in preview.json()["html"]
         assert len(preview.json()["attachments"]) == 1
+        preview_ref = preview.json()["reference_at"]
+        preview_sha = preview.json()["attachments"][0]["sha256"]
+        preview_filename = preview.json()["attachments"][0]["filename"]
 
-        # #10: Explicit test_send is persisted, reflected in history, and marks subject
+        # #7 & #10: Explicit test_send is persisted, rejects mode mismatch on retry
         req_id = str(uuid4())
         run1 = client.post(
             f"/reports/schedules/{routine_id}/run",
-            json={"request_id": req_id, "test_send": True},
+            json={
+                "request_id": req_id,
+                "test_send": True,
+                "reference_at": preview_ref,
+            },
             headers=headers["manager_a"],
         )
         run2 = client.post(
             f"/reports/schedules/{routine_id}/run",
-            json={"request_id": req_id, "test_send": True},
+            json={
+                "request_id": req_id,
+                "test_send": True,
+                "reference_at": preview_ref,
+            },
             headers=headers["manager_a"],
         )
         assert run1.status_code == 202 and run2.status_code == 202
         assert run1.json()["id"] == run2.json()["id"]
         assert run1.json()["is_test"] is True
+
+        mismatch = client.post(
+            f"/reports/schedules/{routine_id}/run",
+            json={
+                "request_id": req_id,
+                "test_send": False,
+                "reference_at": preview_ref,
+            },
+            headers=headers["manager_a"],
+        )
+        assert mismatch.status_code == 409
         occ_id = run1.json()["id"]
 
         pipeline = ReportEmailPipeline(
@@ -254,6 +279,9 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
         assert occ["state"] == "accepted"
         assert occ["is_test"] is True
         expected_sha = occ["attachments"][0]["sha256"]
+        # #4: Preview and sent attachment share exact filename and SHA-256
+        assert occ["attachments"][0]["filename"] == preview_filename
+        assert expected_sha == preview_sha
 
         # Download immutable attachment and verify SHA-256
         dl = client.get(

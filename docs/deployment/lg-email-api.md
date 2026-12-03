@@ -31,19 +31,32 @@ Para execução única sob demanda (perfil `email`):
 docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env --profile email run --rm --no-deps email-worker
 ```
 
-Para manter o agendamento periódico operacional em homologação/produção (perfil `email-scheduler`, com `restart: unless-stopped` e encerramento gracioso por `SIGTERM`):
+- **Onde executar:** host autorizado, raiz do checkout, após banco e migrations prontos.
+- **Efeito:** mutável; executa um único ciclo de agendamento, preparação e envio conforme `EMAIL_PROVIDER`.
+- **Resultado esperado:** código 0 e evento `email_worker.completed`.
+- **Interpretação de falhas:** código 2 indica configuração inválida; código 1 indica indisponibilidade ou falha parcial.
+- **Próxima ação:** consultar contagens e logs sanitizados antes de habilitar execução periódica.
+- **Pré-condições:** canal autorizado, migrations `0001..0048` aplicadas e variáveis externas preenchidas.
+- **Entradas:** arquivo `.env` externo `0600` com `EMAIL_REPORT_PUBLIC_BASE_URL` e allowlists do provedor.
+- **Evidência permitida:** registrar data, revisão, código de saída e resumo sanitizado sem expor destinatários ou segredos.
+
+Para manter o agendamento periódico operacional em homologação/produção (perfil `email-scheduler`, com `restart: unless-stopped`, intervalo controlado por `EMAIL_WORKER_POLL_SECONDS` e encerramento gracioso por `SIGTERM`):
 
 ```bash
-# Iniciar / retomar o agendador periódico
 docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env --profile email-scheduler up -d email-scheduler
-
-# Verificar saúde e últimos ciclos
 docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env ps email-scheduler
 docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env logs --tail=50 email-scheduler
-
-# Parar antes de reconciliar entregas incertas (--workers-stopped)
 docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env stop email-scheduler
 ```
+
+- **Onde executar:** host autorizado, raiz do checkout, durante operação, verificação ou parada pré-reconciliação.
+- **Efeito:** mutável (`up -d` inicia/retoma o agendador periódico; `stop` interrompe antes de deploy ou reconciliação; `ps`/`logs` apenas consultam).
+- **Resultado esperado:** serviço `email-scheduler` em execução (`Up`) com ciclos periódicos `email_worker.completed` e encerramento limpo no `stop`.
+- **Interpretação de falhas:** reinício com código 2 indica erro de configuração (`EMAIL_WORKER_POLL_SECONDS`, `EMAIL_REPORT_PUBLIC_BASE_URL` ou allowlists); código 1 indica falha temporária de banco/transporte.
+- **Próxima ação:** manter parado durante deploys (`scripts/deploy.py` bloqueia deploy com `email-scheduler` ativo) e durante reconciliação (`--workers-stopped`), retomando com `up -d` após validação.
+- **Pré-condições:** banco saudável, migrations aplicadas, destinatários autorizados por administrador e política do canal aprovada.
+- **Entradas:** arquivo `.env` externo `0600` com `EMAIL_WORKER_POLL_SECONDS` e variáveis obrigatórias do provedor.
+- **Evidência permitida:** registrar data, revisão, estado `ps`, código de saída e contagens sanitizadas sem dados sensíveis.
 
 Se uma transmissão retornar resultado `uncertain` (`lg_email_confirmation_unknown`),
 o agendador bloqueia automaticamente novas emissões daquela rotina até reconciliação

@@ -56,8 +56,12 @@ class ApplyWorkflow:
             if item["State"] not in {"exited", "created", "dead"} and (
                 item["Service"]
                 in {
-                    "email-worker", "graylog-worker", "nfp-worker",
-                    "migrate", "config-check",
+                    "email-worker",
+                    "email-scheduler",
+                    "graylog-worker",
+                    "nfp-worker",
+                    "migrate",
+                    "config-check",
                 }
                 or (item["Service"] == GERP_WORKER and not allow_gerp_worker)
                 or item.get("OneOff", "").lower() == "true"
@@ -359,6 +363,7 @@ class ApplyWorkflow:
                     "migrate",
                     "backend",
                     "email-worker",
+                    "email-scheduler",
                     "graylog-worker",
                     *DEDICATED_WORKERS,
                     "web",
@@ -522,9 +527,7 @@ class ApplyWorkflow:
             if grant_only
             else "provision database roles"
         )
-        self.compose(
-            *cmd, step=step, timeout=120, input_text=json.dumps(payload)
-        )
+        self.compose(*cmd, step=step, timeout=120, input_text=json.dumps(payload))
 
     def complete_candidate(self, candidate, previous, store, operation):
         images = candidate["images"]

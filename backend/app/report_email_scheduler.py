@@ -28,7 +28,7 @@ def _overdue_slots(
 ) -> list[datetime]:
     slots = [first_due.astimezone(UTC)]
     cursor = slots[0]
-    while len(slots) < MAX_MISSED_SLOTS_RECORDED:
+    while True:
         nxt = compute_next_routine_run_at(definition, cursor)
         if nxt is None or nxt > reference:
             break
@@ -108,7 +108,7 @@ class ReportEmailScheduler:
             return {"routine_id": routine_id, "outcome": "paused"}
 
         overdue = _overdue_slots(definition, first_due, reference)
-        missed_slots = overdue[:-1]
+        missed_slots = overdue[:-1][-MAX_MISSED_SLOTS_RECORDED:]
         target_slot = overdue[-1]
         next_run = compute_next_routine_run_at(definition, max(reference, target_slot))
         delegator = delegated_actor(connection, row["configured_by"], uuid4())

@@ -1,5 +1,6 @@
 """Authorized routine/revision storage, without scheduling or generation."""
 
+import hashlib
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -256,7 +257,26 @@ class ReportEmailRepository:
                             "report_email_request_conflict",
                             "Solicitação incompatível",
                         )
-                    return {**dict(existing), "is_test": test_send}
+                    persisted_test = bool(
+                        connection.execute(
+                            """
+                            SELECT 1 FROM synergia.identity_access_events
+                            WHERE event_key = 'report_email.occurrence_reserved'
+                              AND entity_id = %s
+                              AND payload->>'occurrence_id' = %s
+                              AND COALESCE((payload->>'test_send')::boolean, false)
+                            LIMIT 1
+                            """,
+                            (str(routine_id), str(existing["id"])),
+                        ).fetchone()
+                    )
+                    if bool(test_send) != persisted_test:
+                        raise ApiError(
+                            409,
+                            "report_email_request_conflict",
+                            "Solicitação incompatível com o modo de envio anterior",
+                        )
+                    return {**dict(existing), "is_test": persisted_test}
                 start, end = report_window(
                     reference, definition.lookback_days, definition.timezone
                 )
@@ -382,6 +402,9 @@ class ReportEmailRepository:
                 """,
                 (organization_id, normalized, actor.user_id),
             ).fetchone()
+            recipient_ref = hashlib.sha256(
+                f"{organization_id}:{normalized}".encode()
+            ).hexdigest()
             connection.execute(
                 """
                 INSERT INTO synergia.identity_access_events (
@@ -396,8 +419,8 @@ class ReportEmailRepository:
                 (
                     actor.user_id,
                     organization_id,
-                    normalized,
-                    Jsonb({"normalized_email": normalized}),
+                    recipient_ref,
+                    Jsonb({"recipient_ref": recipient_ref}),
                     actor.correlation_id,
                 ),
             )
@@ -432,6 +455,9 @@ class ReportEmailRepository:
                     "report_email_recipient_not_found",
                     "Destinatário não encontrado",
                 )
+            recipient_ref = hashlib.sha256(
+                f"{organization_id}:{normalized}".encode()
+            ).hexdigest()
             connection.execute(
                 """
                 INSERT INTO synergia.identity_access_events (
@@ -446,8 +472,8 @@ class ReportEmailRepository:
                 (
                     actor.user_id,
                     organization_id,
-                    normalized,
-                    Jsonb({"normalized_email": normalized}),
+                    recipient_ref,
+                    Jsonb({"recipient_ref": recipient_ref}),
                     actor.correlation_id,
                 ),
             )

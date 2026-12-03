@@ -41,6 +41,7 @@ SERVICES = (
     "migrate",
     "backend",
     "email-worker",
+    "email-scheduler",
     "graylog-worker",
     "nfp-worker",
     "gerp-worker",
@@ -229,6 +230,7 @@ class Deployment:
                 for name in (
                     "backend",
                     "email-worker",
+                    "email-scheduler",
                     "graylog-worker",
                     "nfp-worker",
                     "gerp-worker",

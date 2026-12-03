@@ -258,7 +258,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: ["python", "scripts/process_email_notifications.py", "--poll-seconds", "60"]
+    command: ["python", "scripts/process_email_notifications.py"]
     environment:
       <<: [*common-backend-environment, *runtime-db-environment, *email-environment, *email-secret-environment]
       EMAIL_REPORT_PREPARATION_ENABLED: ${EMAIL_REPORT_PREPARATION_ENABLED:-true}
