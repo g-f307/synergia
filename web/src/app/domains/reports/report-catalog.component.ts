@@ -147,7 +147,7 @@ export class ReportCatalogComponent {
   executionContextLabel(item: ReportVersion): string {
     return item.execution_display_context
       ? executionContextSummary(this.i18n, { display_context: item.execution_display_context }, true)
-      : item.execution_id;
+      : item.execution_id ?? this.i18n.t('reports.periodic');
   }
   stateLabel(value: ReportState): string { return this.i18n.t(REPORT_STATE_KEYS[value]); }
   completenessLabel(value: ReportCompleteness | null): string { return value ? this.i18n.t(REPORT_COMPLETENESS_KEYS[value]) : this.i18n.t('common.notAvailable'); }

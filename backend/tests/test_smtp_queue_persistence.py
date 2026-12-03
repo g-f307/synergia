@@ -638,6 +638,14 @@ def test_rollback_before_first_smtp_delivery_preserves_internal_notifications(sc
     ).read_text()
     with psycopg.connect(scene.database) as conn:
         conn.execute(
+            (ROOT / "database/rollbacks/0048_report_email_snapshots.down.sql")
+            .read_text(), prepare=False,
+        )
+        conn.execute(
+            (ROOT / "database/rollbacks/0047_report_email_foundation.down.sql")
+            .read_text(), prepare=False,
+        )
+        conn.execute(
             (Path(__file__).resolve().parents[2] / "database/rollbacks" /
              "0045_create_nfp_synchronization.down.sql").read_text(),
             prepare=False,

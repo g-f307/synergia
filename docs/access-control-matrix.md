@@ -54,6 +54,7 @@ Não há herança implícita nem papel `superuser`.
 | `artifact.export` | download de evidência aceita | — | ✓ | ✓ | — | — |
 | `report.export` | exportar versão concluída de relatório | — | ✓ | ✓ | — | — |
 | `report.generate` | nova versão de relatório | — | ✓ | — | — | — |
+| `report.schedule.manage` | fundação de rotinas de relatórios; exige também leitura, geração e exportação no mesmo escopo; sem nova rota nesta etapa | — | ✓ | — | — | — |
 | `report.read` | catálogo, histórico e snapshot | — | ✓ | ✓ | — | ✓ |
 | `report.cancel` | geração de relatório em andamento | — | ✓ | — | — | — |
 | `notification.read` | notificações internas próprias | — | ✓ | ✓ | ✓ | ✓ |

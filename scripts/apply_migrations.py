@@ -11,6 +11,8 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
+    "0048": ("report_email_snapshots", "synergia", ""),
+    "0047": ("report_email_foundation", "synergia", ""),
     "0046": ("gerp_rpa_contract", "synergia", ""),
     "0045": ("nfp_sync_contract", "synergia", ""),
     "0044": ("nfp_contract", "synergia", ""),
@@ -85,6 +87,50 @@ BASELINE_PROBES = {
 def object_exists(
     connection: psycopg.Connection, kind: str, parent: str, name: str
 ) -> bool:
+    if kind == "report_email_snapshots":
+        return (
+            connection.execute("""SELECT 1 WHERE
+            to_regclass('synergia.report_email_packages') IS NOT NULL
+            AND to_regclass('synergia.report_email_attachments') IS NOT NULL
+            AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='synergia.email_deliveries'::regclass
+                AND conname='email_delivery_origin' AND convalidated)
+            AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='synergia.report_versions'::regclass
+                AND conname='report_generation_origin' AND convalidated)
+            AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='synergia'
+                AND table_name='report_versions' AND column_name='execution_id' AND is_nullable='YES')
+            AND (SELECT count(*) FROM pg_trigger WHERE tgname IN(
+                'report_email_packages_immutable','report_email_attachments_immutable',
+                'report_generation_mode_immutable','report_email_delivery_outcome')
+                AND NOT tgisinternal AND tgenabled<>'D')=4
+        """).fetchone()
+            is not None
+        )
+    if kind == "report_email_foundation":
+        return (
+            connection.execute("""SELECT 1 WHERE
+            NOT EXISTS (SELECT 1 FROM (VALUES
+              ('report_email_recipients'),('report_email_routines'),
+              ('report_email_revisions'),('report_email_occurrences'),
+              ('report_email_events'),('report_email_one_active'),
+              ('report_email_scheduled_once'),('report_email_routines_due')
+            ) expected(name) WHERE to_regclass('synergia.' || name) IS NULL)
+            AND EXISTS(SELECT 1 FROM synergia.permissions
+                WHERE normalized_key='report.schedule.manage' AND is_reserved AND is_active)
+            AND EXISTS(SELECT 1 FROM pg_constraint
+                WHERE conrelid=to_regclass('synergia.email_deliveries')
+                AND conname='email_deliveries_provider_check' AND convalidated
+                AND strpos(pg_get_constraintdef(oid),'lg_email_api')>0)
+            AND EXISTS(SELECT 1 FROM pg_constraint
+                WHERE conrelid=to_regclass('synergia.report_email_routines')
+                AND conname='report_email_current_revision' AND condeferrable AND convalidated)
+            AND (SELECT count(*) FROM pg_trigger
+                WHERE tgname IN ('report_email_revisions_immutable',
+                  'report_email_events_immutable','report_email_routines_identity',
+                  'report_email_occurrences_identity') AND NOT tgisinternal
+                  AND tgenabled<>'D')=4
+        """).fetchone()
+            is not None
+        )
     if kind == "gerp_rpa_contract":
         return (
             connection.execute("""SELECT 1 WHERE
@@ -336,7 +382,7 @@ def object_exists(
                 SELECT 1 FROM synergia.permission_catalog_versions
                 WHERE version = '1.6.0' AND (is_active OR EXISTS (
                     SELECT 1 FROM synergia.permission_catalog_versions
-                    WHERE version='1.7.0' AND is_active))
+                    WHERE version IN ('1.7.0', '1.8.0') AND is_active))
             ) AND (SELECT count(*) FROM synergia.permissions
             WHERE normalized_key IN ('ai.assistance.read', 'ai.assistance.generate')
               AND catalog_version = '1.6.0' AND is_reserved AND is_active

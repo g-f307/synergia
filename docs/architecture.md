@@ -37,6 +37,13 @@ uma execução.
 
 ## Componentes implementados
 
+A fundação da #254 separa rotinas versionadas de relatórios, reservas de
+ocorrências e transporte HTTP LG. O worker de notificações preserva SMTP e
+captura local. Geração por período, template e pacotes imutáveis já são
+processados pela fila; agendamento e gestão web das rotinas estão pendentes.
+Ver [fundação](report-email-foundation.md), [contrato periódico](report-email-periodic.md) e
+[ADR 0004](adr/0004-report-email-foundation.md).
+
 A integração [N-FP via API](nfp-api-integration.md) (#234) acrescenta um worker
 opcional, sem broker novo: fila e retomada em PostgreSQL, HTTP serializado,
 artefatos minimizados no armazenamento privado e publicação pelo pipeline

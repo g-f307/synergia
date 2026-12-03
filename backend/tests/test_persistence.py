@@ -115,6 +115,13 @@ def test_processes_traceable_normalized_records_from_current_execution() -> None
 
 def test_creates_all_operational_entities() -> None:
     expected_tables = {
+        "report_email_recipients",
+        "report_email_routines",
+        "report_email_revisions",
+        "report_email_occurrences",
+        "report_email_events",
+        "report_email_packages",
+        "report_email_attachments",
         "gerp_rpa_schedules",
         "gerp_rpa_publications",
         "gerp_rpa_runs",

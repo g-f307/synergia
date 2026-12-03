@@ -1,6 +1,13 @@
 # E-mail: worker e API interna LG
 
-> [!IMPORTANT]
+## Atualização — fundação da #254
+
+O provedor `lg_email_api` agora possui adaptador, proteção contra reenvio incerto
+e suporte a anexos em DTO/transporte. Consulte a [configuração atual](../report-email-foundation.md).
+O relato abaixo preserva o estado histórico de 06/11/2026, não descreve a
+disponibilidade atual do código nem comprova homologação corporativa desta entrega.
+
+> [!NOTE]
 > Provedores existentes: `disabled`, `local_capture` e `smtp`. Há fila persistente
 > `synergia.email_deliveries`, templates, auditoria, worker isolado e reconciliação
 > em `synergia.email_delivery_reconciliations`. O SMTP foi validado na #143;

@@ -7,6 +7,7 @@ import re
 import smtplib
 import ssl
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 from email.message import EmailMessage as MIMEMessage
 from email.policy import SMTP
@@ -114,8 +115,9 @@ def _require_reply(code: int, accepted: set[int], phase: str) -> None:
 def compose_smtp_message(
     message: EmailMessage, config: SMTPConfig
 ) -> tuple[str, str, bytes]:
-    """Serialize entirely before connection; HTML is derived only from escaped text."""
+    """Serialize before connection; optional HTML must come from trusted rendering."""
     sender, recipient = config.validate_message(message)
+    to, cc = smtp_recipients(message, config)
     if not isinstance(message.delivery_id, UUID):
         raise PermanentEmailError("invalid_smtp_delivery_id")
     if (
@@ -126,7 +128,9 @@ def compose_smtp_message(
         raise PermanentEmailError("invalid_smtp_locale")
     content = MIMEMessage(policy=SMTP)
     content["From"] = sender
-    content["To"] = recipient
+    content["To"] = ",".join(to)
+    if cc:
+        content["Cc"] = ",".join(cc)
     content["Subject"] = message.subject
     content["Message-ID"] = (
         f"<synergia.{message.delivery_id.hex}@{sender.split('@')[1]}>"
@@ -135,18 +139,50 @@ def compose_smtp_message(
     body = message.body.replace("\r\n", "\n").replace("\r", "\n")
     escaped = html.escape(body, quote=True).replace("\n", "<br>\n")
     content.set_content(body, charset="utf-8", cte="quoted-printable")
+    rendered = message.html_body
+    if rendered is not None and (
+        not isinstance(rendered, str) or len(rendered.encode("utf-8")) > 262144
+    ):
+        raise PermanentEmailError("invalid_smtp_body")
     content.add_alternative(
-        f"<!doctype html><html><body><div>{escaped}</div></body></html>",
+        rendered
+        if rendered is not None
+        else f"<!doctype html><html><body><div>{escaped}</div></body></html>",
         subtype="html",
         charset="utf-8",
         cte="quoted-printable",
     )
     content["Content-Language"] = message.locale
+    for item in message.attachments:
+        maintype, subtype = item.media_type.split("/", 1)
+        content.add_attachment(
+            item.content, maintype=maintype, subtype=subtype, filename=item.filename
+        )
     return sender, recipient, content.as_bytes()
 
 
+def smtp_recipients(message: EmailMessage, config: SMTPConfig):
+    to = tuple(
+        dict.fromkeys(
+            config.validate_message(replace(message, recipient=value))[1]
+            for value in (message.recipient, *message.additional_to)
+        )
+    )
+    cc = tuple(
+        value
+        for value in dict.fromkeys(
+            config.validate_message(replace(message, recipient=value))[1]
+            for value in message.cc
+        )
+        if value not in to
+    )
+    if len(to) + len(cc) > 20:
+        raise PermanentEmailError("invalid_smtp_envelope")
+    return to, cc
+
+
 class SMTPEmailProvider:
-    """One connection and one envelope recipient per delivery, without local retries.
+    """One connection per delivery with a validated envelope, without local retries.
 
     A successful DATA response confirms server acceptance, not inbox receipt.
     UUID-derived Message-ID/reference support correlation, not exactly-once SMTP.
@@ -210,8 +246,10 @@ class SMTPEmailProvider:
             code, _ = client.mail(sender)
             _require_reply(code, {250}, phase)
             phase = "recipient"
-            code, _ = client.rcpt(recipient)
-            _require_reply(code, {250, 251}, phase)
+            to, cc = smtp_recipients(message, self.config)
+            for recipient in (*to, *cc):
+                code, _ = client.rcpt(recipient)
+                _require_reply(code, {250, 251}, phase)
             phase = "data"
             data_started = True
             code, _ = client.data(payload)

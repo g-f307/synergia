@@ -279,6 +279,7 @@
     }
   ],
   "excluded_sources": {
+    "report_email_events": "Private immutable routine history; repository, pipeline and delivery outcome trigger atomically mirror events into identity_access_events without recipients, names or content.",
     "execution_state_transitions": "Represented by execution events; no duplicate projection.",
     "identity_login_attempts": "Transient abuse-control state; identifier/IP hashes are not exported.",
     "stdout": "Technical logs; separate collection and policy.",

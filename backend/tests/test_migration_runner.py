@@ -50,6 +50,73 @@ def test_sync_baseline_accepts_complete_scheduler_schema(migration_database):
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("disabled", [False, True])
+def test_report_email_baseline_rejects_missing_immutable_history(
+    migration_database, disabled
+):
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    with psycopg.connect("", dbname=migration_database) as connection:
+        if disabled:
+            connection.execute(
+                "ALTER TABLE synergia.report_email_events "
+                "DISABLE TRIGGER report_email_events_immutable"
+            )
+        else:
+            connection.execute("DROP TABLE synergia.report_email_events")
+    result = run_migrations(migration_database, MIGRATIONS[-1].name, check=False)
+    assert result.returncode != 0
+    assert "0047_report_email_foundation.sql" in result.stderr
+
+
+def test_report_email_empty_rollback_restores_provider_contract(migration_database):
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    rollback = ROOT / "database/rollbacks/0047_report_email_foundation.down.sql"
+    with psycopg.connect("", dbname=migration_database) as connection:
+        connection.execute(
+            (
+                ROOT / "database/rollbacks/0048_report_email_snapshots.down.sql"
+            ).read_text(encoding="utf-8"),
+            prepare=False,
+        )
+        connection.execute(rollback.read_text(encoding="utf-8"), prepare=False)
+        assert (
+            connection.execute(
+                "SELECT to_regclass('synergia.report_email_events')"
+            ).fetchone()[0]
+            is None
+        )
+        constraints = connection.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conrelid='synergia.email_delivery_reconciliations'::regclass"
+        ).fetchall()
+        assert not any("provider_log" in row[0] for row in constraints)
+        for migration in MIGRATIONS[-2:]:
+            connection.execute(migration.read_text(encoding="utf-8"), prepare=False)
+
+
+@pytest.mark.parametrize("mutation", ["package", "trigger", "origin"])
+def test_periodic_baseline_rejects_partial_delivery_contract(
+    migration_database, mutation
+):
+    apply_legacy_schema(migration_database, len(MIGRATIONS))
+    with psycopg.connect("", dbname=migration_database) as connection:
+        if mutation == "package":
+            connection.execute("DROP TABLE synergia.report_email_packages")
+        elif mutation == "trigger":
+            connection.execute(
+                "ALTER TABLE synergia.report_email_attachments "
+                "DISABLE TRIGGER report_email_attachments_immutable"
+            )
+        else:
+            connection.execute(
+                "ALTER TABLE synergia.email_deliveries "
+                "DROP CONSTRAINT email_delivery_origin"
+            )
+    result = run_migrations(migration_database, MIGRATIONS[-1].name, check=False)
+    assert result.returncode != 0
+    assert "0048_report_email_snapshots.sql" in result.stderr
+
+
 def runner_environment(database: str, baseline: str | None = None) -> dict[str, str]:
     environment = os.environ.copy()
     environment.pop("DATABASE_URL", None)
@@ -138,8 +205,9 @@ def test_accent_baseline_refuses_each_unmodified_legacy_default(
     apply_legacy_schema(migration_database, len(MIGRATIONS))
     with psycopg.connect("", dbname=migration_database) as connection:
         connection.execute(
-            sql.SQL("UPDATE synergia.{} SET description=%s WHERE normalized_key=%s")
-            .format(sql.Identifier(table)),
+            sql.SQL(
+                "UPDATE synergia.{} SET description=%s WHERE normalized_key=%s"
+            ).format(sql.Identifier(table)),
             (description, key),
         )
 
@@ -150,11 +218,15 @@ def test_accent_baseline_refuses_each_unmodified_legacy_default(
     assert "partial or incompatible" in result.stderr
     assert migration_count(migration_database) == 0
     with psycopg.connect("", dbname=migration_database) as connection:
-        assert connection.execute(
-            sql.SQL("SELECT description FROM synergia.{} WHERE normalized_key=%s")
-            .format(sql.Identifier(table)),
-            (key,),
-        ).fetchone()[0] == description
+        assert (
+            connection.execute(
+                sql.SQL(
+                    "SELECT description FROM synergia.{} WHERE normalized_key=%s"
+                ).format(sql.Identifier(table)),
+                (key,),
+            ).fetchone()[0]
+            == description
+        )
 
 
 def test_accent_baseline_accepts_and_preserves_custom_descriptions(
@@ -177,13 +249,19 @@ def test_accent_baseline_accepts_and_preserves_custom_descriptions(
 
     assert migration_count(migration_database) == len(MIGRATIONS)
     with psycopg.connect("", dbname=migration_database) as connection:
-        assert connection.execute(
-            "SELECT description FROM synergia.roles WHERE normalized_key='admin'"
-        ).fetchone()[0] == custom
-        assert connection.execute(
-            "SELECT description FROM synergia.permissions "
-            "WHERE normalized_key='import.create'"
-        ).fetchone()[0] == custom
+        assert (
+            connection.execute(
+                "SELECT description FROM synergia.roles WHERE normalized_key='admin'"
+            ).fetchone()[0]
+            == custom
+        )
+        assert (
+            connection.execute(
+                "SELECT description FROM synergia.permissions "
+                "WHERE normalized_key='import.create'"
+            ).fetchone()[0]
+            == custom
+        )
 
 
 @pytest.mark.parametrize(
@@ -232,8 +310,9 @@ def test_email_verification_baseline_refuses_unvalidated_constraint(
             "DROP CONSTRAINT ck_user_emails_verification_consistency"
         )
         connection.execute(
-            sql.SQL("ALTER TABLE synergia.user_emails ADD CONSTRAINT {} {} NOT VALID")
-            .format(
+            sql.SQL(
+                "ALTER TABLE synergia.user_emails ADD CONSTRAINT {} {} NOT VALID"
+            ).format(
                 sql.Identifier("ck_user_emails_verification_consistency"),
                 sql.SQL(definition),
             )

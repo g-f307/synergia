@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -17,11 +18,14 @@ from app.email_contracts import EmailMessage as EmailMessage
 from app.email_contracts import EmailProvider as EmailProvider
 from app.email_contracts import PermanentEmailError as PermanentEmailError
 from app.email_contracts import TemporaryEmailError as TemporaryEmailError
+from app.lg_email_provider import SAFE_LG_FAILURE_CODES, LgEmailApiProvider
 from app.observability.telemetry import safe_log
 from app.smtp_email_provider import SAFE_SMTP_FAILURE_CODES, SMTPEmailProvider
 
 SAFE_PARAMETERS = frozenset({"execution_id", "count", "version"})
 SMTP_UNCERTAIN = "smtp_confirmation_unknown"
+LG_UNCERTAIN = "lg_email_confirmation_unknown"
+EXTERNAL_PROVIDERS = frozenset({"smtp", "lg_email_api"})
 
 
 class LocalCaptureEmailProvider:
@@ -52,6 +56,30 @@ class LocalCaptureEmailProvider:
                 str(message.correlation_id) if message.correlation_id else None
             ),
         }
+        if (
+            message.additional_to
+            or message.cc
+            or message.html_body is not None
+            or message.attachments
+        ):
+            record.update(
+                {
+                    "additional_to": message.additional_to,
+                    "cc": message.cc,
+                    "html_body": message.html_body,
+                    "attachments": [
+                        {
+                            "filename": item.filename,
+                            "media_type": item.media_type,
+                            "sha256": item.sha256,
+                            "content_base64": base64.b64encode(item.content).decode(
+                                "ascii"
+                            ),
+                        }
+                        for item in message.attachments
+                    ],
+                }
+            )
         with self.path.open("a", encoding="utf-8") as capture:
             capture.write(json.dumps(record, ensure_ascii=False) + "\n")
         return provider_reference
@@ -60,6 +88,10 @@ class LocalCaptureEmailProvider:
 def build_provider(config: EmailConfig) -> EmailProvider:
     if not config.enabled:
         raise ValueError("email delivery is disabled")
+    if config.provider == "lg_email_api":
+        if config.lg_api is None:
+            raise ValueError("LG transport configuration is required")
+        return LgEmailApiProvider(config.lg_api)
     if config.provider == "smtp":
         if config.smtp is None:
             raise ValueError("SMTP transport configuration is required")
@@ -86,9 +118,9 @@ class EmailDeliveryRepository:
         consolidation_seconds: int,
         notification_id: UUID | None = None,
     ) -> list[dict[str, Any]]:
-        if provider not in {"local_capture", "smtp"}:
+        if provider not in {"local_capture", "smtp", "lg_email_api"}:
             raise ValueError("unsupported email provider")
-        limit = 1 if provider == "smtp" else limit
+        limit = 1 if provider in EXTERNAL_PROVIDERS else limit
         with self._connect() as connection, connection.cursor() as cursor:
             cursor.execute(
                 """
@@ -199,7 +231,7 @@ class EmailDeliveryRepository:
                   AND claimed_at < now() - interval '5 minutes'
                   AND provider = %s
                   AND (%s::uuid IS NULL OR notification_id = %s)
-                  AND (provider = 'smtp' OR attempt_count >= %s)
+                  AND (provider IN ('smtp', 'lg_email_api') OR attempt_count >= %s)
                 FOR UPDATE SKIP LOCKED
                 """,
                 (provider, notification_id, notification_id, max_attempts),
@@ -207,8 +239,8 @@ class EmailDeliveryRepository:
             exhausted = cursor.fetchall()
             for delivery in exhausted:
                 code = (
-                    SMTP_UNCERTAIN
-                    if delivery["provider"] == "smtp"
+                    (SMTP_UNCERTAIN if delivery["provider"] == "smtp" else LG_UNCERTAIN)
+                    if delivery["provider"] in EXTERNAL_PROVIDERS
                     else "max_attempts_exceeded"
                 )
                 cursor.execute(
@@ -236,6 +268,7 @@ class EmailDeliveryRepository:
                 WITH selected AS (
                     SELECT id FROM synergia.email_deliveries
                     WHERE provider = %s
+                      AND report_email_occurrence_id IS NULL
                       AND (%s::uuid IS NULL OR notification_id = %s) AND (
                            (state = 'queued' AND available_at <= now()) OR (
                              state = 'retry' AND available_at <= now()
@@ -309,21 +342,37 @@ class EmailDeliveryRepository:
                     )
                     continue
                 delivery.update(content)
-            return [item for item in deliveries if "recipient" in item]
+            selected = [item for item in deliveries if "recipient" in item]
+            if notification_id is None:
+                from app.report_email_delivery import claim_report_deliveries
+
+                selected.extend(
+                    claim_report_deliveries(
+                        connection,
+                        provider=provider,
+                        max_attempts=max_attempts,
+                        limit=limit - len(selected),
+                    )
+                )
+            return selected
 
     def owns_attempt(
         self, delivery_id: UUID, attempt_number: int, provider: str
     ) -> bool:
         with self._connect() as connection:
-            return (
-                connection.execute(
-                    "SELECT 1 FROM synergia.email_deliveries WHERE id = %s "
-                    "AND state = 'processing' AND attempt_count = %s AND provider = %s "
-                    "AND claimed_at >= now() - interval '5 minutes'",
-                    (delivery_id, attempt_number, provider),
-                ).fetchone()
-                is not None
-            )
+            delivery = connection.execute(
+                "SELECT * FROM synergia.email_deliveries WHERE id = %s "
+                "AND state = 'processing' AND attempt_count = %s AND provider = %s "
+                "AND claimed_at >= now() - interval '5 minutes' FOR UPDATE",
+                (delivery_id, attempt_number, provider),
+            ).fetchone()
+            if delivery is None:
+                return False
+            if delivery.get("report_email_occurrence_id"):
+                from app.report_email_delivery import authorize_report_attempt
+
+                return authorize_report_attempt(connection, delivery)
+            return True
 
     def complete(
         self, delivery_id: UUID, attempt_number: int, provider_reference: str
@@ -346,8 +395,8 @@ class EmailDeliveryRepository:
         retry: bool,
         retry_after: datetime | None,
     ) -> bool:
-        if code == SMTP_UNCERTAIN and retry:
-            raise ValueError("Uncertain SMTP results cannot be retried automatically")
+        if code in {SMTP_UNCERTAIN, LG_UNCERTAIN} and retry:
+            raise ValueError("Uncertain email results cannot be retried automatically")
         return self._finish(
             delivery_id,
             attempt_number,
@@ -439,6 +488,10 @@ class EmailDeliveryService:
             code = str(error)
             if code in SAFE_SMTP_FAILURE_CODES:
                 return code
+        if self.provider is not None and self.provider.name == "lg_email_api":
+            code = str(error)
+            if code in SAFE_LG_FAILURE_CODES:
+                return code
         return fallback
 
     def _failure(self, delivery: dict, code: str, retry: bool) -> bool:
@@ -474,30 +527,40 @@ class EmailDeliveryService:
 
     def _process(self, delivery: dict) -> tuple[int, int, bool]:
         assert self.provider is not None
-        smtp = self.provider.name == "smtp"
-        if smtp:
+        smtp = self.provider.name in EXTERNAL_PROVIDERS
+        unknown = SMTP_UNCERTAIN if self.provider.name == "smtp" else LG_UNCERTAIN
+        report = bool(delivery.get("report_email_occurrence_id"))
+        if smtp or report:
             try:
                 owned = self.repository.owns_attempt(
-                    delivery["id"], delivery["attempt_count"], "smtp"
+                    delivery["id"], delivery["attempt_count"], self.provider.name
                 )
             except Exception:
                 raise RuntimeError("email_state_unavailable") from None
             if not owned:
-                self._failure(delivery, SMTP_UNCERTAIN, False)
+                self._failure(delivery, unknown, False)
                 return 0, 1, True
         message = EmailMessage(
             delivery_id=delivery["id"],
             recipient=delivery["recipient"],
             sender=self.config.sender,
-            subject=self._render(delivery["subject_template"], delivery["parameters"]),
-            body=self._render(delivery["body_template"], delivery["parameters"]),
+            subject=delivery["subject_template"]
+            if report
+            else self._render(delivery["subject_template"], delivery["parameters"]),
+            body=delivery["body_template"]
+            if report
+            else self._render(delivery["body_template"], delivery["parameters"]),
             locale=delivery["locale"],
             correlation_id=delivery["correlation_id"],
+            additional_to=delivery.get("additional_to", ()),
+            cc=delivery.get("cc", ()),
+            html_body=delivery.get("html_body"),
+            attachments=delivery.get("attachments", ()),
         )
         try:
             reference = self.provider.send(message)
         except UncertainEmailError:
-            code = SMTP_UNCERTAIN if smtp else "provider_confirmation_unknown"
+            code = unknown if smtp else "provider_confirmation_unknown"
             finalized = self._failure(delivery, code, False)
             return 0, int(finalized) if not smtp else 1, True
         except ConfigurationEmailError as error:
@@ -519,14 +582,15 @@ class EmailDeliveryService:
         except Exception:
             retry = not smtp and delivery["attempt_count"] < self.config.max_attempts
             finalized = self._failure(
-                delivery, SMTP_UNCERTAIN if smtp else "provider_unavailable", retry
+                delivery, unknown if smtp else "provider_unavailable", retry
             )
             return 0, int(finalized) if not smtp else 1, smtp
 
         # Finalization is separate from transport. Never schedule a resend just
         # because a server-confirmed message could not be recorded as sent.
-        if smtp and reference != f"smtp-{delivery['id']}":
-            self._failure(delivery, SMTP_UNCERTAIN, False)
+        prefix = "smtp" if self.provider.name == "smtp" else "lg-email"
+        if smtp and reference != f"{prefix}-{delivery['id']}":
+            self._failure(delivery, unknown, False)
             return 0, 1, True
         try:
             completed = self.repository.complete(
@@ -535,7 +599,7 @@ class EmailDeliveryService:
         except Exception:
             retry = not smtp and delivery["attempt_count"] < self.config.max_attempts
             finalized = self._failure(
-                delivery, SMTP_UNCERTAIN if smtp else "provider_unavailable", retry
+                delivery, unknown if smtp else "provider_unavailable", retry
             )
             return 0, int(finalized) if not smtp else 1, smtp
         if completed:
@@ -558,7 +622,7 @@ class EmailDeliveryService:
             raise ConfigurationEmailError("email_provider_mismatch")
         if notification_id is not None and not isinstance(notification_id, UUID):
             raise ValueError("invalid_email_notification_id")
-        smtp = self.provider.name == "smtp"
+        smtp = self.provider.name in EXTERNAL_PROVIDERS
         processed = sent = failed = 0
         # Reserve SMTP just before sending, rather than leasing a whole batch
         # whose later messages could expire before their network call starts.

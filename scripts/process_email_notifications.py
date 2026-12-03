@@ -33,20 +33,35 @@ def _run() -> int:
     database_url = os.getenv("DATABASE_URL", "").strip()
     if not database_url:
         raise RuntimeError("DATABASE_URL is required when email delivery is enabled")
+    preparation = os.getenv("EMAIL_REPORT_PREPARATION_ENABLED", "false")
+    preparation_failures = 0
+    if preparation not in {"true", "false"}:
+        raise ValueError("Invalid EMAIL_REPORT_PREPARATION_ENABLED")
+    if preparation == "true":
+        from app.report_email_pipeline import ReportEmailPipeline
+
+        prepared = ReportEmailPipeline(
+            database_url,
+            public_base_url=os.getenv("EMAIL_REPORT_PUBLIC_BASE_URL", ""),
+        ).prepare_pending(provider=config.provider, limit=min(config.batch_size, 100))
+        preparation_failures = sum(
+            item["state"] in {"blocked", "failed"} for item in prepared
+        )
     result = EmailDeliveryService(
         config,
         EmailDeliveryRepository(database_url),
         build_provider(config),
     ).run_once()
+    failures = result["failed"] + preparation_failures
     safe_log(
-        logging.INFO if result["failed"] == 0 else logging.WARNING,
+        logging.INFO if failures == 0 else logging.WARNING,
         "email_worker.completed",
-        outcome="success" if result["failed"] == 0 else "partial",
-        processed_count=result["processed"],
+        outcome="success" if failures == 0 else "partial",
+        processed_count=result["processed"] + preparation_failures,
         delivery_count=result["sent"],
-        failed_count=result["failed"],
+        failed_count=failures,
     )
-    return 0 if result["failed"] == 0 else 1
+    return 0 if failures == 0 else 1
 
 
 def main() -> int:

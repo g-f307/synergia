@@ -148,7 +148,8 @@ class ReportVersionResponse(BaseModel):
     state: ReportState
     completeness: Completeness | None = None
     organization_id: UUID
-    execution_id: str
+    execution_id: str | None
+    generation_mode: Literal['execution', 'periodic'] = 'execution'
     execution_display_context: ExecutionDisplayContext | None = None
     requested_by_user_id: UUID
     requested_by_display_name: str | None = None
@@ -280,6 +281,7 @@ class PostgresReportRepository:
             "completeness": row["completeness"],
             "organization_id": row["organization_id"],
             "execution_id": row["execution_id"],
+            "generation_mode": row.get("generation_mode", "execution"),
             "execution_display_context": execution_display_context,
             "requested_by_user_id": row["requested_by_user_id"],
             "requested_by_display_name": row.get("requested_by_display_name"),
@@ -944,11 +946,17 @@ def _export_payload(item: dict, export_format: ExportFormat) -> tuple[bytes, str
         "execution_id": report.execution_id,
         "reference_at": report.reference_at.isoformat(),
     }
+    if report.generation_mode == 'periodic':
+        periodic = data.get('periodic', {})
+        metadata.update({key: periodic.get(key) for key in (
+            'date_basis', 'period_start', 'period_end', 'timezone',
+            'last_updated_at', 'coverage', 'warnings', 'contributing_execution_ids',
+        )})
     fieldnames = [*metadata, *row_fields]
     stream = io.StringIO(newline="")
     writer = csv.DictWriter(stream, fieldnames=fieldnames, lineterminator="\r\n")
     writer.writeheader()
-    for source in rows:
+    for source in rows or ([{}] if report.generation_mode == 'periodic' else []):
         writer.writerow(
             {
                 key: _safe_csv_value(

@@ -7,7 +7,8 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.rows import dict_row
 
-from app.email_delivery import SMTP_UNCERTAIN
+from app.email_delivery import LG_UNCERTAIN, SMTP_UNCERTAIN
+from app.lg_email_provider import SAFE_LG_FAILURE_CODES
 from app.smtp_email_provider import SAFE_SMTP_FAILURE_CODES
 
 
@@ -22,12 +23,14 @@ class EmailReconciliationRepository:
                 "SELECT id AS delivery_id, provider, state, attempt_count, "
                 "failure_code, "
                 "claimed_at, sent_at, correlation_id FROM synergia.email_deliveries "
-                "WHERE id = %s AND provider = 'smtp'",
+                "WHERE id = %s AND provider IN ('smtp','lg_email_api')",
                 (delivery_id,),
             ).fetchone()
         if row is None:
             raise ValueError("smtp_delivery_not_found")
-        if row["failure_code"] not in SAFE_SMTP_FAILURE_CODES | {
+        if row[
+            "failure_code"
+        ] not in SAFE_SMTP_FAILURE_CODES | SAFE_LG_FAILURE_CODES | {
             None,
             "provider_configuration_invalid",
             "provider_temporarily_unavailable",
@@ -52,9 +55,9 @@ class EmailReconciliationRepository:
             raise ValueError("stop_smtp_workers_before_reconciliation")
         if (
             resolution not in {"accepted", "not_accepted"}
-            or evidence not in {"smtp_log", "recipient_confirmation"}
+            or evidence not in {"smtp_log", "provider_log", "recipient_confirmation"}
             or resolution == "not_accepted"
-            and evidence != "smtp_log"
+            and evidence not in {"smtp_log", "provider_log"}
         ):
             raise ValueError("invalid_reconciliation_evidence")
         if (
@@ -72,8 +75,14 @@ class EmailReconciliationRepository:
                 "FROM synergia.email_deliveries WHERE id = %s FOR UPDATE",
                 (delivery_id,),
             ).fetchone()
-            if delivery is None or delivery["provider"] != "smtp":
+            if delivery is None or delivery["provider"] not in {"smtp", "lg_email_api"}:
                 raise ValueError("smtp_delivery_not_found")
+            lg = delivery["provider"] == "lg_email_api"
+            unknown = LG_UNCERTAIN if lg else SMTP_UNCERTAIN
+            if evidence != "recipient_confirmation" and evidence != (
+                "provider_log" if lg else "smtp_log"
+            ):
+                raise ValueError("invalid_reconciliation_evidence")
             existing = connection.execute(
                 "SELECT * FROM synergia.email_delivery_reconciliations "
                 "WHERE request_id = %s",
@@ -98,16 +107,13 @@ class EmailReconciliationRepository:
                     (
                         delivery_id,
                         delivery["attempt_count"],
-                        SMTP_UNCERTAIN,
+                        unknown,
                         delivery["correlation_id"],
                     ),
                 )
                 delivery["state"] = "failed"
-                delivery["failure_code"] = SMTP_UNCERTAIN
-            if (
-                delivery["state"] != "failed"
-                or delivery["failure_code"] != SMTP_UNCERTAIN
-            ):
+                delivery["failure_code"] = unknown
+            if delivery["state"] != "failed" or delivery["failure_code"] != unknown:
                 raise ValueError("delivery_is_not_awaiting_smtp_reconciliation")
             state = (
                 "sent"
@@ -121,7 +127,9 @@ class EmailReconciliationRepository:
                 "available_at = now(), updated_at = now() WHERE id = %s",
                 (
                     state,
-                    f"smtp-{delivery_id}" if state == "sent" else None,
+                    f"{'lg-email' if lg else 'smtp'}-{delivery_id}"
+                    if state == "sent"
+                    else None,
                     "max_attempts_exceeded" if state == "failed" else None,
                     state,
                     delivery_id,

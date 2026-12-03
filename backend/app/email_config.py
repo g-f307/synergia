@@ -8,6 +8,10 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.lg_email_provider import LgEmailApiConfig
 
 from app.email_contracts import EmailMessage, PermanentEmailError
 
@@ -140,8 +144,7 @@ class SMTPConfig:
             or (self.password is not None and not _utf8_fits(self.password, 4096))
             or not _utf8_fits(self.username, 1280)
             or any(
-                c in self.username + (self.password or "")
-                for c in ("\r", "\n", "\x00")
+                c in self.username + (self.password or "") for c in ("\r", "\n", "\x00")
             )
         ):
             raise ValueError("Invalid SMTP credentials")
@@ -233,8 +236,11 @@ class EmailConfig:
     retry_seconds: int = 60
     consolidation_seconds: int = 60
     smtp: SMTPConfig | None = field(default=None, repr=False)
+    lg_api: LgEmailApiConfig | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if self.enabled and self.provider == "lg_email_api" and self.lg_api is None:
+            raise ValueError("LG delivery requires explicit transport configuration")
         if self.enabled and self.provider == "smtp":
             if (
                 self.smtp is None
@@ -259,17 +265,25 @@ class EmailConfig:
         capture = os.getenv("EMAIL_CAPTURE_PATH", "").strip()
         if not enabled:
             return cls()
-        if provider not in {"local_capture", "smtp"}:
-            raise ValueError("EMAIL_PROVIDER must be local_capture or smtp")
+        if provider not in {"local_capture", "smtp", "lg_email_api"}:
+            raise ValueError(
+                "EMAIL_PROVIDER must be local_capture, smtp or lg_email_api"
+            )
         if not sender:
             raise ValueError("EMAIL_FROM_ADDRESS is required when email is enabled")
         if provider == "local_capture" and not capture:
             raise ValueError("EMAIL_CAPTURE_PATH is required for local_capture")
+        lg_api = None
+        if provider == "lg_email_api":
+            from app.lg_email_provider import LgEmailApiConfig
+
+            lg_api = LgEmailApiConfig.from_env()
         return cls(
             enabled=True,
             provider=provider,
             sender=sender,
             capture_path=Path(capture) if provider == "local_capture" else None,
+            lg_api=lg_api,
             smtp=(
                 SMTPConfig.from_env(load_secret=load_secret)
                 if provider == "smtp"

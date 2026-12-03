@@ -1,5 +1,14 @@
 # Convenções de versionamento
 
+A API `0.26.0` acrescenta `lg_email_api` ao enum `external_delivery` da política
+de notificações. A migration `0047` publica o catálogo `1.8.0` e o contrato
+`report-email-routine@1.0.0`. A `0048` acrescenta `periodic-report@1.0.0`,
+`generation_mode` e `execution_id` anulável nas respostas de relatórios, mantendo
+a execução obrigatória no modo original. Template `report-email-v16@1.0.0`,
+snapshots e anexos entram na fila existente. São os blocos 1–5 da #254, sem
+novas rotas de gestão ou scheduler. Implantar os consumidores Angular da mesma
+revisão. Ver [contrato periódico](report-email-periodic.md).
+
 A API `0.25.0` adiciona a integração GERP OQC WIP Check (#242). As rotas
 `/integrations/gerp/*` expõem agendamento, execução manual, cancelamento,
 progresso e leitura paginada da publicação `gerp-wip-rpa@1.0.0`. A migration

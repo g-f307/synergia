@@ -137,7 +137,7 @@ class TemplatePolicyResponse(BaseModel):
     events: list[EventPolicy]
     channels: list[TemplateChannel]
     locales: list[TemplateLocale]
-    external_delivery: Literal["disabled", "local_capture", "smtp", "unavailable"]
+    external_delivery: Literal["disabled", "local_capture", "smtp", "lg_email_api", "unavailable"]
     external_delivery_corporate: bool = False
 
 
@@ -606,7 +606,7 @@ AdminActor = Annotated[
 ]
 
 
-def _external_delivery() -> Literal["disabled", "local_capture", "smtp", "unavailable"]:
+def _external_delivery() -> Literal["disabled", "local_capture", "smtp", "lg_email_api", "unavailable"]:
     try:
         # The API never transmits, so it must not read the SMTP secret.
         config = EmailConfig.from_env(load_secret=False)
@@ -614,7 +614,7 @@ def _external_delivery() -> Literal["disabled", "local_capture", "smtp", "unavai
         return "unavailable"
     if not config.enabled:
         return "disabled"
-    return "smtp" if config.provider == "smtp" else "local_capture"
+    return config.provider
 
 
 @router.get("/policy", response_model=TemplatePolicyResponse, responses=ERROR_RESPONSES)

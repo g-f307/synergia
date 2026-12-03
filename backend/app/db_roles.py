@@ -30,6 +30,10 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "notification_template_events",
         "observability_events",
         "report_artifacts",
+        "report_email_revisions",
+        "report_email_events",
+        "report_email_packages",
+        "report_email_attachments",
         "report_events",
         "reports",
     }

@@ -376,13 +376,25 @@ curl -X POST http://localhost:8000/imports \
 A seleção da fonte pela interface Angular fica para issue própria; este incremento é de backend. Consulte [o contrato do adapter](total-decision-adapter.md).
 
 
-## Entrega externa de e-mail — API 0.9.0
+## Entrega externa de e-mail — API 0.26.0
 
-`GET /admin/notification-templates/policy` acrescenta `smtp` aos valores de
-`external_delivery`: `disabled`, `local_capture`, `smtp`, `unavailable`. A resposta
-é apenas de configuração, sem conexão SMTP, envio, endereço ou segredo. Uma
+As respostas de relatórios acrescentam `generation_mode=execution|periodic`.
+`execution_id` é nulo somente no modo periódico; `POST /reports` e criação de
+nova versão por execução continuam exigindo esse campo. Snapshots periódicos
+usam schema `periodic-report@1.0.0` e metadados em `data.periodic`: intervalo
+UTC semiaberto, base `updated_at`, fuso, revisão/ocorrência, cobertura, atualização,
+avisos e execuções contribuintes. CSV/JSON e links preservam a versão exata.
+Não foram criadas rotas de gestão de rotinas nesta etapa. Ver
+[contrato periódico](report-email-periodic.md).
+
+`GET /admin/notification-templates/policy` expõe os valores de
+`external_delivery`: `disabled`, `local_capture`, `smtp`, `lg_email_api`, `unavailable`. A resposta
+é apenas de configuração, sem conexão ao provedor, envio, endereço ou segredo. Uma
 configuração inválida retorna `unavailable`; o canal desabilitado ignora parâmetros
-SMTP. `external_delivery_corporate` permanece `false` e não é inferido pelo host.
+dos provedores. `external_delivery_corporate` permanece `false` e não é inferido pelo host.
+
+A versão `0.26.0` adiciona `lg_email_api`; não adiciona rotas de rotinas nem
+agendamento. Ver [fundação da #254](report-email-foundation.md).
 
 O incremento de `0.8.0` para `0.9.0` acompanha modelos OpenAPI, Angular e testes.
 Implante backend e frontend da mesma revisão. A prévia de templates continua

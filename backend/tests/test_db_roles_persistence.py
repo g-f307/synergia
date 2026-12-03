@@ -127,7 +127,7 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
                 grant_only=True,
             )
             conn.commit()
-        assert grants["grants"]["append_only_tables"] == 21
+        assert grants["grants"]["append_only_tables"] == 25
         assert grants["grants"]["delete_allowed_tables"] == 7
         assert grants["grants"]["mutable_tables"] >= 45
         assert grants["grants"]["views"] >= 1
@@ -180,6 +180,12 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
                 "UPDATE synergia.audit_events SET event_type = 'tampered'",
                 "DELETE FROM synergia.audit_events",
                 "DELETE FROM synergia.identity_access_events",
+                "UPDATE synergia.report_email_revisions SET revision=2",
+                "DELETE FROM synergia.report_email_revisions",
+                "UPDATE synergia.report_email_events SET revision=2",
+                "DELETE FROM synergia.report_email_events",
+                "DELETE FROM synergia.report_email_packages",
+                "UPDATE synergia.report_email_attachments SET content='tampered'",
                 "SELECT * FROM public.synergia_schema_migrations",
             ):
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
