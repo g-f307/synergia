@@ -1,0 +1,12 @@
+# Optional GMES/OQC RPA credentials overlay. Supply a private host directory outside
+# this repository containing .env (copied from integrations/gmes-oqc/.env-example-gmes).
+# Without this overlay, gmes-worker still starts cleanly with RPA disabled by default.
+services:
+  gmes-worker:
+    volumes:
+      - type: bind
+        source: ${GMES_RPA_CONFIG_DIR:?Set GMES_RPA_CONFIG_DIR to a private directory containing .env}
+        target: /run/synergia-gmes-oqc
+        read_only: true
+        bind:
+          create_host_path: false

@@ -86,6 +86,27 @@ def test_gerp_profile_mounts_only_its_private_sso_file(base) -> None:
     )["GERP_RPA_ENABLED"]
 
 
+def test_gmes_profile_isolates_worker_environment_and_credentials(base) -> None:
+    services = base["services"]
+    worker = services["gmes-worker"]
+    assert worker["profiles"] == ["gmes"]
+    assert worker.get("init") is True
+    assert (
+        worker["depends_on"]["migrate"]["condition"] == "service_completed_successfully"
+    )
+    worker_env = _environment(worker)
+    assert worker_env["SYNERGIA_ENTRYPOINT_MODE"] == "worker"
+    assert worker_env["GMES_RPA_ENABLED"] == _environment(services["backend"])[
+        "GMES_RPA_ENABLED"
+    ]
+    gmes_overlay = _load("docker-compose.gmes-rpa.yml")
+    assert set(gmes_overlay["services"]) == {"gmes-worker"}
+    mounts = gmes_overlay["services"]["gmes-worker"].get("volumes", ())
+    assert len(mounts) == 1
+    assert mounts[0]["read_only"] is True
+    assert mounts[0]["bind"]["create_host_path"] is False
+
+
 def test_no_service_outside_the_senders_mounts_any_secret(base, overlay) -> None:
     merged: dict[str, list[str]] = {}
     for document in (base, overlay):

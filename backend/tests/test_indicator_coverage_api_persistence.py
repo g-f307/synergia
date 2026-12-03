@@ -362,7 +362,7 @@ def test_selection_validation_and_permissions_remain_explicit(api):
 def test_openapi_documents_new_fields_and_preserves_related_default(api):
     client, _, _ = api
     schema = client.get("/openapi.json").json()
-    assert schema["info"]["version"] == "0.25.0"
+    assert schema["info"]["version"] == "0.26.0"
     props = schema["components"]["schemas"]["IndicatorsResponse"]["properties"]
     assert "workorders" in props and "quantities" in props
     assert props["workorders_current"]["$ref"].endswith("/CurrentWorkordersResponse")

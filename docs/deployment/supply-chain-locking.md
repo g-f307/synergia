@@ -17,6 +17,7 @@ Os arquivos `.txt` mantêm a **intenção de dependências** (faixas compatívei
 | `py312-nfp-rpa` | `integrations/nfp-rpa/requirements-ocr.txt` | `integrations/nfp-rpa/requirements-ocr.lock` | `cgr.dev/chainguard/wolfi-base` (Python 3.12 glibc) | Runtime adicional do `nfp-worker` (`integrations/nfp-rpa/Dockerfile`, instalado com `--require-hashes` + `pip check`) |
 | `node22-nfp-rpa` | `integrations/nfp-rpa/package.json` | `integrations/nfp-rpa/package-lock.json` | `cgr.dev/chainguard/wolfi-base` (`nodejs-22`) | Runtime Playwright do `nfp-worker` (`npm ci --omit=dev`), auditado e coberto por SBOM CycloneDX e Trivy bloqueante no CI |
 | GERP desktop | `integrations/gerp-rpa/requirements-desktop.txt` | `integrations/gerp-rpa/requirements-desktop.lock` | Wolfi, Python 3.12 | Worker instala com `--require-hashes`, verifica com `pip check` e reutiliza os locks de OCR e Playwright do N-FP |
+| `py312-gmes-rpa` | `integrations/gmes-oqc/requirements.txt` | `integrations/gmes-oqc/requirements.lock` | `cgr.dev/chainguard/wolfi-base` (Python 3.12 glibc) | Runtime Playwright Python do `gmes-worker` (`integrations/gmes-oqc/Dockerfile`, instalado com `--require-hashes` + `pip check`), coberto por SBOM CycloneDX e Trivy bloqueante no CI |
 
 O `gerp-worker` verifica também o SHA-256 do IcedTea-Web antes de extrair seu
 runtime. A imagem final tem SBOM CycloneDX e gate próprio de Trivy na CI.

@@ -105,6 +105,19 @@ entrar no inventário antes do merge.
 | `POST /integrations/gerp/sync/run` | `import.create` | acionamento manual da coleta GERP | `org` | gestor, operador |
 | `POST /integrations/gerp/sync/cancel` | `import.create` | cancelamento de coleta GERP em andamento sem salvar dados | `org` | gestor, operador |
 | `GET /integrations/gerp/wip-check` | `import.read` | resultado paginado do OQC WIP Check (holds exigem `business.read`) | `org` | gestor, operador, analista |
+| `GET /integrations/gmes-oqc/configuration` | `import.read` | disponibilidade de canais RPA/API GMES/OQC e destinos | `org` | gestor, analista, operador |
+| `GET /integrations/gmes-oqc/source-organizations` | `import.read` | catálogo de organizações externas GMES/OQC | `org` | gestor, analista, operador |
+| `GET /integrations/gmes-oqc/synchronizations/organizations` | `import.read` | destinos IAM autorizados para GMES/OQC | `org` | gestor, analista, operador |
+| `GET /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.read` | configuração, janela mensal e cobertura GMES/OQC | `org` | gestor, analista, operador |
+| `PUT /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.create` | configuração de sincronização GMES/OQC | `org` | gestor, operador |
+| `POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` | `import.create` | sincronização imediata GMES/OQC | `org` | gestor, operador |
+| `POST /integrations/gmes-oqc/rpa/trigger` | `import.create` | acionamento manual da coleta GMES/OQC (RPA principal + API complementar) | `org` | gestor, operador |
+| `GET /integrations/gmes-oqc/collections` | `import.read` | coletas GMES/OQC | `org` | gestor, analista, operador |
+| `GET /integrations/gmes-oqc/collections/{collection_id}` | `import.read` | detalhe da coleta GMES/OQC | `org` | gestor, analista, operador |
+| `GET /integrations/gmes-oqc/collections/{collection_id}/production-facts` | `business.read` | fatos de produção complementares da API GMES | `org` | gestor, analista, operador, consulta |
+| `POST /integrations/gmes-oqc/collections/{collection_id}/cancel` | `import.create` | cancelamento de coleta GMES/OQC em fila ou em andamento sem publicar dados | `org` | gestor, operador |
+| `POST /integrations/gmes-oqc/collections/{collection_id}/resume` | `import.create` | retomada de coleta GMES/OQC incompleta ou aguardando autenticação | `org` | gestor, operador |
+| `POST /integrations/gmes-oqc/collections/{collection_id}/replay` | `execution.reprocess + import.create` | reprodução offline dos artefatos GMES/OQC | `org` | gestor |
 
 N-FP exige destino IAM explícito e ativo antes da reserva durável (202), sem
 retornar token ou URL externa. A listagem é paginada e restrita ao escopo;

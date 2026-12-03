@@ -281,7 +281,14 @@ def test_empty_installation_requires_explicit_confirmation(
 
 @pytest.mark.parametrize(
     "service",
-    ["email-worker", "graylog-worker", "nfp-worker", "migrate", "config-check"],
+    [
+        "email-worker",
+        "graylog-worker",
+        "nfp-worker",
+        "gmes-worker",
+        "migrate",
+        "config-check",
+    ],
 )
 def test_active_operations_block_before_any_build_or_shutdown(flow_factory, service):
     flow = flow_factory(existing=True)

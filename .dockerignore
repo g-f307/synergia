@@ -26,6 +26,9 @@ integrations/gerp-rpa/*.env
 integrations/gerp-rpa/downloads
 integrations/gerp-rpa/**/*.jnlp
 integrations/gerp-rpa/**/*.tsv
+integrations/gmes-oqc/.env
+integrations/gmes-oqc/downloads
+integrations/gmes-oqc/**/diagnostic*.json*
 !database/migrations
 !scripts/apply_migrations.py
 !backend/app
