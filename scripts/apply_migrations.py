@@ -93,11 +93,18 @@ def object_exists(
             connection.execute("""SELECT 1 WHERE
             to_regclass('synergia.report_email_previews') IS NOT NULL
             AND to_regclass('synergia.report_email_preview_attachments') IS NOT NULL
-            AND to_regclass('synergia.report_email_occurrences_preview_once') IS NOT NULL
-            AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='synergia'
-                AND table_name='report_email_occurrences' AND column_name='preview_id')
+            AND to_regclass(
+                'synergia.report_email_occurrences_preview_once'
+            ) IS NOT NULL
+            AND EXISTS(
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema='synergia'
+                  AND table_name='report_email_occurrences'
+                  AND column_name='preview_id'
+            )
             AND (SELECT count(*) FROM pg_trigger WHERE tgname IN(
-                'report_email_previews_immutable','report_email_preview_attachments_immutable')
+                'report_email_previews_immutable',
+                'report_email_preview_attachments_immutable')
                 AND NOT tgisinternal AND tgenabled<>'D')=2
         """).fetchone()
             is not None
@@ -107,12 +114,22 @@ def object_exists(
             connection.execute("""SELECT 1 WHERE
             to_regclass('synergia.report_email_packages') IS NOT NULL
             AND to_regclass('synergia.report_email_attachments') IS NOT NULL
-            AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='synergia.email_deliveries'::regclass
-                AND conname='email_delivery_origin' AND convalidated)
-            AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='synergia.report_versions'::regclass
-                AND conname='report_generation_origin' AND convalidated)
-            AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='synergia'
-                AND table_name='report_versions' AND column_name='execution_id' AND is_nullable='YES')
+            AND EXISTS(
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid='synergia.email_deliveries'::regclass
+                  AND conname='email_delivery_origin' AND convalidated
+            )
+            AND EXISTS(
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid='synergia.report_versions'::regclass
+                  AND conname='report_generation_origin' AND convalidated
+            )
+            AND EXISTS(
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema='synergia'
+                  AND table_name='report_versions'
+                  AND column_name='execution_id' AND is_nullable='YES'
+            )
             AND (SELECT count(*) FROM pg_trigger WHERE tgname IN(
                 'report_email_packages_immutable','report_email_attachments_immutable',
                 'report_generation_mode_immutable','report_email_delivery_outcome')
@@ -130,14 +147,16 @@ def object_exists(
               ('report_email_scheduled_once'),('report_email_routines_due')
             ) expected(name) WHERE to_regclass('synergia.' || name) IS NULL)
             AND EXISTS(SELECT 1 FROM synergia.permissions
-                WHERE normalized_key='report.schedule.manage' AND is_reserved AND is_active)
+                WHERE normalized_key='report.schedule.manage'
+                  AND is_reserved AND is_active)
             AND EXISTS(SELECT 1 FROM pg_constraint
                 WHERE conrelid=to_regclass('synergia.email_deliveries')
                 AND conname='email_deliveries_provider_check' AND convalidated
                 AND strpos(pg_get_constraintdef(oid),'lg_email_api')>0)
             AND EXISTS(SELECT 1 FROM pg_constraint
                 WHERE conrelid=to_regclass('synergia.report_email_routines')
-                AND conname='report_email_current_revision' AND condeferrable AND convalidated)
+                AND conname='report_email_current_revision'
+                AND condeferrable AND convalidated)
             AND (SELECT count(*) FROM pg_trigger
                 WHERE tgname IN ('report_email_revisions_immutable',
                   'report_email_events_immutable','report_email_routines_identity',

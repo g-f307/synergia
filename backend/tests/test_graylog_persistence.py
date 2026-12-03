@@ -426,11 +426,20 @@ def test_manual_rollback_preserves_receipts_and_canonical_audit(
     run_batch(repository, config, Transport())
     with psycopg.connect(database, row_factory=dict_row) as connection:
         try:
-            connection.execute(
-                (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-                 "0045_create_nfp_synchronization.down.sql").read_text(),
-                prepare=False,
-            )
+            for rollback_name in (
+                "0049_report_email_previews.down.sql",
+                "0048_report_email_snapshots.down.sql",
+                "0047_report_email_foundation.down.sql",
+                "0045_create_nfp_synchronization.down.sql",
+            ):
+                connection.execute(
+                    (
+                        Path(__file__).resolve().parents[2]
+                        / "database/rollbacks"
+                        / rollback_name
+                    ).read_text(),
+                    prepare=False,
+                )
             connection.execute(
                 (Path(__file__).resolve().parents[2] / "database/rollbacks" /
                  "0039_create_ai_assistance_rate_attempts.down.sql").read_text(),

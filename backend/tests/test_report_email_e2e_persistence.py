@@ -11,7 +11,9 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+import test_migration_runner
 from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from app.auth.config import AuthConfig
@@ -32,11 +34,16 @@ from app.report_email_repository import ReportEmailRepository
 from app.report_email_scheduler import ReportEmailScheduler
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_authorization]
+migration_database = test_migration_runner.migration_database
 
 
 @pytest.fixture
-def report_email_env(monkeypatch, tmp_path):
-    database_url = os.environ["DATABASE_URL"]
+def report_email_env(migration_database, monkeypatch, tmp_path):
+    test_migration_runner.apply_legacy_schema(
+        migration_database, len(test_migration_runner.MIGRATIONS)
+    )
+    database_url = make_conninfo(os.environ["DATABASE_URL"], dbname=migration_database)
+    monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("SYNERGIA_ENV", "test")
     monkeypatch.setenv(
         "AUTH_JWT_SIGNING_KEY", "report-email-e2e-signing-key-at-least-32-bytes"
