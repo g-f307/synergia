@@ -511,6 +511,7 @@ class GmesRepository:
         organization_ids: list[UUID],
         page: int = 1,
         page_size: int = 50,
+        matched_only: bool = False,
     ) -> dict[str, Any]:
         with self.connect() as c:
             col = c.execute(
@@ -523,17 +524,23 @@ class GmesRepository:
                 organization_ids
             ):
                 raise GmesError("gmes_not_found")
+            filter_sql = (
+                " AND reconciliation_status IN"
+                " ('matched_rpa', 'oqc_rslt_masked_conflict')"
+                if matched_only
+                else ""
+            )
             total = int(
                 c.execute(
-                    """SELECT COUNT(*) AS n
+                    f"""SELECT COUNT(*) AS n
                     FROM synergia.gmes_production_facts
-                    WHERE collection_id = %s""",
+                    WHERE collection_id = %s{filter_sql}""",
                     (collection_id,),
                 ).fetchone()["n"]
             )
             items = c.execute(
-                """SELECT * FROM synergia.gmes_production_facts
-                WHERE collection_id = %s
+                f"""SELECT * FROM synergia.gmes_production_facts
+                WHERE collection_id = %s{filter_sql}
                 ORDER BY id ASC LIMIT %s OFFSET %s""",
                 (collection_id, page_size, (page - 1) * page_size),
             ).fetchall()

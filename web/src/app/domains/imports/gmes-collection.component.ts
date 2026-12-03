@@ -30,10 +30,20 @@ export class GmesCollectionComponent implements OnInit {
 
   readonly collection = signal<GmesCollection | null>(null);
   readonly facts = signal<GmesProductionFact[]>([]);
+  readonly factsTotal = signal(0);
+  readonly matchedOnly = signal(true);
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly failure = signal<ApiFailure | null>(null);
   readonly cancelConfirmOpen = signal(false);
+
+  toggleMatchedOnly(checked: boolean): void {
+    this.matchedOnly.set(checked);
+    const col = this.collection();
+    if (col) {
+      this.loadFacts(col.id);
+    }
+  }
 
   canCancel(col: GmesCollection): boolean {
     return CANCELLABLE_STATES.has(col.state);
@@ -95,11 +105,17 @@ export class GmesCollectionComponent implements OnInit {
 
   private loadFacts(id: string): void {
     this.api
-      .productionFacts(id, 1, 50)
+      .productionFacts(id, 1, 50, this.matchedOnly())
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
-        next: (page) => this.facts.set(page.items),
-        error: () => this.facts.set([]),
+        next: (page) => {
+          this.facts.set(page.items);
+          this.factsTotal.set(page.total);
+        },
+        error: () => {
+          this.facts.set([]);
+          this.factsTotal.set(0);
+        },
       });
   }
 

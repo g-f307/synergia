@@ -153,8 +153,8 @@
             <small>
               {{
                 i18n.t('gmesSync.reconciliationCounts', {
-                  lots: rec.oqc_coverage.total_rpa_lots,
                   matched: rec.api_coverage.matched_with_rpa,
+                  apiOnly: rec.api_coverage.api_only_without_oqc_lot,
                   conflicts: rec.conflicts.oqc_rslt_masked_by_api
                 })
               }}
@@ -313,7 +313,7 @@
                   </span>
                   <span class="run-count">
                     <strong>{{ col.reconciliation_summary?.oqc_coverage?.total_rpa_lots ?? col.accepted }}</strong>
-                    <small>{{ i18n.t('gmesSync.rows') }}</small>
+                    <small>{{ i18n.t('gmesSync.kpiLots') }}</small>
                   </span>
                   <span aria-hidden="true">›</span>
                 </a>

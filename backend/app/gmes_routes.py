@@ -503,6 +503,7 @@ def list_gmes_production_facts(
     authorization_repository: AuthorizationRepo,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 50,
+    matched_only: Annotated[bool, Query()] = False,
 ) -> GmesProductionFactPage:
     org_ids = _authorized_org_ids(actor, authorization_repository, "business.read")
     try:
@@ -512,6 +513,7 @@ def list_gmes_production_facts(
                 organization_ids=org_ids,
                 page=page,
                 page_size=page_size,
+                matched_only=matched_only,
             )
         )
     except GmesError as exc:

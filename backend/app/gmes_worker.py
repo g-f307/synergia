@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
@@ -52,6 +53,60 @@ def _resolve_api_window(
     return api_from, api_to
 
 
+_TOPOLOGY_LOCK = threading.Lock()
+_TOPOLOGY_CACHE: dict[
+    tuple[str, str], tuple[float, list[tuple[str, str, list[str]]]]
+] = {}
+_TOPOLOGY_TTL_SECONDS = 3600.0
+
+
+def _get_org_topology(
+    *,
+    oid: str,
+    api_config: GmesApiConfig,
+    api_client_factory,
+    deadline: float,
+) -> list[tuple[str, str, list[str]]]:
+    """Return cached (schedule_group_id, facility_code, wip_line_ids) for one org."""
+    cache_key = (api_config.base_url or "", oid)
+    now = time.monotonic()
+    with _TOPOLOGY_LOCK:
+        cached = _TOPOLOGY_CACHE.get(cache_key)
+        if cached is not None and cached[0] > now:
+            return cached[1]
+
+    client = api_client_factory(api_config)
+    groups = client.discover_schedule_groups(oid)
+    fa_groups = [g for g in groups if "FA" in (g.get("facility_code") or "").upper()]
+    selected_groups = fa_groups or groups
+    topology: list[tuple[str, str, list[str]]] = []
+
+    def _load_lines(grp: dict[str, Any]) -> tuple[str, str, list[str]]:
+        gid = grp["schedule_group_id"]
+        fac = grp["facility_code"]
+        lines = api_client_factory(api_config).discover_wip_lines(gid)
+        return gid, fac, [ln["wip_line_id"] for ln in lines]
+
+    if len(selected_groups) <= 1:
+        for grp in selected_groups:
+            if time.perf_counter() >= deadline:
+                break
+            topology.append(_load_lines(grp))
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(selected_groups))) as gpool:
+            futs = [gpool.submit(_load_lines, grp) for grp in selected_groups]
+            for fut in as_completed(futs):
+                topology.append(fut.result())
+
+    if topology:
+        with _TOPOLOGY_LOCK:
+            _TOPOLOGY_CACHE[cache_key] = (
+                time.monotonic() + _TOPOLOGY_TTL_SECONDS,
+                topology,
+            )
+    return topology
+
+
 def _fetch_org_complementary_api(
     *,
     oid: str,
@@ -62,27 +117,30 @@ def _fetch_org_complementary_api(
     source_line_ids: set[str],
     deadline: float,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    client = api_client_factory(api_config)
     ps_out: list[dict[str, Any]] = []
     pw_out: list[dict[str, Any]] = []
     if time.perf_counter() >= deadline:
         return ps_out, pw_out
-    groups = client.discover_schedule_groups(oid)
-    fa_groups = [g for g in groups if "FA" in (g.get("facility_code") or "").upper()]
-    selected_groups = fa_groups or groups
-    for grp in selected_groups:
+    topology = _get_org_topology(
+        oid=oid,
+        api_config=api_config,
+        api_client_factory=api_client_factory,
+        deadline=deadline,
+    )
+    for gid, fac, all_line_ids in topology:
         if time.perf_counter() >= deadline:
             break
-        gid = grp["schedule_group_id"]
-        fac = grp["facility_code"]
-        lines = client.discover_wip_lines(gid)
-        line_ids = [ln["wip_line_id"] for ln in lines]
-        if source_line_ids:
-            line_ids = [lid for lid in line_ids if lid in source_line_ids]
+        line_ids = (
+            [lid for lid in all_line_ids if lid in source_line_ids]
+            if source_line_ids
+            else all_line_ids
+        )
         if not line_ids or time.perf_counter() >= deadline:
             continue
-        ps_out.extend(
-            client.fetch_production_status(
+        # Fetch production-status and pom-workorder-results concurrently
+        with ThreadPoolExecutor(max_workers=2) as ep_pool:
+            ps_fut = ep_pool.submit(
+                api_client_factory(api_config).fetch_production_status,
                 org_id=oid,
                 schedule_group_id=gid,
                 facility_code=fac,
@@ -90,16 +148,14 @@ def _fetch_org_complementary_api(
                 from_date=api_from,
                 to_date=api_to,
             )
-        )
-        if time.perf_counter() >= deadline:
-            break
-        pw_out.extend(
-            client.fetch_pom_workorder_results(
+            pw_fut = ep_pool.submit(
+                api_client_factory(api_config).fetch_pom_workorder_results,
                 wip_line_ids=line_ids,
                 from_date=api_from,
                 to_date=api_to,
             )
-        )
+            ps_out.extend(ps_fut.result())
+            pw_out.extend(pw_fut.result())
     return ps_out, pw_out
 
 
@@ -266,7 +322,7 @@ def process_gmes_collection(
                 discovered = api_client_factory(a_cfg).discover_organizations()
                 target_org_ids = [o["organization_id"] for o in discovered]
 
-            max_workers = min(4, max(1, len(target_org_ids)))
+            max_workers = min(8, max(1, len(target_org_ids)))
             org_errors: list[GmesError] = []
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
                 futures = {
@@ -303,6 +359,18 @@ def process_gmes_collection(
             if not api_ps_rows and not api_pw_rows and org_errors:
                 raise org_errors[0]
 
+            # Deduplicate API rows by workorder so unit row_count reflects
+            # distinct Workorders rather than summing both endpoints.
+            preview_rec = reconcile_gmes_channels(
+                rpa_lots=rpa_outcome.search_rows,
+                api_prod_status_rows=api_ps_rows,
+                api_pom_wo_rows=api_pw_rows,
+                rpa_available=True,
+                api_available=True,
+            )
+            dedup_wo_count = int(
+                preview_rec.summary["api_coverage"]["total_api_workorders"]
+            )
             api_key, api_sha, api_size = write_gmes_artifact(
                 storage_root,
                 col_id,
@@ -319,7 +387,7 @@ def process_gmes_collection(
                 to_date=api_to,
                 state="done",
                 attempts=1,
-                row_count=len(api_ps_rows) + len(api_pw_rows),
+                row_count=dedup_wo_count,
                 source_sha256=api_sha,
                 artifact_sha256=api_sha,
                 artifact_key=api_key,

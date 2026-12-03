@@ -188,10 +188,15 @@ export class GmesService {
   getCollection(id: string) {
     return this.http.get<GmesCollection>(`${this.base}/collections/${encodeURIComponent(id)}`);
   }
-  productionFacts(id: string, page = 1, pageSize = 25) {
+  productionFacts(id: string, page = 1, pageSize = 50, matchedOnly = true) {
     return this.http.get<GmesProductionFactPage>(
       `${this.base}/collections/${encodeURIComponent(id)}/production-facts`,
-      { params: new HttpParams().set('page', page).set('page_size', pageSize) }
+      {
+        params: new HttpParams()
+          .set('page', page)
+          .set('page_size', pageSize)
+          .set('matched_only', matchedOnly),
+      }
     );
   }
   cancel(id: string) {

@@ -23,6 +23,13 @@
         · {{ i18n.t('gmesSync.rpaChannel') }}: <span class="technical">{{ col.rpa_state }}</span>
         · {{ i18n.t('gmesSync.apiChannel') }}: <span class="technical">{{ col.api_state }}</span>
       </p>
+      @if (col.reconciliation_summary; as rec) {
+        <p>
+          <strong>{{ i18n.t('gmesSync.kpiLots') }}: {{ rec.oqc_coverage.total_rpa_lots }}</strong>
+          · {{ i18n.t('gmesSync.wosWithOqc', { count: rec.api_coverage.matched_with_rpa }) }}
+          · {{ i18n.t('gmesSync.wosWithoutOqc', { count: rec.api_coverage.api_only_without_oqc_lot }) }}
+        </p>
+      }
       @if (col.error_code) {
         <p class="error" role="alert"><span class="technical">{{ col.error_code }}</span></p>
       }
@@ -81,14 +88,27 @@
       </syn-responsive-table>
     }
 
-    @if (facts().length) {
+    @if (facts().length || !matchedOnly()) {
+      <section>
+        <label for="gmes-matched-only">
+          <input
+            id="gmes-matched-only"
+            type="checkbox"
+            [checked]="matchedOnly()"
+            (change)="toggleMatchedOnly($any($event.target).checked)"
+          />
+          {{ i18n.t('gmesSync.filterMatchedOnly') }} ({{ factsTotal() }})
+        </label>
+      </section>
       <syn-responsive-table [label]="i18n.t('gmesSync.productionFacts')">
         <table>
           <thead>
             <tr>
               <th scope="col">Workorder</th>
               <th scope="col">{{ i18n.t('gmesSync.org') }}</th>
+              <th scope="col">WO Qty</th>
               <th scope="col">Finish Qty</th>
+              <th scope="col">Complete Qty</th>
               <th scope="col">OQC RSLT (API)</th>
               <th scope="col">{{ i18n.t('nfp.status') }}</th>
             </tr>
@@ -98,7 +118,9 @@
               <tr>
                 <td class="technical">{{ f.workorder_number }}</td>
                 <td>{{ f.external_organization }}</td>
+                <td>{{ f.wo_qty ?? '-' }}</td>
                 <td>{{ f.finish_qty ?? '-' }}</td>
+                <td>{{ f.complete_qty ?? '-' }}</td>
                 <td class="technical">{{ f.oqc_rslt_raw ?? '-' }}</td>
                 <td class="technical">{{ f.reconciliation_status }}</td>
               </tr>
