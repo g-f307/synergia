@@ -486,3 +486,123 @@ def test_gmes_cancel_lease_recovery_schedule_edit_fingerprint_and_api_degradatio
     )
     assert v2_facts["total"] == 1
     assert float(v2_facts["items"][0]["finish_qty"]) == 999.0
+
+
+def test_gmes_api_preflight_probe_degrades_to_rpa_only_and_recovers_to_hybrid(
+    nfp_dataset,  # noqa: F811
+) -> None:
+    """API functional probe runs before RPA: degrades to RPA-only on failure,
+    and automatically returns to hybrid RPA + API when the API recovers."""
+    nfp_repo, actor, org_a, _org_b, storage = nfp_dataset
+    repo = GmesRepository(nfp_repo.database_url)
+    with repo.connect() as c:
+        c.execute(
+            """INSERT INTO synergia.user_role_assignments (
+                user_id, role_id, organization_id
+            )
+            SELECT %s, r.id, %s FROM synergia.roles r
+            WHERE r.normalized_key = 'gestor'
+            ON CONFLICT DO NOTHING""",
+            (actor.user_id, org_a),
+        )
+        c.commit()
+
+    xlsx_bytes = build_workbook(rows=3)
+    events: list[str] = []
+    api_healthy = {"ok": False}
+
+    class _FlakyApiClient(_FakeGmesApiClient):
+        def discover_organizations(self) -> list[dict[str, str]]:
+            events.append("api_probe")
+            if not api_healthy["ok"]:
+                raise GmesError("gmes_timeout")
+            return super().discover_organizations()
+
+        def fetch_production_status(self, **kwargs):
+            events.append("api_data")
+            return super().fetch_production_status(**kwargs)
+
+    def _rpa(_cfg, *, from_date: date, to_date: date, organization: str = "ALL"):
+        events.append("rpa")
+        return GmesRpaOutcome(
+            manifest={
+                "schema_version": GMES_RPA_SCHEMA_VERSION,
+                "status": "ok",
+                "collected_at": datetime.now(UTC).isoformat(),
+                "organization": organization,
+                "period_from": from_date.isoformat(),
+                "period_to": to_date.isoformat(),
+                "searched_rows": 1,
+                "xlsx_filename": "total-decision.xlsx",
+                "xlsx_sha256": digest(xlsx_bytes),
+                "discovered_organizations": ["NW1"],
+                "source_org_ids": ["220922"],
+            },
+            xlsx_bytes=xlsx_bytes,
+            search_rows=[
+                {
+                    "ORG_CODE": "NW1",
+                    "WO_NAME": "WO-SYN-0001",
+                    "TOTAL_DECISION_RESULT": "OK",
+                }
+            ],
+            awaiting_authentication=False,
+        )
+
+    # 1. API unstable -> probe fails first, skips API fan-out, completes RPA-only.
+    repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 4, 10),
+        to_date=date(2026, 4, 10),
+    )
+    res_rpa_only = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w-probe-1"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True, base_url="https://gmes.example.invalid", token="tok"
+        ),
+        rpa_runner=_rpa,
+        api_client_factory=_FlakyApiClient,
+    )
+    assert events == ["api_probe", "rpa"]
+    assert res_rpa_only["state"] == "completed"
+    assert res_rpa_only["rpa_state"] == "done"
+    assert res_rpa_only["api_state"] == "failed"
+    assert res_rpa_only["execution_id"] is not None
+    cov1 = res_rpa_only["reconciliation_summary"]["technical_coverage"]
+    assert cov1["api_probe_ok"] is False
+    assert cov1["api_probe_error"] == "gmes_timeout"
+    assert cov1["hybrid_complete"] is False
+
+    # 2. API recovers -> probe succeeds first, automatically runs hybrid RPA + API.
+    events.clear()
+    api_healthy["ok"] = True
+    repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 4, 11),
+        to_date=date(2026, 4, 11),
+    )
+    res_hybrid = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w-probe-2"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True, base_url="https://gmes.example.invalid", token="tok"
+        ),
+        rpa_runner=_rpa,
+        api_client_factory=_FlakyApiClient,
+    )
+    assert events[0] == "api_probe"
+    assert events[1] == "rpa"
+    assert "api_data" in events
+    assert res_hybrid["state"] == "completed"
+    assert res_hybrid["rpa_state"] == "done"
+    assert res_hybrid["api_state"] == "done"
+    cov2 = res_hybrid["reconciliation_summary"]["technical_coverage"]
+    assert cov2["api_probe_ok"] is True
+    assert cov2["hybrid_complete"] is True

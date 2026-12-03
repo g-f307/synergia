@@ -408,3 +408,56 @@ def test_deploy_flow_required_app_services_includes_enabled_gmes_worker() -> Non
 
     wf.config["services"]["gmes-worker"]["environment"]["GMES_RPA_ENABLED"] = "false"
     assert wf.required_app_services() == ("backend", "web", "gerp-worker")
+
+
+def test_probe_gmes_api_functional_fail_fast_and_empty_catalog() -> None:
+    from app.gmes_worker import _probe_gmes_api_functional
+
+    seen_cfgs: list[GmesApiConfig] = []
+
+    class _OkClient:
+        def __init__(self, cfg: GmesApiConfig) -> None:
+            seen_cfgs.append(cfg)
+
+        def discover_organizations(self) -> list[dict[str, str]]:
+            return [{"organization_id": "220922", "organization_name": "NW1"}]
+
+    class _EmptyClient:
+        def __init__(self, _cfg: GmesApiConfig) -> None:
+            pass
+
+        def discover_organizations(self) -> list[dict[str, str]]:
+            return []
+
+    class _TimeoutClient:
+        def __init__(self, _cfg: GmesApiConfig) -> None:
+            pass
+
+        def discover_organizations(self) -> list[dict[str, str]]:
+            raise GmesError("gmes_timeout")
+
+    cfg = GmesApiConfig(
+        enabled=True,
+        base_url="https://gmes.example.invalid",
+        token="tok",
+        read_timeout=60,
+        attempts=3,
+    )
+    ok, orgs, err, _ms = _probe_gmes_api_functional(
+        cfg, _OkClient, probe_timeout_seconds=7
+    )
+    assert ok is True
+    assert err is None
+    assert len(orgs) == 1
+    assert seen_cfgs[0].attempts == 1
+    assert seen_cfgs[0].read_timeout == 7
+
+    ok2, orgs2, err2, _ms2 = _probe_gmes_api_functional(cfg, _EmptyClient)
+    assert ok2 is False
+    assert orgs2 == []
+    assert err2 == "gmes_catalog_empty"
+
+    ok3, orgs3, err3, _ms3 = _probe_gmes_api_functional(cfg, _TimeoutClient)
+    assert ok3 is False
+    assert orgs3 == []
+    assert err3 == "gmes_timeout"

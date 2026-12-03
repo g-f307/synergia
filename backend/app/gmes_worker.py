@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -53,11 +55,66 @@ def _resolve_api_window(
     return api_from, api_to
 
 
+_SAFE_ORG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_BRACKET_ORG_RE = re.compile(r"^\[([A-Za-z0-9._-]+)\]")
+
+
+def _extract_org_code(name: str | None, fallback: str) -> str:
+    raw = (name or "").strip()
+    if raw:
+        m = _BRACKET_ORG_RE.match(raw)
+        if m:
+            return m.group(1)
+        if _SAFE_ORG_RE.match(raw):
+            return raw
+    return fallback
+
+
 _TOPOLOGY_LOCK = threading.Lock()
 _TOPOLOGY_CACHE: dict[
     tuple[str, str], tuple[float, list[tuple[str, str, list[str]]]]
 ] = {}
 _TOPOLOGY_TTL_SECONDS = 3600.0
+
+
+def _probe_gmes_api_functional(
+    api_config: GmesApiConfig,
+    api_client_factory,
+    *,
+    probe_timeout_seconds: int | None = None,
+) -> tuple[bool, list[dict[str, str]], str | None, int]:
+    """Test GMES API with a real functional data request (not /health).
+
+    Calls POST /api/v1/gmes/org-combo via discover_organizations() using a
+    single fail-fast attempt and bounded timeout. If it returns non-empty
+    organizations, the collection keeps the hybrid RPA + API flow; otherwise
+    the worker degrades cleanly to RPA-only without waiting on API retries.
+    """
+    t0 = time.perf_counter()
+    if probe_timeout_seconds is not None:
+        timeout_sec = max(1, probe_timeout_seconds)
+    else:
+        raw_timeout = os.getenv("GMES_API_PROBE_TIMEOUT_SECONDS", "8").strip()
+        try:
+            timeout_sec = max(3, min(30, int(raw_timeout)))
+        except ValueError:
+            timeout_sec = 8
+    probe_cfg = replace(
+        api_config,
+        connect_timeout=min(api_config.connect_timeout, min(5, timeout_sec)),
+        read_timeout=min(api_config.read_timeout, timeout_sec),
+        attempt_deadline=min(api_config.attempt_deadline, timeout_sec),
+        attempts=1,
+    )
+    try:
+        discovered = api_client_factory(probe_cfg).discover_organizations()
+        if not discovered:
+            raise GmesError("gmes_catalog_empty")
+        return True, discovered, None, int((time.perf_counter() - t0) * 1000)
+    except GmesError as exc:
+        return False, [], exc.code, int((time.perf_counter() - t0) * 1000)
+    except Exception:
+        return False, [], "gmes_upstream", int((time.perf_counter() - t0) * 1000)
 
 
 def _get_org_topology(
@@ -204,6 +261,45 @@ def process_gmes_collection(
     if repo.is_collection_cancelled(col_id):
         return repo.get_collection(col_id)
 
+    # --- STEP 0 (PRE-FLIGHT): Functional GMES API probe (real data, not /health) ---
+    api_probe_ok: bool | None = None
+    api_probe_error: str | None = None
+    probed_orgs: list[dict[str, str]] = []
+    if a_cfg.enabled:
+        ok, probed_orgs, probe_err, probe_ms = _probe_gmes_api_functional(
+            a_cfg, api_client_factory
+        )
+        api_probe_ok = ok
+        api_probe_error = probe_err
+        if ok:
+            safe_log(
+                logging.INFO,
+                "gmes.api.probe_ok",
+                collection_id=str(col_id),
+                orgs_count=len(probed_orgs),
+                duration_ms=probe_ms,
+            )
+        else:
+            repo.record_unit(
+                collection_id=col_id,
+                channel="api",
+                unit_key=f"api:probe:{from_date.isoformat()}..{to_date.isoformat()}",
+                external_organization="ALL",
+                from_date=from_date,
+                to_date=to_date,
+                state="failed",
+                attempts=1,
+                error_code=probe_err or "gmes_upstream",
+                duration_ms=probe_ms,
+            )
+            safe_log(
+                logging.WARNING,
+                "gmes.api.probe_failed",
+                collection_id=str(col_id),
+                error_code=probe_err or "gmes_upstream",
+                duration_ms=probe_ms,
+            )
+
     # --- STEP 1 (PRIMARY): RPA Total Decision ---
     t_rpa = time.perf_counter()
     try:
@@ -307,9 +403,14 @@ def process_gmes_collection(
             or []
         },
     )
+    next_state = (
+        "collecting_api"
+        if (a_cfg.enabled and api_probe_ok is True and rpa_outcome.search_rows)
+        else "reconciling"
+    )
     if not repo.update_collection_progress(
         col_id,
-        state="collecting_api",
+        state=next_state,
         rpa_state="done",
         source_organizations=rpa_outcome.manifest.get("discovered_organizations") or [],
         rpa_manifest=rpa_outcome.manifest,
@@ -326,8 +427,15 @@ def process_gmes_collection(
     api_orgs_expected = 0
     api_orgs_succeeded = 0
     api_orgs_failed = 0
-    org_id_to_code: dict[str, str] = {}
-    if a_cfg.enabled and not rpa_outcome.search_rows:
+    org_id_to_code: dict[str, str] = {
+        o["organization_id"]: _extract_org_code(
+            o.get("organization_name"), o["organization_id"]
+        )
+        for o in probed_orgs
+    }
+    if a_cfg.enabled and api_probe_ok is False:
+        api_state = "failed"
+    elif a_cfg.enabled and not rpa_outcome.search_rows:
         api_state = "skipped"
     elif a_cfg.enabled:
         t_api = time.perf_counter()
@@ -344,10 +452,18 @@ def process_gmes_collection(
                 str(lid) for lid in (rpa_outcome.manifest.get("source_line_ids") or [])
             }
             if not target_org_ids:
-                discovered = api_client_factory(a_cfg).discover_organizations()
+                discovered = (
+                    probed_orgs
+                    or api_client_factory(a_cfg).discover_organizations()
+                )
                 target_org_ids = [o["organization_id"] for o in discovered]
                 org_id_to_code.update(
-                    {o["organization_id"]: o["organization_name"] for o in discovered}
+                    {
+                        o["organization_id"]: _extract_org_code(
+                            o.get("organization_name"), o["organization_id"]
+                        )
+                        for o in discovered
+                    }
                 )
             for row in rpa_outcome.search_rows:
                 rid = str(row.get("ORG_ID") or "").strip()
@@ -513,6 +629,11 @@ def process_gmes_collection(
         api_available=(api_state == "done"),
         org_id_to_code=org_id_to_code,
     )
+    reconciliation.summary["technical_coverage"]["api_probe_ok"] = api_probe_ok
+    if api_probe_error is not None:
+        reconciliation.summary["technical_coverage"]["api_probe_error"] = (
+            api_probe_error
+        )
     reconciliation.summary["technical_coverage"]["api_orgs_expected"] = (
         api_orgs_expected
     )
