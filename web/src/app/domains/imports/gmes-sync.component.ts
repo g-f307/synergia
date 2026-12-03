@@ -72,6 +72,15 @@ export class GmesSyncComponent implements OnInit {
   readonly sourcesFailure = signal<ApiFailure | null>(null);
   readonly organizationId = signal('');
   readonly status = signal<GmesSyncStatus | null>(null);
+  readonly schedulePeriod = computed(() => {
+    const current = this.status();
+    if (!current) return '';
+    const { window_from: from, window_to: to } = current;
+    const format = new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'UTC',
+    });
+    return format.format(new Date(from)) + '–' + format.format(new Date(to));
+  });
   readonly collections = signal<GmesCollection[]>([]);
   readonly queuedCollectionId = signal<string | null>(null);
   readonly failure = signal<ApiFailure | null>(null);
