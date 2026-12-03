@@ -24,14 +24,6 @@
         </div>
 
         <div class="gmes-progress-meta">
-          <span>
-            {{ i18n.t('gmesSync.rpaChannel') }}:
-            <strong class="technical">{{ running.rpa_state }}</strong>
-          </span>
-          <span>
-            {{ i18n.t('gmesSync.apiChannel') }}:
-            <strong class="technical">{{ running.api_state }}</strong>
-          </span>
           <span class="technical">
             {{ i18n.t('gmesSync.periodRange', { from: running.from_date, to: running.to_date }) }}
           </span>
@@ -150,15 +142,18 @@
           </div>
           @if (latestCollection()?.reconciliation_summary; as rec) {
             <strong>{{ i18n.formatNumber(rec.oqc_coverage.total_rpa_lots) }}</strong>
-            <small>
-              {{
-                i18n.t('gmesSync.reconciliationCounts', {
-                  matched: rec.api_coverage.matched_with_rpa,
-                  apiOnly: rec.api_coverage.api_only_without_oqc_lot,
-                  conflicts: rec.conflicts.oqc_rslt_masked_by_api
-                })
-              }}
-            </small>
+            @if (rec.api_coverage.total_api_workorders > 0) {
+              <small>
+                {{
+                  i18n.t('gmesSync.reconciliationCounts', {
+                    matched: rec.api_coverage.matched_with_rpa,
+                    apiOnly: rec.api_coverage.api_only_without_oqc_lot
+                  })
+                }}
+              </small>
+            } @else {
+              <small>{{ latestCollection()!.from_date }} — {{ latestCollection()!.to_date }}</small>
+            }
           } @else {
             <strong>{{ i18n.t('common.notAvailable') }}</strong>
             <small>{{ i18n.t('gmesSync.awaitingCollection') }}</small>
@@ -187,11 +182,9 @@
           </div>
           @if (config(); as cfg) {
             <strong class="metric-text">
-              RPA: {{ cfg.rpa_enabled ? i18n.t('gmesSync.channelEnabled') : i18n.t('gmesSync.channelDisabled') }}
+              {{ cfg.available ? i18n.t('gmesSync.channelEnabled') : i18n.t('gmesSync.channelDisabled') }}
             </strong>
-            <small>
-              API: {{ cfg.api_enabled ? i18n.t('gmesSync.channelEnabled') : i18n.t('gmesSync.channelDisabled') }}
-            </small>
+            <small>{{ current.window_from }} — {{ current.window_to }}</small>
           } @else {
             <strong class="metric-text">{{ i18n.t('common.notAvailable') }}</strong>
             <small>{{ current.window_from }} — {{ current.window_to }}</small>
@@ -306,7 +299,7 @@
                 <a class="gmes-run-row" [routerLink]="['/integrations/gmes-oqc/collections', col.id]">
                   <span>
                     <strong>{{ col.from_date }} — {{ col.to_date }}</strong>
-                    <small class="technical">RPA: {{ col.rpa_state }} · API: {{ col.api_state }}</small>
+                    <small>{{ date(col.updated_at) }}</small>
                   </span>
                   <span class="status-pill" [attr.data-state]="stateBadgeTone(col.state)">
                     {{ stateLabel(col.state) }}

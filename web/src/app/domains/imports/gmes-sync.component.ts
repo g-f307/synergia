@@ -356,7 +356,7 @@ export class GmesSyncComponent implements OnInit {
   }
 
   stateBadgeTone(state: GmesCollectionState): 'completed' | 'active' | 'failed' | 'neutral' {
-    if (state === 'completed') return 'completed';
+    if (state === 'completed' || state === 'completed_with_errors') return 'completed';
     if (ACTIVE_STATES.has(state)) return 'active';
     if (state === 'cancelled') return 'neutral';
     return 'failed';
