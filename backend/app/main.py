@@ -19,6 +19,7 @@ from app.errors import install_error_handlers
 from app.execution_monitoring import router as monitoring_router
 from app.feedback import router as feedback_router
 from app.gerp_routes import router as gerp_router
+from app.gmes_routes import router as gmes_router
 from app.http_security import HttpSecurityConfig, HttpSecurityMiddleware
 from app.imports import router as imports_router
 from app.nfp_routes import router as nfp_router
@@ -42,7 +43,7 @@ def create_app() -> FastAPI:
     initialize_assistance_telemetry()
     application = FastAPI(
         title="SYNERGIA API",
-        version="0.26.0",
+        version="0.27.0",
         description=(
             "Contratos estáveis para importação, acompanhamento, consultas, "
             "pendências, relatórios, notificações, reprocessamento, identidade "
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     application.include_router(imports_router)
     application.include_router(nfp_router)
     application.include_router(gerp_router)
+    application.include_router(gmes_router)
     # Register /executions/summary before the dynamic /executions/{execution_id}.
     application.include_router(monitoring_router)
     application.include_router(queries_router)

@@ -24,7 +24,8 @@ IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 MIGRATION_NAME = re.compile(r"[0-9]{4}_[a-z0-9_]+\.sql")
 GERP_WORKER = "gerp-worker"
-DEDICATED_WORKERS = ("nfp-worker", GERP_WORKER)
+GMES_WORKER = "gmes-worker"
+DEDICATED_WORKERS = ("nfp-worker", GERP_WORKER, GMES_WORKER)
 CORE_IMAGES = {"backend", "web", "postgres"}
 INSPECT_RUNTIME = (
     '{"image":{{json .Image}},"environment":{{json .Config.Env}},'
@@ -48,7 +49,13 @@ class ApplyWorkflow:
             kwargs["input_text"] = input_text
         return self.runner.run(args, **kwargs)
 
-    def inventory(self, *, allow_operations=False, allow_gerp_worker=False):
+    def inventory(
+        self,
+        *,
+        allow_operations=False,
+        allow_gerp_worker=False,
+        allow_gmes_worker=False,
+    ):
         report = self.deployment.precheck()
         containers = {}
         self.active_operations = []
@@ -64,6 +71,7 @@ class ApplyWorkflow:
                     "config-check",
                 }
                 or (item["Service"] == GERP_WORKER and not allow_gerp_worker)
+                or (item["Service"] == GMES_WORKER and not allow_gmes_worker)
                 or item.get("OneOff", "").lower() == "true"
             ):
                 self.active_operations.append(item)
@@ -124,10 +132,14 @@ class ApplyWorkflow:
 
     def required_app_services(self):
         services = self.config["services"]
+        required = ["backend", "web"]
         gerp_env = services.get(GERP_WORKER, {}).get("environment", {})
         if gerp_env.get("GERP_RPA_ENABLED", "").strip().lower() == "true":
-            return ("backend", "web", GERP_WORKER)
-        return ("backend", "web")
+            required.append(GERP_WORKER)
+        gmes_env = services.get(GMES_WORKER, {}).get("environment", {})
+        if gmes_env.get("GMES_RPA_ENABLED", "").strip().lower() == "true":
+            required.append(GMES_WORKER)
+        return tuple(required)
 
     def inspect_image(self, reference, *, revision=None):
         info = parse_json(
@@ -633,7 +645,10 @@ class ApplyWorkflow:
 
     def verify(self, images, migrations):
         required = self.required_app_services()
-        self.inventory(allow_gerp_worker=GERP_WORKER in required)
+        self.inventory(
+            allow_gerp_worker=GERP_WORKER in required,
+            allow_gmes_worker=GMES_WORKER in required,
+        )
         for name in ("postgres", *required):
             if (
                 name not in self.containers
@@ -659,13 +674,14 @@ class ApplyWorkflow:
                 raise DeploymentError(
                     f"verification: {name} published ports differ from release"
                 )
-        if "nfp-worker" in images and "nfp-worker" in self.containers:
-            if self.containers["nfp-worker"]["State"] == "running":
-                runtime = self.runtime(self.containers["nfp-worker"])
-                if runtime["image"] != images["nfp-worker"]:
-                    raise DeploymentError(
-                        "verification: nfp-worker image differs from candidate"
-                    )
+        for worker_name in ("nfp-worker", "gmes-worker"):
+            if worker_name in images and worker_name in self.containers:
+                if self.containers[worker_name]["State"] == "running":
+                    runtime = self.runtime(self.containers[worker_name])
+                    if runtime["image"] != images[worker_name]:
+                        raise DeploymentError(
+                            f"verification: {worker_name} image differs from candidate"
+                        )
         if self.ledger() != migrations:
             raise DeploymentError(
                 "verification: migration history differs from release"
@@ -704,7 +720,7 @@ class ApplyWorkflow:
         )
 
     def verify_active(self):
-        report = self.inventory(allow_gerp_worker=True)
+        report = self.inventory(allow_gerp_worker=True, allow_gmes_worker=True)
         if report["operation"] and report["operation"]["status"] in {
             "running",
             "uncertain",

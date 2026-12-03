@@ -203,6 +203,22 @@ na rede autorizada; não registrar token real em repositório ou evidência.
 | `NFP_MAX_BYTES` | backend e nfp-worker | 10485760 | Tamanho descompactado por resposta; positivo, no máximo 10 MiB. |
 | `NFP_ATTEMPTS` | backend e nfp-worker | 3 | Inteiro de 1 a 3 tentativas persistidas por unidade/rodada. |
 | `NFP_RETRY_AFTER_LIMIT` | backend e nfp-worker | 60 | Segundos positivos, finitos, no máximo 300; não antecipa Retry-After. |
+| `GMES_RPA_ENABLED` | backend e gmes-worker | false | Somente true/false; habilita a coleta principal RPA Total Decision e os endpoints de acionamento `/integrations/gmes-oqc/*` (fail-closed quando false). |
+| `GMES_RPA_COMMAND` | gmes-worker | `python /opt/synergia/integrations/gmes-oqc/collect.py` | Comando executado pelo worker para rodar o coletor RPA e gerar o XLSX + manifesto `gmes-rpa@1.0.0`. |
+| `GMES_RPA_TIMEOUT_SECONDS` | gmes-worker | 600 | Prazo máximo em segundos por execução do coletor RPA no worker (encerra o grupo de processos ao expirar). |
+| `GMES_RPA_CONFIG_DIR` | Somente overlay `docker-compose.gmes-rpa.yml` | vazio | Diretório privado opcional contendo `.env` do coletor GMES/OQC, montado somente para leitura em `/run/synergia-gmes-oqc`. |
+| `GMES_API_ENABLED` | backend e gmes-worker | false | Somente true/false; habilita o canal complementar da API GMES Local (5 rotas fechadas). |
+| `GMES_API_BASE_URL` | backend e gmes-worker | vazio | Origem HTTPS (ou HTTP explicitamente aprovada) do gateway GMES Local, sem credenciais. |
+| `GMES_API_TOKEN` | backend e gmes-worker | vazio | Segredo Bearer da API GMES Local; obrigatório quando `GMES_API_ENABLED=true`. |
+| `GMES_API_HTTP_APPROVED_ORIGIN` | backend e gmes-worker | vazio | Origem HTTP exata autorizada pela TI quando `GMES_API_BASE_URL` usa `http://`. |
+| `GMES_API_MAX_DAYS` | backend e gmes-worker | 7 | Dias por partição da consulta (1 a 7). |
+| `GMES_API_CONNECT_TIMEOUT` | backend e gmes-worker | 5 | Tempo máximo de conexão em segundos (1 a 30). |
+| `GMES_API_READ_TIMEOUT` | backend e gmes-worker | 60 | Tempo máximo de leitura em segundos (5 a 180). |
+| `GMES_API_ATTEMPT_DEADLINE` | backend e gmes-worker | 90 | Prazo por tentativa em segundos (10 a 300). |
+| `GMES_API_MAX_BYTES` | backend e gmes-worker | 10485760 | Tamanho máximo da resposta em bytes (1 KiB a 64 MiB). |
+| `GMES_API_MAX_ROWS` | backend e gmes-worker | 100000 | Quantidade máxima de linhas por resposta (100 a 500.000). |
+| `GMES_API_ATTEMPTS` | backend e gmes-worker | 3 | Número máximo de tentativas (1 a 5). |
+| `GMES_API_RETRY_AFTER_LIMIT` | backend e gmes-worker | 60 | Limite de espera para Retry-After em segundos (1 a 120). |
 | `NFP_COLLECTION_MAX_BYTES` | backend e nfp-worker | 134217728 | Limite agregado minimizado; inteiro positivo de até 512 MiB. |
 | `NFP_COLLECTION_MAX_ROWS` | backend e nfp-worker | 100000 | Limite agregado de registros; inteiro positivo de até 500.000. |
 

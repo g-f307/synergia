@@ -3,6 +3,7 @@ const INTERNAL_DESTINATIONS = [
   '/imports',
   '/integrations/nfp',
   '/integrations/gerp',
+  '/integrations/gmes-oqc',
   '/executions',
   '/search',
   '/workorders',

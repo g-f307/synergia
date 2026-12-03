@@ -37,6 +37,7 @@ export class AppComponent {
     { label: 'navigation.newImport', route: '/imports/new', permission: 'import.create', icon: 'spreadsheet.svg', implemented: true },
     { label: 'nfpSync.title', route: '/integrations/nfp', permission: 'import.read', icon: 'data-source.svg', implemented: true },
     { label: 'gerpSync.title', route: '/integrations/gerp', permission: 'import.read', icon: 'data-source.svg', implemented: true },
+    { label: 'gmesSync.title', route: '/integrations/gmes-oqc', permission: 'import.read', icon: 'data-source.svg', implemented: true },
     { label: 'navigation.executions', route: '/executions', permission: 'execution.read', icon: 'run.svg', implemented: true },
     { label: 'navigation.search', route: '/search', permission: 'business.read', icon: 'search.svg', implemented: true },
     { label: 'navigation.pending', route: '/pending-items', permission: 'pending.read', icon: 'queue.svg', implemented: true },
@@ -112,6 +113,7 @@ export class AppComponent {
     const path = url.split('?')[0];
     if (path === '/integrations/nfp' || path.startsWith('/integrations/nfp/')) return { label: 'nfpSync.title', icon: 'data-source.svg', hideBreadcrumbs: true };
     if (path === '/integrations/gerp' || path.startsWith('/integrations/gerp/')) return { label: 'gerpSync.title', icon: 'data-source.svg', hideBreadcrumbs: true };
+    if (path === '/integrations/gmes-oqc' || path.startsWith('/integrations/gmes-oqc/')) return { label: 'gmesSync.title', icon: 'data-source.svg', hideBreadcrumbs: true };
     if (path.startsWith('/feedback')) return { label: path.startsWith('/feedback/triage') ? 'feedback.triage' : path === '/feedback/new' ? 'feedback.send' : 'feedback.own', icon: 'mail.svg', hideBreadcrumbs: true };
     if (path === '/dashboard/related/workorders') return { label: 'dashboard.workorders', icon: 'production.svg', hideBreadcrumbs: true };
     if (path.startsWith('/workorders/')) return { label: 'dashboard.workorders', icon: 'production.svg', detail: decodeURIComponent(path.slice('/workorders/'.length)), hideBreadcrumbs: true };

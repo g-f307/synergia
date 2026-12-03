@@ -73,6 +73,23 @@ x-nfp-environment: &nfp-environment
   NFP_COLLECTION_MAX_BYTES: ${NFP_COLLECTION_MAX_BYTES:-134217728}
   NFP_COLLECTION_MAX_ROWS: ${NFP_COLLECTION_MAX_ROWS:-100000}
 
+x-gmes-environment: &gmes-environment
+  GMES_RPA_ENABLED: ${GMES_RPA_ENABLED:-false}
+  GMES_RPA_COMMAND: ${GMES_RPA_COMMAND:-}
+  GMES_RPA_TIMEOUT_SECONDS: ${GMES_RPA_TIMEOUT_SECONDS:-600}
+  GMES_API_ENABLED: ${GMES_API_ENABLED:-false}
+  GMES_API_BASE_URL: ${GMES_API_BASE_URL:-}
+  GMES_API_TOKEN: ${GMES_API_TOKEN:-}
+  GMES_API_HTTP_APPROVED_ORIGIN: ${GMES_API_HTTP_APPROVED_ORIGIN:-}
+  GMES_API_MAX_DAYS: ${GMES_API_MAX_DAYS:-7}
+  GMES_API_CONNECT_TIMEOUT: ${GMES_API_CONNECT_TIMEOUT:-5}
+  GMES_API_READ_TIMEOUT: ${GMES_API_READ_TIMEOUT:-60}
+  GMES_API_ATTEMPT_DEADLINE: ${GMES_API_ATTEMPT_DEADLINE:-90}
+  GMES_API_MAX_BYTES: ${GMES_API_MAX_BYTES:-10485760}
+  GMES_API_MAX_ROWS: ${GMES_API_MAX_ROWS:-100000}
+  GMES_API_ATTEMPTS: ${GMES_API_ATTEMPTS:-3}
+  GMES_API_RETRY_AFTER_LIMIT: ${GMES_API_RETRY_AFTER_LIMIT:-60}
+
 # Public e-mail settings: enough for the API to report the provider state.
 x-email-environment: &email-environment
   EMAIL_DELIVERY_ENABLED: ${EMAIL_DELIVERY_ENABLED:-false}
@@ -160,6 +177,11 @@ services:
       GERP_RPA_ENABLED: ${GERP_RPA_ENABLED:-${GERP_RPA_CONFIG_DIR:+true}}
       RATE_LIMIT_AI_QUALITY_GENERATE_LIMIT: ${RATE_LIMIT_AI_QUALITY_GENERATE_LIMIT:-3}
       RATE_LIMIT_AI_QUALITY_GENERATE_WINDOW_SECONDS: ${RATE_LIMIT_AI_QUALITY_GENERATE_WINDOW_SECONDS:-300}
+      GMES_RPA_ENABLED: ${GMES_RPA_ENABLED:-false}
+      GMES_API_ENABLED: ${GMES_API_ENABLED:-false}
+      GMES_API_BASE_URL: ${GMES_API_BASE_URL:-}
+      GMES_API_TOKEN: ${GMES_API_TOKEN:-}
+      GMES_API_HTTP_APPROVED_ORIGIN: ${GMES_API_HTTP_APPROVED_ORIGIN:-}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
@@ -227,6 +249,29 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  gmes-worker:
+    profiles: [gmes]
+    image: synergia-gmes-worker:${SYNERGIA_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: integrations/gmes-oqc/Dockerfile
+    command: ["python", "-m", "app.gmes_worker"]
+    init: true
+    environment:
+      <<: [*common-backend-environment, *runtime-db-environment, *gmes-environment]
+      TZ: ${GMES_RPA_TIMEZONE:-America/Manaus}
+      GMES_RPA_TIMEZONE: ${GMES_RPA_TIMEZONE:-America/Manaus}
+      SYNERGIA_ENTRYPOINT_MODE: worker
+      GMES_RPA_COMMAND: ${GMES_RPA_COMMAND:-python /opt/synergia/integrations/gmes-oqc/collect.py}
+    volumes:
+      - synergia-application-data:/var/lib/synergia
     depends_on:
       postgres:
         condition: service_healthy

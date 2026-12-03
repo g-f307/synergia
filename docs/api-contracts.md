@@ -1,6 +1,6 @@
 # Contratos da API
 
-A entrega de rotinas de relatórios por e-mail (#254) acrescenta os endpoints sob `/reports/schedules` (todos exigindo `report.schedule.manage`, `report.read`, `report.generate` e `report.export` na organização ativa):
+A API `0.27.0` (entrega de rotinas de relatórios por e-mail, #254) acrescenta os endpoints sob `/reports/schedules` (todos exigindo `report.schedule.manage`, `report.read`, `report.generate` e `report.export` na organização ativa; migrations `0048`–`0050`):
 - `GET /reports/schedules/options`: retorna organizações autorizadas, tipos de relatório (`workorder_consolidated`, `oqc_summary`), formatos (`csv`, `json`) e políticas.
 - `GET /reports/schedules/recipients?organization_id=<UUID>`, `POST /reports/schedules/recipients` (`201`) e `POST /reports/schedules/recipients/revoke`: listam, autorizam e revogam destinatários por organização.
 - `GET /reports/schedules?organization_id=<UUID>&page=1&page_size=25` e `POST /reports/schedules` (`201`): listam e criam rotinas com revisões imutáveis e cálculo de `next_run_at` em UTC.
@@ -8,6 +8,24 @@ A entrega de rotinas de relatórios por e-mail (#254) acrescenta os endpoints so
 - `POST /reports/schedules/{routine_id}/preview`: renderiza o template v16 e materializa o pacote imutável da prévia (anexos CSV/JSON + metadados, TTL de 24h) retornando `preview_id`, sem enfileirar envio.
 - `POST /reports/schedules/{routine_id}/run` (`202`): reserva execução imediata ou envio de teste idempotente por `request_id` (vinculável ao `preview_id` materializado para preservar bytes/hashes exatos), bloqueando com `409` quando há ocorrência ativa/`uncertain` ou prévia expirada/alterada/já consumida.
 - `GET /reports/schedules/{routine_id}/occurrences?page=1&page_size=25` e `GET /reports/schedules/{routine_id}/occurrences/{occurrence_id}/attachments/{report_type}`: expõem histórico paginado e download dos anexos imutáveis com `X-Content-Type-Options: nosniff` e `ETag` SHA-256.
+
+A API `0.26.0` acrescenta a integração híbrida GMES/OQC (#249), com **RPA Total
+Decision como canal principal** e **API GMES Local como canal complementar**:
+`GET /integrations/gmes-oqc/configuration`, `GET /integrations/gmes-oqc/source-organizations`,
+`GET /integrations/gmes-oqc/synchronizations/organizations`,
+`GET/PUT /integrations/gmes-oqc/synchronizations/{organization_id}`,
+`POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` (`202`),
+`POST /integrations/gmes-oqc/rpa/trigger` (`202`),
+`GET /integrations/gmes-oqc/collections`,
+`GET /integrations/gmes-oqc/collections/{collection_id}`,
+`GET /integrations/gmes-oqc/collections/{collection_id}/production-facts`,
+`POST /integrations/gmes-oqc/collections/{collection_id}/cancel` (`200`),
+`POST /integrations/gmes-oqc/collections/{collection_id}/resume` (`202`) e
+`POST /integrations/gmes-oqc/collections/{collection_id}/replay` (`201`, offline).
+Ambos os canais iniciam desabilitados (`GMES_RPA_ENABLED=false`,
+`GMES_API_ENABLED=false`, fail-closed `503 gmes_rpa_disabled`), e a gestão da
+sincronização exige `import.create` e `import.read` no escopo da organização
+(alinhada ao GERP; migration aditiva `0047`). Ver [guia GMES/OQC](gmes-oqc-integration.md).
 
 A integração GERP OQC WIP Check (#242) acrescenta os endpoints sob `/integrations/gerp`:
 - `GET /integrations/gerp/organizations` (`import.read`): lista organizações ativas autorizadas.

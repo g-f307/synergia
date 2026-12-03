@@ -36,7 +36,7 @@ docker compose --project-name synergia --env-file /caminho/privado/synergia-conf
 - **Resultado esperado:** código 0 e evento `email_worker.completed`.
 - **Interpretação de falhas:** código 2 indica configuração inválida; código 1 indica indisponibilidade ou falha parcial.
 - **Próxima ação:** consultar contagens e logs sanitizados antes de habilitar execução periódica.
-- **Pré-condições:** canal autorizado, migrations `0001..0049` aplicadas e variáveis externas preenchidas.
+- **Pré-condições:** canal autorizado, migrations `0001..0050` aplicadas e variáveis externas preenchidas.
 - **Retenção de prévias:** o worker executa `purge_expired_previews()` a cada ciclo para remover prévias expiradas sem ocorrência vinculada, preservando os pacotes ligados ao histórico de envios.
 - **Entradas:** arquivo `.env` externo `0600` com `EMAIL_REPORT_PUBLIC_BASE_URL` e allowlists do provedor.
 - **Evidência permitida:** registrar data, revisão, código de saída e resumo sanitizado sem expor destinatários ou segredos.

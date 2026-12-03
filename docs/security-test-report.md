@@ -30,6 +30,19 @@ representam os casos positivos e negativos exigidos para cada papel.
 | `POST /integrations/gerp/sync/run` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
 | `POST /integrations/gerp/sync/cancel` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
 | `GET /integrations/gerp/wip-check` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/gmes-oqc/configuration` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/gmes-oqc/source-organizations` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/gmes-oqc/synchronizations/organizations` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `PUT /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/gmes-oqc/rpa/trigger` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `GET /integrations/gmes-oqc/collections` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/gmes-oqc/collections/{collection_id}` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
+| `GET /integrations/gmes-oqc/collections/{collection_id}/production-facts` | `business.read` | `org` | gestor, analista, operador, consulta | admin |
+| `POST /integrations/gmes-oqc/collections/{collection_id}/cancel` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/gmes-oqc/collections/{collection_id}/resume` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/gmes-oqc/collections/{collection_id}/replay` | `execution.reprocess + import.create` | `org` | gestor | admin, analista, operador, consulta |
 | `POST /auth/logout` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
 | `POST /auth/logout-all` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |
 | `GET /auth/sessions` | `session.revoke.own` | `own` | admin, gestor, analista, operador, consulta |  |

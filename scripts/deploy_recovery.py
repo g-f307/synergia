@@ -17,7 +17,14 @@ from deploy_common import (
     private_json,
     published_ports_match,
 )
-from deploy_flow import GERP_WORKER, IMAGE_ID, REVISION, ApplyWorkflow, valid_migrations
+from deploy_flow import (
+    GERP_WORKER,
+    GMES_WORKER,
+    IMAGE_ID,
+    REVISION,
+    ApplyWorkflow,
+    valid_migrations,
+)
 
 from app.deployment_environment import validate_deployment_environment
 
@@ -33,8 +40,9 @@ class RecoveryWorkflow(ApplyWorkflow):
         directory.mkdir(mode=0o700)
         config = copy.deepcopy(original)
         recorded_services = ["postgres", "backend", "web"]
-        if GERP_WORKER in runtime:
-            recorded_services.append(GERP_WORKER)
+        for worker in (GERP_WORKER, GMES_WORKER):
+            if worker in runtime:
+                recorded_services.append(worker)
         config["services"] = {
             name: runtime_service(config["services"][name], runtime[name], config)
             for name in recorded_services
@@ -91,10 +99,11 @@ class RecoveryWorkflow(ApplyWorkflow):
                 for name in ("postgres", *self.required_app_services())
             ):
                 raise ValueError
-            if GERP_WORKER in manifest["images"] and (
-                services[GERP_WORKER]["image"] != manifest["images"][GERP_WORKER]
-            ):
-                raise ValueError
+            for worker in (GERP_WORKER, GMES_WORKER):
+                if worker in manifest["images"] and (
+                    services[worker]["image"] != manifest["images"][worker]
+                ):
+                    raise ValueError
             if any(
                 self.config["volumes"][key]["name"] != expected
                 for key, expected in report["volumes"].items()
@@ -197,7 +206,7 @@ class RecoveryWorkflow(ApplyWorkflow):
         writers = [
             item["ID"]
             for name, item in self.containers.items()
-            if name in {"backend", "web", GERP_WORKER}
+            if name in {"backend", "web", GERP_WORKER, GMES_WORKER}
         ]
         if writers:
             self.run(

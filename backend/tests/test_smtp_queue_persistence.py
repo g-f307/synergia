@@ -639,19 +639,19 @@ def test_rollback_before_first_smtp_delivery_preserves_internal_notifications(sc
     with psycopg.connect(scene.database) as conn:
         conn.execute(
             (
-                ROOT / "database/rollbacks/0049_report_email_previews.down.sql"
+                ROOT / "database/rollbacks/0050_report_email_previews.down.sql"
             ).read_text(),
             prepare=False,
         )
         conn.execute(
             (
-                ROOT / "database/rollbacks/0048_report_email_snapshots.down.sql"
+                ROOT / "database/rollbacks/0049_report_email_snapshots.down.sql"
             ).read_text(),
             prepare=False,
         )
         conn.execute(
             (
-                ROOT / "database/rollbacks/0047_report_email_foundation.down.sql"
+                ROOT / "database/rollbacks/0048_report_email_foundation.down.sql"
             ).read_text(),
             prepare=False,
         )

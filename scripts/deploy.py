@@ -45,6 +45,7 @@ SERVICES = (
     "graylog-worker",
     "nfp-worker",
     "gerp-worker",
+    "gmes-worker",
     "web",
 )
 VOLUMES = ("synergia-postgres", "synergia-application-data")
@@ -234,6 +235,7 @@ class Deployment:
                     "graylog-worker",
                     "nfp-worker",
                     "gerp-worker",
+                    "gmes-worker",
                 )
                 if name in services
             }

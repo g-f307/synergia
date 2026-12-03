@@ -34,9 +34,9 @@ def test_catalog_grants_only_explicit_business_roles():
 def test_rollback_preserves_history_and_disables_permissions():
     with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
         for rollback_name in (
-            "0049_report_email_previews.down.sql",
-            "0048_report_email_snapshots.down.sql",
-            "0047_report_email_foundation.down.sql",
+            "0050_report_email_previews.down.sql",
+            "0049_report_email_snapshots.down.sql",
+            "0048_report_email_foundation.down.sql",
             "0045_create_nfp_synchronization.down.sql",
         ):
             connection.execute(

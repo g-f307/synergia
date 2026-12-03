@@ -427,9 +427,9 @@ def test_manual_rollback_preserves_receipts_and_canonical_audit(
     with psycopg.connect(database, row_factory=dict_row) as connection:
         try:
             for rollback_name in (
-                "0049_report_email_previews.down.sql",
-                "0048_report_email_snapshots.down.sql",
-                "0047_report_email_foundation.down.sql",
+                "0050_report_email_previews.down.sql",
+                "0049_report_email_snapshots.down.sql",
+                "0048_report_email_foundation.down.sql",
                 "0045_create_nfp_synchronization.down.sql",
             ):
                 connection.execute(

@@ -11,9 +11,10 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
-    "0049": ("report_email_previews", "synergia", ""),
-    "0048": ("report_email_snapshots", "synergia", ""),
-    "0047": ("report_email_foundation", "synergia", ""),
+    "0050": ("report_email_previews", "synergia", ""),
+    "0049": ("report_email_snapshots", "synergia", ""),
+    "0048": ("report_email_foundation", "synergia", ""),
+    "0047": ("gmes_oqc_contract", "synergia", ""),
     "0046": ("gerp_rpa_contract", "synergia", ""),
     "0045": ("nfp_sync_contract", "synergia", ""),
     "0044": ("nfp_contract", "synergia", ""),
@@ -162,6 +163,27 @@ def object_exists(
                   'report_email_events_immutable','report_email_routines_identity',
                   'report_email_occurrences_identity') AND NOT tgisinternal
                   AND tgenabled<>'D')=4
+        """).fetchone()
+            is not None
+        )
+    if kind == "gmes_oqc_contract":
+        return (
+            connection.execute("""SELECT 1 WHERE
+            to_regclass('synergia.gmes_sync_settings') IS NOT NULL
+            AND to_regclass('synergia.gmes_sync_runs') IS NOT NULL
+            AND to_regclass('synergia.gmes_collections') IS NOT NULL
+            AND to_regclass('synergia.gmes_collection_units') IS NOT NULL
+            AND to_regclass('synergia.gmes_publications') IS NOT NULL
+            AND to_regclass('synergia.gmes_production_facts') IS NOT NULL
+            AND to_regprocedure('synergia.gmes_audit_metadata(jsonb)') IS NOT NULL
+            AND EXISTS (SELECT 1 FROM pg_trigger
+                WHERE tgrelid=to_regclass('synergia.identity_access_events')
+                AND tgname='zz_gmes_graylog_metadata' AND NOT tgisinternal
+                AND tgenabled IN ('O','A'))
+            AND EXISTS (SELECT 1 FROM pg_trigger
+                WHERE tgrelid=to_regclass('synergia.gmes_production_facts')
+                AND tgname='gmes_prod_facts_immutable' AND NOT tgisinternal
+                AND tgenabled IN ('O','A'))
         """).fetchone()
             is not None
         )

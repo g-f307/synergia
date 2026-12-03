@@ -208,6 +208,12 @@ def test_creates_all_operational_entities() -> None:
         "user_permission_assignments",
         "user_role_assignments",
         "file_inspections",
+        "gmes_collection_units",
+        "gmes_collections",
+        "gmes_production_facts",
+        "gmes_publications",
+        "gmes_sync_runs",
+        "gmes_sync_settings",
         "workorders",
     }
     with psycopg.connect(os.environ["DATABASE_URL"]) as connection:

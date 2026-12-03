@@ -688,9 +688,9 @@ def test_migration_0019_rollback_removes_direct_report_permission_grants() -> No
             )
             assert cursor.fetchone()[0] == 3
             for rollback_name in (
-                "0049_report_email_previews.down.sql",
-                "0048_report_email_snapshots.down.sql",
-                "0047_report_email_foundation.down.sql",
+                "0050_report_email_previews.down.sql",
+                "0049_report_email_snapshots.down.sql",
+                "0048_report_email_foundation.down.sql",
                 "0045_create_nfp_synchronization.down.sql",
             ):
                 cursor.execute(

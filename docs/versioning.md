@@ -1,13 +1,20 @@
 # Convenções de versionamento
 
-A API `0.26.0` acrescenta `lg_email_api` ao enum `external_delivery` da política
-de notificações. A migration `0047` publica o catálogo `1.8.0` e o contrato
-`report-email-routine@1.0.0`. A `0048` acrescenta `periodic-report@1.0.0`,
-`generation_mode` e `execution_id` anulável nas respostas de relatórios, mantendo
-a execução obrigatória no modo original. Template `report-email-v16@1.0.0`,
-snapshots e anexos entram na fila existente. São os blocos 1–5 da #254, sem
-novas rotas de gestão ou scheduler. Implantar os consumidores Angular da mesma
-revisão. Ver [contrato periódico](report-email-periodic.md).
+A API `0.27.0` acrescenta `lg_email_api` ao enum `external_delivery` da política
+de notificações e os endpoints `/reports/schedules/*` (#254). A migration `0048`
+publica o catálogo `1.8.0` e o contrato `report-email-routine@1.0.0`. A `0049`
+acrescenta `periodic-report@1.0.0`, `generation_mode` e `execution_id` anulável
+nas respostas de relatórios, mantendo a execução obrigatória no modo original,
+além do template `report-email-v16@1.0.0`, snapshots e anexos na fila existente.
+A `0050` persiste prévias imutáveis (`report_email_previews`, TTL 24h) vinculadas
+ao disparo manual. Implantar os consumidores Angular da mesma revisão. Ver
+[contrato periódico](report-email-periodic.md).
+
+A API `0.26.0` acrescenta a integração híbrida GMES/OQC (#249), com RPA Total
+Decision como canal principal e API GMES Local como canal complementar:
+endpoints `/integrations/gmes-oqc/*` (incluindo cancelamento seguro),
+migration aditiva `0047`, worker dedicado `gmes-worker` e aba
+própria `/integrations/gmes-oqc` no Angular. Ver [guia GMES/OQC](gmes-oqc-integration.md).
 
 A API `0.25.0` adiciona a integração GERP OQC WIP Check (#242). As rotas
 `/integrations/gerp/*` expõem agendamento, execução manual, cancelamento,

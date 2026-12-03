@@ -180,7 +180,7 @@ def test_rollback_refuses_to_delete_existing_history():
     saved = ReportEmailRepository(DB).save(actor, config)
     rollback = (
         Path(__file__).resolve().parents[2]
-        / "database/rollbacks/0047_report_email_foundation.down.sql"
+        / "database/rollbacks/0048_report_email_foundation.down.sql"
     )
     with psycopg.connect(DB) as connection:
         with pytest.raises(psycopg.errors.RaiseException), connection.transaction():

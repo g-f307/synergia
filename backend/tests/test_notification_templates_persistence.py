@@ -466,9 +466,9 @@ def test_rollback_preserves_new_templates_used_by_notification_and_delivery(
     with psycopg.connect(database_url) as connection, connection.cursor() as cursor:
         try:
             for rollback_name in (
-                "0049_report_email_previews.down.sql",
-                "0048_report_email_snapshots.down.sql",
-                "0047_report_email_foundation.down.sql",
+                "0050_report_email_previews.down.sql",
+                "0049_report_email_snapshots.down.sql",
+                "0048_report_email_foundation.down.sql",
                 "0045_create_nfp_synchronization.down.sql",
             ):
                 cursor.execute(

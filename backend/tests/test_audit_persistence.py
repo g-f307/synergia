@@ -358,9 +358,9 @@ def test_manual_feature_rollback_preserves_export_history(dataset):
     with psycopg.connect(dataset["database_url"]) as connection:
         try:
             for rollback_name in (
-                "0049_report_email_previews.down.sql",
-                "0048_report_email_snapshots.down.sql",
-                "0047_report_email_foundation.down.sql",
+                "0050_report_email_previews.down.sql",
+                "0049_report_email_snapshots.down.sql",
+                "0048_report_email_foundation.down.sql",
                 "0045_create_nfp_synchronization.down.sql",
             ):
                 connection.execute(

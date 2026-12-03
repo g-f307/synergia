@@ -65,22 +65,22 @@ def test_report_email_baseline_rejects_missing_immutable_history(
             connection.execute("DROP TABLE synergia.report_email_events")
     result = run_migrations(migration_database, MIGRATIONS[-1].name, check=False)
     assert result.returncode != 0
-    assert "0047_report_email_foundation.sql" in result.stderr
+    assert "0048_report_email_foundation.sql" in result.stderr
 
 
 def test_report_email_empty_rollback_restores_provider_contract(migration_database):
     apply_legacy_schema(migration_database, len(MIGRATIONS))
-    rollback = ROOT / "database/rollbacks/0047_report_email_foundation.down.sql"
+    rollback = ROOT / "database/rollbacks/0048_report_email_foundation.down.sql"
     with psycopg.connect("", dbname=migration_database) as connection:
         connection.execute(
-            (ROOT / "database/rollbacks/0049_report_email_previews.down.sql").read_text(
+            (ROOT / "database/rollbacks/0050_report_email_previews.down.sql").read_text(
                 encoding="utf-8"
             ),
             prepare=False,
         )
         connection.execute(
             (
-                ROOT / "database/rollbacks/0048_report_email_snapshots.down.sql"
+                ROOT / "database/rollbacks/0049_report_email_snapshots.down.sql"
             ).read_text(encoding="utf-8"),
             prepare=False,
         )
@@ -120,7 +120,7 @@ def test_periodic_baseline_rejects_partial_delivery_contract(
             )
     result = run_migrations(migration_database, MIGRATIONS[-1].name, check=False)
     assert result.returncode != 0
-    assert "0048_report_email_snapshots.sql" in result.stderr
+    assert "0049_report_email_snapshots.sql" in result.stderr
 
 
 def runner_environment(database: str, baseline: str | None = None) -> dict[str, str]:
