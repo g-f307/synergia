@@ -151,6 +151,8 @@ export class ReportSchedulesComponent implements OnInit {
   readonly confirmRunRoutine = signal<ReportScheduleRoutine | null>(null);
   readonly confirmTestSend = signal(false);
   readonly pendingRunRequestId = signal<string | null>(null);
+  readonly confirmPreviewLoading = signal(false);
+  readonly confirmPreview = signal<ReportSchedulePreview | null>(null);
 
   // History state
   readonly historyRoutine = signal<ReportScheduleRoutine | null>(null);
@@ -173,7 +175,10 @@ export class ReportSchedulesComponent implements OnInit {
   private pollSub?: Subscription;
   private recipientsSub?: Subscription;
   private historySub?: Subscription;
+  private previewSub?: Subscription;
+  private confirmPreviewSub?: Subscription;
   private listSeq = 0;
+  private previewSeq = 0;
 
   constructor() {
     this.destroy.onDestroy(() => {
@@ -181,6 +186,8 @@ export class ReportSchedulesComponent implements OnInit {
       this.pollSub?.unsubscribe();
       this.recipientsSub?.unsubscribe();
       this.historySub?.unsubscribe();
+      this.previewSub?.unsubscribe();
+      this.confirmPreviewSub?.unsubscribe();
       this.revokePreviewUrl();
     });
   }
@@ -234,20 +241,30 @@ export class ReportSchedulesComponent implements OnInit {
     this.pollSub?.unsubscribe();
     this.pollSub = timer(POLL_INTERVAL_MS, POLL_INTERVAL_MS)
       .pipe(
-        exhaustMap(() => {
-          const seq = this.listSeq;
-          return this.api.list(this.filterOrganizationId(), this.page(), 25).pipe(
-            catchError(() => EMPTY),
+        exhaustMap(() =>
+          this.api.list(this.filterOrganizationId(), this.page(), 25).pipe(
+            catchError((err: ApiFailure) => {
+              const isAuthFailure =
+                err.kind === 'unauthorized' ||
+                err.kind === 'forbidden' ||
+                err.status === 401 ||
+                err.status === 403;
+              if (isAuthFailure) {
+                this.pollSub?.unsubscribe();
+                this.historySub?.unsubscribe();
+                this.routines.set(null);
+                this.historyData.set(null);
+                this.failure.set(err);
+              }
+              return EMPTY;
+            }),
             finalize(() => {
-              if (this.historyRoutine() && !this.historyLoading()) {
+              if (this.historyRoutine() && !this.historyLoading() && this.routines() !== null) {
                 this.loadHistory(true);
               }
             })
-          ).pipe(
-            catchError(() => EMPTY)
-          );
-          void seq;
-        }),
+          )
+        ),
         takeUntilDestroyed(this.destroy)
       )
       .subscribe({
@@ -503,23 +520,29 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   openPreview(routine: ReportScheduleRoutine): void {
+    this.previewSub?.unsubscribe();
+    const seq = ++this.previewSeq;
     this.revokePreviewUrl();
     this.previewOpen.set(true);
     this.previewLoading.set(true);
     this.previewData.set(null);
     this.failure.set(null);
-    this.api
+    this.previewSub = this.api
       .preview(routine.id)
       .pipe(
         takeUntilDestroyed(this.destroy),
-        finalize(() => this.previewLoading.set(false))
+        finalize(() => {
+          if (seq === this.previewSeq) this.previewLoading.set(false);
+        })
       )
       .subscribe({
         next: (data) => {
+          if (seq !== this.previewSeq) return;
           this.previewData.set(data);
           this.setPreviewHtml(data.html);
         },
         error: (err: ApiFailure) => {
+          if (seq !== this.previewSeq) return;
           this.previewOpen.set(false);
           this.failure.set(err);
         }
@@ -527,7 +550,11 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   closePreview(): void {
+    this.previewSeq += 1;
+    this.previewSub?.unsubscribe();
     this.previewOpen.set(false);
+    this.previewLoading.set(false);
+    this.previewData.set(null);
     this.revokePreviewUrl();
   }
 
@@ -555,27 +582,43 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   requestRun(routine: ReportScheduleRoutine, testSend: boolean): void {
+    this.confirmPreviewSub?.unsubscribe();
     this.confirmRunRoutine.set(routine);
     this.confirmTestSend.set(testSend);
     this.pendingRunRequestId.set(generateUuidV4());
+    this.confirmPreview.set(null);
+    this.confirmPreviewLoading.set(true);
+    this.confirmPreviewSub = this.api
+      .preview(routine.id)
+      .pipe(
+        takeUntilDestroyed(this.destroy),
+        finalize(() => this.confirmPreviewLoading.set(false))
+      )
+      .subscribe({
+        next: (data) => this.confirmPreview.set(data),
+        error: (err: ApiFailure) => this.failure.set(err)
+      });
   }
 
   dismissRunConfirm(): void {
     if (!this.busy()) {
+      this.confirmPreviewSub?.unsubscribe();
       this.confirmRunRoutine.set(null);
       this.pendingRunRequestId.set(null);
+      this.confirmPreview.set(null);
+      this.confirmPreviewLoading.set(false);
     }
   }
 
   confirmRun(): void {
     const routine = this.confirmRunRoutine();
-    if (!routine || this.busy()) return;
+    if (!routine || this.busy() || this.confirmPreviewLoading()) return;
     const requestId = this.pendingRunRequestId() ?? generateUuidV4();
     this.pendingRunRequestId.set(requestId);
     this.busy.set(true);
     this.failure.set(null);
     this.api
-      .run(routine.id, requestId, this.confirmTestSend())
+      .run(routine.id, requestId, this.confirmTestSend(), this.confirmPreview()?.reference_at)
       .pipe(
         takeUntilDestroyed(this.destroy),
         finalize(() => this.busy.set(false))
@@ -584,6 +627,7 @@ export class ReportSchedulesComponent implements OnInit {
         next: () => {
           this.confirmRunRoutine.set(null);
           this.pendingRunRequestId.set(null);
+          this.confirmPreview.set(null);
           this.feedback.set(
             this.i18n.t(
               this.confirmTestSend() ? 'reportSchedules.testQueued' : 'reportSchedules.runQueued'
@@ -599,14 +643,15 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   confirmPeriodSummary(routine: ReportScheduleRoutine): string {
-    const now = new Date();
-    const start = new Date(now.getTime() - routine.definition.lookback_days * 86400000);
-    return `${this.formatDateTime(start.toISOString())} → ${this.formatDateTime(now.toISOString())} (${routine.definition.timezone})`;
+    const preview = this.confirmPreview();
+    if (!preview) return this.i18n.t('common.notAvailable');
+    return `${this.formatDateTime(preview.period_start)} → ${this.formatDateTime(preview.period_end)} (${routine.definition.timezone})`;
   }
 
-  confirmAttachments(routine: ReportScheduleRoutine): string[] {
-    const ext = routine.definition.export_format;
-    return routine.definition.reports.map((rep) => `${rep.report_type}.${ext}`);
+  confirmAttachments(): string[] {
+    const preview = this.confirmPreview();
+    if (!preview) return [];
+    return preview.attachments.map((att) => att.filename);
   }
 
   openHistory(routine: ReportScheduleRoutine): void {

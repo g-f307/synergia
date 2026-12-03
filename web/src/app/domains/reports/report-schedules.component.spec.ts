@@ -118,17 +118,44 @@ describe('ReportSchedulesComponent', () => {
     expect(fixture.componentInstance.previewUrl()).toBeTruthy();
     fixture.componentInstance.closePreview();
 
-    // #6 & #10: Confirmation shows org, attachments, and reuses request_id across retry
+    // #3, #4, #6, #10: Confirmation fetches server preview, shows exact filename,
+    // passes reference_at, and reuses request_id across retry
     fixture.componentInstance.requestRun(routine, true);
+    http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-1/preview')).flush({
+      routine_id: 'routine-1',
+      revision: 1,
+      period_start: '2026-11-26T04:00:00Z',
+      period_end: '2026-12-03T04:00:00Z',
+      reference_at: '2026-12-03T12:00:00Z',
+      subject: 'SYNERGIA — Resumo Diário OQC',
+      body: 'Resumo',
+      html: '<html><body>Preview</body></html>',
+      template_version: 'report-email-v16@1.0.0',
+      warnings: [],
+      to: ['gestor@lge.com'],
+      cc: ['qualidade@lge.com'],
+      export_format: 'csv',
+      attachments: [
+        {
+          report_type: 'oqc_summary',
+          filename: 'oqc_summary_20261203_v1.csv',
+          media_type: 'text/csv',
+          size_bytes: 18,
+          sha256: 'a'.repeat(64),
+          content_base64: 'Y29sMQoxCg=='
+        }
+      ]
+    });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Manaus OQC');
-    expect(fixture.nativeElement.textContent).toContain('oqc_summary.csv');
+    expect(fixture.nativeElement.textContent).toContain('oqc_summary_20261203_v1.csv');
     const firstKey = fixture.componentInstance.pendingRunRequestId();
     expect(firstKey).toBeTruthy();
 
     fixture.componentInstance.confirmRun();
     const failedReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/reports/schedules/routine-1/run'));
     expect(failedReq.request.body.request_id).toBe(firstKey);
+    expect(failedReq.request.body.reference_at).toBe('2026-12-03T12:00:00Z');
     failedReq.flush({ message: 'Transient error' }, { status: 503, statusText: 'Service Unavailable' });
 
     fixture.componentInstance.confirmRun();
@@ -192,6 +219,13 @@ describe('ReportSchedulesComponent', () => {
       page_size: 25
     });
     expect(fixture.componentInstance.routines()?.items[0]?.id).toBe('routine-b');
+
+    // #5: Closing and reopening preview cancels the stale preview request
+    const routineB = makeRoutine({ id: 'routine-b', organization_id: 'org-2', organization_name: 'Org B' });
+    fixture.componentInstance.openPreview(routineB);
+    const stalePreview = http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-b/preview'));
+    fixture.componentInstance.closePreview();
+    expect(stalePreview.cancelled).toBeTrue();
     fixture.destroy();
   });
 });

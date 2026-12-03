@@ -196,10 +196,16 @@ export class ReportScheduleService {
     );
   }
 
-  run(routineId: string, requestId: string, testSend = false): Observable<ReportScheduleOccurrence> {
+  run(
+    routineId: string,
+    requestId: string,
+    testSend = false,
+    referenceAt?: string
+  ): Observable<ReportScheduleOccurrence> {
     return this.http.post<ReportScheduleOccurrence>(`${this.base}/${encodeURIComponent(routineId)}/run`, {
       request_id: requestId,
-      test_send: testSend
+      test_send: testSend,
+      ...(referenceAt ? { reference_at: referenceAt } : {})
     });
   }
 

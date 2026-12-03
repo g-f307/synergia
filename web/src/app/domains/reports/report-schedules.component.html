@@ -418,7 +418,7 @@
         </div>
         <div>
           <dt>{{ i18n.t('reportSchedules.attachments') }}</dt>
-          <dd class="technical">{{ confirmAttachments(target).join(', ') }}</dd>
+          <dd class="technical">{{ confirmAttachments().join(', ') || i18n.t('common.notAvailable') }}</dd>
         </div>
         <div>
           <dt>{{ i18n.t('reportSchedules.scheduleLabel') }}</dt>
@@ -437,7 +437,7 @@
         <button type="button" class="secondary" (click)="dismissRunConfirm()" [disabled]="busy()">
           {{ i18n.t('common.cancel') }}
         </button>
-        <button type="button" (click)="confirmRun()" [disabled]="busy()">
+        <button type="button" (click)="confirmRun()" [disabled]="busy() || confirmPreviewLoading() || !confirmPreview()">
           {{ i18n.t(confirmTestSend() ? 'reportSchedules.confirmTestAction' : 'reportSchedules.confirmRunAction') }}
         </button>
       </div>
