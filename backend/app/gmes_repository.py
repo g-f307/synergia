@@ -688,9 +688,70 @@ class GmesRepository:
                 raise GmesError("gmes_not_found")
             if row["state"] not in {"incomplete", "awaiting_authentication"}:
                 raise GmesError("gmes_resume_not_allowed")
+            org_id = UUID(str(row["organization_id"]))
+            if int(row.get("recovery_attempts") or 0) >= MAX_RECOVERY_ATTEMPTS:
+                raise GmesError(
+                    "gmes_resume_not_allowed",
+                    "Orçamento de tentativas de retomada esgotado.",
+                )
+            failed_units = c.execute(
+                """SELECT attempts FROM synergia.gmes_collection_units
+                WHERE collection_id = %s
+                  AND state IN ('failed', 'awaiting_authentication')""",
+                (collection_id,),
+            ).fetchall()
+            if failed_units and all(
+                int(u.get("attempts") or 0) >= MAX_RECOVERY_ATTEMPTS
+                for u in failed_units
+            ):
+                raise GmesError(
+                    "gmes_resume_not_allowed",
+                    "Orçamento de tentativas das unidades esgotado.",
+                )
+            if row.get("sync_run_id") is not None:
+                sr = c.execute(
+                    """SELECT id, state, revision
+                    FROM synergia.gmes_sync_runs WHERE id = %s FOR UPDATE""",
+                    (row["sync_run_id"],),
+                ).fetchone()
+                settings = c.execute(
+                    """SELECT enabled, revision
+                    FROM synergia.gmes_sync_settings WHERE organization_id = %s""",
+                    (org_id,),
+                ).fetchone()
+                if (
+                    sr is None
+                    or settings is None
+                    or not settings["enabled"]
+                    or settings["revision"] != sr["revision"]
+                ):
+                    raise GmesError(
+                        "gmes_delegation_revoked",
+                        "Agendamento alterado ou desabilitado; inicie nova coleta.",
+                    )
+                if sr["state"] != "running":
+                    other_running = c.execute(
+                        """SELECT id FROM synergia.gmes_sync_runs
+                        WHERE organization_id = %s AND state = 'running'
+                          AND id <> %s""",
+                        (org_id, sr["id"]),
+                    ).fetchone()
+                    if other_running is not None:
+                        raise GmesError("gmes_sync_run_active")
+                    c.execute(
+                        """UPDATE synergia.gmes_sync_runs
+                        SET state = 'running', finished_at = NULL
+                        WHERE id = %s""",
+                        (sr["id"],),
+                    )
             c.execute(
                 """UPDATE synergia.gmes_collections
-                SET state = 'queued', error_code = NULL, updated_at = %s
+                SET state = 'queued',
+                    error_code = NULL,
+                    claimed_by = NULL,
+                    lease_expires_at = NULL,
+                    finished_at = NULL,
+                    updated_at = %s
                 WHERE id = %s""",
                 (now, collection_id),
             )
@@ -883,7 +944,7 @@ class GmesRepository:
         self,
         *,
         worker_id: str | None = None,
-        lease_seconds: int = 300,
+        lease_seconds: int = 720,
         now: datetime | None = None,
     ) -> dict[str, Any] | None:
         ts = now or datetime.now(UTC)
@@ -917,7 +978,7 @@ class GmesRepository:
         collection_id: UUID,
         *,
         worker_id: str,
-        lease_seconds: int = 300,
+        lease_seconds: int = 720,
         now: datetime | None = None,
     ) -> bool:
         ts = now or datetime.now(UTC)
@@ -1039,7 +1100,8 @@ class GmesRepository:
         now = datetime.now(UTC)
         with self.connect() as c:
             owner_clause = (
-                " AND (claimed_by = %s OR claimed_by IS NULL)"
+                " AND claimed_by = %s"
+                " AND (lease_expires_at IS NULL OR lease_expires_at > %s)"
                 if expected_owner is not None
                 else ""
             )
@@ -1064,7 +1126,7 @@ class GmesRepository:
                 list(TERMINAL_COLLECTION_STATES),
             ]
             if expected_owner is not None:
-                params.append(expected_owner)
+                params.extend([expected_owner, now])
             cur = c.execute(
                 f"""UPDATE synergia.gmes_collections
                 SET state = %s,
@@ -1146,9 +1208,9 @@ class GmesRepository:
         )
 
         with self.connect() as c:
-            # Atomic state, cancellation, ownership, and sync_run guard under row lock.
+            # Atomic state, cancellation, ownership, lease, and sync_run guard.
             locked_col = c.execute(
-                """SELECT state, claimed_by, sync_run_id
+                """SELECT state, claimed_by, lease_expires_at, sync_run_id
                 FROM synergia.gmes_collections
                 WHERE id = %s FOR UPDATE""",
                 (collection_id,),
@@ -1159,14 +1221,15 @@ class GmesRepository:
                 raise GmesError("gmes_cancelled")
             if locked_col["state"] in TERMINAL_COLLECTION_STATES:
                 raise GmesError("gmes_cancel_not_allowed")
-            if (
-                expected_owner is not None
-                and locked_col.get("claimed_by") not in (None, expected_owner)
-            ):
-                raise GmesError(
-                    "gmes_delegation_revoked",
-                    "Reserva da coleta perdida para outro worker.",
-                )
+            if expected_owner is not None:
+                lease_exp = locked_col.get("lease_expires_at")
+                if locked_col.get("claimed_by") != expected_owner or (
+                    lease_exp is not None and lease_exp <= now
+                ):
+                    raise GmesError(
+                        "gmes_delegation_revoked",
+                        "Reserva da coleta expirada ou perdida para outro worker.",
+                    )
             if sync_run_id is not None:
                 sr = c.execute(
                     "SELECT state FROM synergia.gmes_sync_runs WHERE id = %s",
@@ -1514,6 +1577,11 @@ class GmesRepository:
                 ],
                 summary=dict(source.get("reconciliation_summary") or {}),
             )
+        elif source.get("reconciliation_summary") and not api_units:
+            reconciliation = ReconciliationResult(
+                facts=[],
+                summary=dict(source["reconciliation_summary"]),
+            )
         else:
             selected_units = [
                 u
@@ -1537,6 +1605,11 @@ class GmesRepository:
                 rpa_available=True,
                 api_available=bool(selected_units),
             )
+            if source.get("reconciliation_summary"):
+                reconciliation = ReconciliationResult(
+                    facts=reconciliation.facts,
+                    summary=dict(source["reconciliation_summary"]),
+                )
 
         with self.connect() as c:
             self._lock_idempotency(c, org_id, idempotency_key)
@@ -1610,13 +1683,33 @@ class GmesRepository:
             artifact_key=art_key,
             size_bytes=art_size,
         )
+        for u in api_units:
+            if u.get("artifact_key") and u.get("artifact_sha256"):
+                self.record_unit(
+                    collection_id=col_id,
+                    channel="api",
+                    unit_key=str(u["unit_key"]),
+                    external_organization=str(u["external_organization"]),
+                    from_date=u["from_date"],
+                    to_date=u["to_date"],
+                    state="done",
+                    attempts=1,
+                    row_count=int(u.get("row_count") or 0),
+                    source_sha256=u.get("source_sha256"),
+                    artifact_sha256=u.get("artifact_sha256"),
+                    artifact_key=u.get("artifact_key"),
+                    size_bytes=u.get("size_bytes"),
+                )
+        replay_api_state = (
+            "done" if api_units else str(source.get("api_state") or "skipped")
+        )
         return self.publish_collection(
             collection=dict(inserted),
             xlsx_bytes=xlsx_bytes,
             rpa_manifest=source.get("rpa_manifest") or {},
             reconciliation=reconciliation,
             storage_root=storage_root,
-            api_state="done" if api_units else "skipped",
+            api_state=replay_api_state,
             revalidate_actor=True,
         )
 

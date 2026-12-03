@@ -202,12 +202,14 @@ def _get_org_topology(
     if len(selected_groups) <= 1:
         for grp in selected_groups:
             if time.perf_counter() >= deadline:
-                break
+                raise GmesError("gmes_timeout")
             topology.append(_load_lines(grp))
     else:
         with ThreadPoolExecutor(max_workers=min(4, len(selected_groups))) as gpool:
             futs = [gpool.submit(_load_lines, grp) for grp in selected_groups]
             for fut in as_completed(futs):
+                if time.perf_counter() >= deadline:
+                    raise GmesError("gmes_timeout")
                 topology.append(fut.result())
 
     if topology:
@@ -232,7 +234,7 @@ def _fetch_org_complementary_api(
     ps_out: list[dict[str, Any]] = []
     pw_out: list[dict[str, Any]] = []
     if time.perf_counter() >= deadline:
-        return ps_out, pw_out
+        raise GmesError("gmes_timeout")
     topology = _get_org_topology(
         oid=oid,
         api_config=api_config,
@@ -241,14 +243,16 @@ def _fetch_org_complementary_api(
     )
     for gid, fac, all_line_ids in topology:
         if time.perf_counter() >= deadline:
-            break
+            raise GmesError("gmes_timeout")
         line_ids = (
             [lid for lid in all_line_ids if lid in source_line_ids]
             if source_line_ids
             else all_line_ids
         )
-        if not line_ids or time.perf_counter() >= deadline:
+        if not line_ids:
             continue
+        if time.perf_counter() >= deadline:
+            raise GmesError("gmes_timeout")
         # Fetch production-status and pom-workorder-results concurrently
         with ThreadPoolExecutor(max_workers=2) as ep_pool:
             ps_fut = ep_pool.submit(

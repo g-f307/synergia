@@ -606,3 +606,175 @@ def test_gmes_api_preflight_probe_degrades_to_rpa_only_and_recovers_to_hybrid(
     cov2 = res_hybrid["reconciliation_summary"]["technical_coverage"]
     assert cov2["api_probe_ok"] is True
     assert cov2["hybrid_complete"] is True
+
+
+def test_gmes_round2_lease_loss_resume_and_replay_fidelity(
+    nfp_dataset,  # noqa: F811
+) -> None:
+    """PG16 regressions for Round-2 items #1 (lease loss), #3 (scheduled resume),
+    #6 (budget enforcement), and #7 (RPA-only replay & replay-of-replay)."""
+    nfp_repo, actor, org_a, _org_b, storage = nfp_dataset
+    repo = GmesRepository(nfp_repo.database_url)
+    with repo.connect() as c:
+        c.execute(
+            """INSERT INTO synergia.user_role_assignments (
+                user_id, role_id, organization_id
+            )
+            SELECT %s, r.id, %s FROM synergia.roles r
+            WHERE r.normalized_key = 'gestor'
+            ON CONFLICT DO NOTHING""",
+            (actor.user_id, org_a),
+        )
+        c.commit()
+
+    xlsx_bytes = build_workbook(rows=3)
+
+    # Item #1: After lease expires and is recovered (claimed_by -> NULL),
+    # the stale worker CANNOT update progress or publish!
+    col1 = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 5, 1),
+        to_date=date(2026, 5, 1),
+    )
+    claimed1 = repo.claim_next_queued(worker_id="stale-worker", lease_seconds=60)
+    assert claimed1 is not None and claimed1["id"] == col1["id"]
+    assert (
+        repo.recover_expired_leases(now=datetime.now(UTC) + timedelta(minutes=10)) >= 1
+    )
+    assert (
+        repo.update_collection_progress(
+            col1["id"], state="collecting_api", expected_owner="stale-worker"
+        )
+        is False
+    )
+    from app.gmes_reconciliation import reconcile_gmes_channels
+
+    with pytest.raises(GmesError) as exc_stale:
+        repo.publish_collection(
+            collection=claimed1,
+            xlsx_bytes=xlsx_bytes,
+            rpa_manifest={"organization": "ALL"},
+            reconciliation=reconcile_gmes_channels(
+                rpa_lots=[],
+                api_prod_status_rows=[],
+                api_pom_wo_rows=[],
+                rpa_available=True,
+                api_available=False,
+            ),
+            storage_root=storage,
+            api_state="disabled",
+            expected_owner="stale-worker",
+        )
+    assert exc_stale.value.code == "gmes_delegation_revoked"
+    repo.cancel_collection(actor=actor, collection_id=col1["id"])
+
+    # Item #3: Failed scheduled collection -> resume re-opens sync_run & succeeds!
+    repo.upsert_sync_settings(
+        actor=actor,
+        organization_id=org_a,
+        enabled=True,
+        timezone_name="America/Manaus",
+        daily_time="06:00",
+    )
+    sched_claimed = repo.claim_next_queued(worker_id="w-sched-1")
+    assert sched_claimed is not None
+
+    def _fail_rpa(_cfg, **_kw):
+        raise GmesError("gmes_rpa_failed")
+
+    failed_sched = process_gmes_collection(
+        repo,
+        sched_claimed,
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(enabled=False),
+        rpa_runner=_fail_rpa,
+    )
+    assert failed_sched["state"] == "incomplete"
+
+    resumed_sched = repo.resume_collection(
+        actor=actor, collection_id=failed_sched["id"]
+    )
+    assert resumed_sched["state"] == "queued"
+
+    def _ok_rpa(_cfg, *, from_date: date, to_date: date, organization: str = "ALL"):
+        return GmesRpaOutcome(
+            manifest={
+                "schema_version": GMES_RPA_SCHEMA_VERSION,
+                "status": "ok",
+                "collected_at": datetime.now(UTC).isoformat(),
+                "organization": organization,
+                "period_from": from_date.isoformat(),
+                "period_to": to_date.isoformat(),
+                "searched_rows": 1,
+                "xlsx_filename": "total-decision.xlsx",
+                "xlsx_sha256": digest(xlsx_bytes),
+                "discovered_organizations": ["NW1"],
+                "source_org_ids": ["220922"],
+            },
+            xlsx_bytes=xlsx_bytes,
+            search_rows=[
+                {
+                    "ORG_CODE": "NW1",
+                    "WO_NAME": "WO-SYN-0001",
+                    "TOTAL_DECISION_RESULT": "OK",
+                }
+            ],
+            awaiting_authentication=False,
+        )
+
+    ok_sched = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w-sched-2"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(enabled=False),
+        rpa_runner=_ok_rpa,
+    )
+    assert ok_sched["state"] == "completed"
+    assert ok_sched["reconciliation_summary"]["oqc_coverage"]["total_rpa_lots"] == 1
+
+    # Item #7a: RPA-only replay preserves total_rpa_lots == 1!
+    rpa_replay = repo.replay_collection(
+        actor=actor,
+        source_collection_id=ok_sched["id"],
+        idempotency_key=uuid4(),
+        storage_root=storage,
+    )
+    assert rpa_replay["reconciliation_summary"]["oqc_coverage"]["total_rpa_lots"] == 1
+
+    # Item #7b: Hybrid replay-of-replay preserves api_state == "done"!
+    col_hyb = repo.trigger_sync_run(
+        actor=actor,
+        organization_id=org_a,
+        from_date=date(2026, 5, 2),
+        to_date=date(2026, 5, 2),
+    )
+    res_hyb = process_gmes_collection(
+        repo,
+        repo.claim_next_queued(worker_id="w-hyb"),
+        storage_root=storage,
+        rpa_config=GmesRpaConfig(enabled=True, command=("true",)),
+        api_config=GmesApiConfig(
+            enabled=True, base_url="https://gmes.example.invalid", token="tok"
+        ),
+        rpa_runner=_ok_rpa,
+        api_client_factory=_FakeGmesApiClient,
+    )
+    assert res_hyb["id"] == col_hyb["id"]
+    rep1 = repo.replay_collection(
+        actor=actor,
+        source_collection_id=res_hyb["id"],
+        idempotency_key=uuid4(),
+        storage_root=storage,
+    )
+    assert rep1["api_state"] == "done"
+    rep2 = repo.replay_collection(
+        actor=actor,
+        source_collection_id=rep1["id"],
+        idempotency_key=uuid4(),
+        storage_root=storage,
+    )
+    assert rep2["api_state"] == "done"
+    assert rep2["execution_id"] == res_hyb["execution_id"]

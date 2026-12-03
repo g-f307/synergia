@@ -530,3 +530,24 @@ def test_minimize_api_rows_strips_restricted_fields() -> None:
     assert minimized == [
         {"ORGANIZATION_CODE": "NW1", "WORK_ORDER_NAME": "WO-1", "FINISH_QTY": 10}
     ]
+
+
+def test_fetch_org_complementary_api_raises_timeout_when_deadline_expired() -> None:
+    import time
+
+    from app.gmes_worker import _fetch_org_complementary_api
+
+    cfg = GmesApiConfig(
+        enabled=True, base_url="https://gmes.example.invalid", token="tok"
+    )
+    with pytest.raises(GmesError) as exc:
+        _fetch_org_complementary_api(
+            oid="220922",
+            api_config=cfg,
+            api_client_factory=lambda _c: None,
+            api_from=date(2026, 4, 1),
+            api_to=date(2026, 4, 2),
+            source_line_ids=set(),
+            deadline=time.perf_counter() - 1.0,
+        )
+    assert exc.value.code == "gmes_timeout"

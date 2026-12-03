@@ -418,9 +418,25 @@ def encode_excel_value(value: object) -> str:
     raise TypeError("O XLSX contém um tipo de célula que não pode ser convertido.")
 
 
+MAX_XLSX_COMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_XLSX_UNCOMPRESSED_BYTES = 150 * 1024 * 1024
+MAX_XLSX_ZIP_ENTRIES = 200
+MAX_XLSX_SHEETS = 20
+MAX_XLSX_ROWS = 100_000
+
+
 def validate_and_parse_xlsx(workbook_path: Path) -> list[dict[str, Any]]:
     try:
+        if workbook_path.stat().st_size > MAX_XLSX_COMPRESSED_BYTES:
+            raise CollectionError("Planilha XLSX excede o limite de tamanho comprimido.")
         with ZipFile(workbook_path) as bundle:
+            infos = bundle.infolist()
+            if len(infos) > MAX_XLSX_ZIP_ENTRIES:
+                raise CollectionError("Planilha XLSX excede o limite de entradas ZIP.")
+            if sum(info.file_size for info in infos) > MAX_XLSX_UNCOMPRESSED_BYTES:
+                raise CollectionError(
+                    "Planilha XLSX excede o limite de tamanho descompactado."
+                )
             required = ("[Content_Types].xml", "xl/workbook.xml")
             if (
                 not all(bundle.getinfo(part).file_size for part in required)
@@ -429,18 +445,27 @@ def validate_and_parse_xlsx(workbook_path: Path) -> list[dict[str, Any]]:
                 raise BadZipFile
         source = load_workbook(workbook_path, read_only=True, keep_links=False)
         try:
-            sheets = [
-                {
-                    "name": sheet.title,
-                    "rows": list(sheet.iter_rows(values_only=True)),
-                }
-                for sheet in source.worksheets
-            ]
+            if len(source.worksheets) > MAX_XLSX_SHEETS:
+                raise CollectionError("Planilha XLSX excede o limite de abas.")
+            sheets: list[dict[str, Any]] = []
+            total_rows = 0
+            for sheet in source.worksheets:
+                sheet_rows = []
+                for row in sheet.iter_rows(values_only=True):
+                    total_rows += 1
+                    if total_rows > MAX_XLSX_ROWS:
+                        raise CollectionError(
+                            "Planilha XLSX excede o limite máximo de linhas."
+                        )
+                    sheet_rows.append(row)
+                sheets.append({"name": sheet.title, "rows": sheet_rows})
             if not sheets:
                 raise BadZipFile
             return sheets
         finally:
             source.close()
+    except CollectionError:
+        raise
     except (
         BadZipFile,
         InvalidFileException,
@@ -518,11 +543,33 @@ async def save_json(
 
         sheets = validate_and_parse_xlsx(workbook)
         if manifest_json is not None:
+            if isinstance(search_payload, dict):
+                raw_judge = (
+                    search_payload.get("JUDGE")
+                    or search_payload.get("JUDGE_LIST")
+                    or search_payload.get("TOTAL_DECISION_RESULT")
+                )
+                if raw_judge:
+                    judge_tokens = {
+                        tok.strip().upper()
+                        for tok in str(raw_judge).split(",")
+                        if tok.strip()
+                    }
+                    if judge_tokens and not ({"OK", "NG"} <= judge_tokens):
+                        raise CollectionError(
+                            f"Filtro de decisão restrito detectado ({raw_judge})."
+                        )
             xlsx_data_rows = count_xlsx_data_rows(sheets)
+            max_live_delta = max(5, int(row_count * 0.05))
             if xlsx_data_rows < row_count:
                 raise CollectionError(
                     f"XLSX exportado truncado: pesquisa retornou {row_count} linhas "
                     f"mas a planilha contém apenas {xlsx_data_rows}."
+                )
+            if xlsx_data_rows > row_count + max_live_delta:
+                raise CollectionError(
+                    f"XLSX exportado excede a tolerância de novos lotes em tempo real "
+                    f"(pesquisa={row_count}, xlsx={xlsx_data_rows})."
                 )
         xlsx_bytes = workbook.read_bytes()
         xlsx_sha256 = hashlib.sha256(xlsx_bytes).hexdigest()
