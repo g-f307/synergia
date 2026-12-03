@@ -284,12 +284,26 @@ class ReportEmailPipeline:
                 actor.correlation_id,
                 attachments=tuple(attachments),
             )
+            is_test = bool(
+                connection.execute(
+                    """
+                    SELECT 1 FROM synergia.identity_access_events
+                    WHERE event_key = 'report_email.occurrence_reserved'
+                      AND entity_id = %s
+                      AND payload->>'occurrence_id' = %s
+                      AND COALESCE((payload->>'test_send')::boolean, false)
+                    LIMIT 1
+                    """,
+                    (str(row["routine_id"]), str(row["id"])),
+                ).fetchone()
+            )
             rendered = render_report_email(
                 routine_name=definition.name,
                 organization_name=row["organization_name"],
                 reports=items,
                 attachments=attachments,
                 public_base_url=self.public_base_url,
+                is_test=is_test,
             )
             connection.execute(
                 """INSERT INTO synergia.report_email_packages
@@ -425,6 +439,7 @@ class ReportEmailPipeline:
                 reports=items,
                 attachments=[att for _, att in attachments],
                 public_base_url=self.public_base_url,
+                preview_mode=True,
             )
         return {
             "routine_id": routine_id,

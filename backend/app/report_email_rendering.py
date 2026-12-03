@@ -61,6 +61,8 @@ def render_report_email(
     reports: list[dict],
     attachments: list[EmailAttachment],
     public_base_url: str,
+    preview_mode: bool = False,
+    is_test: bool = False,
 ) -> RenderedReportEmail:
     base = validate_public_base_url(public_base_url)
     if not reports or len(reports) > 2:
@@ -91,18 +93,28 @@ def render_report_email(
             f'<p style="color:#686868;font-size:12px;">{title}</p>'
             f'<p style="font-size:18px;font-weight:600;">{count}</p></td>'
         )
-        report_id = UUID(str(report["report_id"]))
-        version = int(report["version"])
-        if version < 1:
-            raise ValueError("Invalid report version")
-        url = f"{base}/reports/{report_id}?version={version}"
-        links.append(
-            '<p align="center"><a style="display:inline-block;border-radius:28px;'
-            "padding:14px 24px;background:#A50034;color:#FFFFFF;text-decoration:none;"
-            f'font-size:14px;" href="{escape(url, quote=True)}">'
-            f"{title} · v{version}</a></p>"
-        )
-        text.append(f"{title}: {count}. {url}")
+        if preview_mode:
+            links.append(
+                '<p align="center" style="color:#686868;font-size:13px;">'
+                f"{title} — prévia sem persistência "
+                "(link da versão oficial gerado no envio)"
+                "</p>"
+            )
+            text.append(f"{title}: {count} (prévia).")
+        else:
+            report_id = UUID(str(report["report_id"]))
+            version = int(report["version"])
+            if version < 1:
+                raise ValueError("Invalid report version")
+            url = f"{base}/reports/{report_id}?version={version}"
+            links.append(
+                '<p align="center"><a style="display:inline-block;'
+                "border-radius:28px;padding:14px 24px;background:#A50034;"
+                "color:#FFFFFF;text-decoration:none;"
+                f'font-size:14px;" href="{escape(url, quote=True)}">'
+                f"{title} · v{version}</a></p>"
+            )
+            text.append(f"{title}: {count}. {url}")
     periodic = reports[0]["data"]["periodic"]
     updates = [r["data"]["periodic"]["last_updated_at"] for r in reports]
     limiting_update = (
@@ -157,7 +169,8 @@ def render_report_email(
     )
     if len(html.encode("utf-8")) > 262144:
         raise ValueError("report_email_html_limit")
-    subject = f"SYNERGIA — {routine_name}"
+    prefix = "[TESTE] " if is_test else ""
+    subject = f"{prefix}SYNERGIA — {routine_name}"
     body = "\n".join(
         [routine_name, organization_name, *plain_metadata, *warnings, *text]
     )

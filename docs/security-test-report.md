@@ -87,8 +87,8 @@ representam os casos positivos e negativos exigidos para cada papel.
 | `POST /reports/{report_id}/versions/{version}/cancel` | `report.cancel` | `org` | gestor | admin, analista, operador, consulta |
 | `GET /reports/schedules/options` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
 | `GET /reports/schedules/recipients` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
-| `POST /reports/schedules/recipients` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
-| `POST /reports/schedules/recipients/revoke` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `POST /reports/schedules/recipients` | `access.admin` | `global` | admin | gestor, analista, operador, consulta |
+| `POST /reports/schedules/recipients/revoke` | `access.admin` | `global` | admin | gestor, analista, operador, consulta |
 | `GET /reports/schedules` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
 | `POST /reports/schedules` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
 | `GET /reports/schedules/{routine_id}` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
@@ -96,7 +96,7 @@ representam os casos positivos e negativos exigidos para cada papel.
 | `POST /reports/schedules/{routine_id}/toggle` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
 | `POST /reports/schedules/{routine_id}/preview` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
 | `POST /reports/schedules/{routine_id}/run` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
-| `GET /reports/schedules/{routine_id}/occurrences` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /reports/schedules/{routine_id}/occurrences` | `report.read` | `org` | gestor, analista, consulta | admin, operador |
 | `GET /reports/schedules/{routine_id}/occurrences/{occurrence_id}/attachments/{report_type}` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
 | `GET /notifications` | `notification.read` | `org` | gestor, analista, operador, consulta | admin |
 | `GET /notifications/unread-count` | `notification.read` | `org` | gestor, analista, operador, consulta | admin |

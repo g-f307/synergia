@@ -180,8 +180,8 @@ também dependerá da política de rede da TI.
 | `POST /reports/{report_id}/versions/{version}/cancel` | `report.cancel` | geração em andamento | `org` | gestor |
 | `GET /reports/schedules/options` | `report.schedule.manage + report.read + report.generate + report.export` | organizações e opções de rotinas de relatórios | `org` | gestor |
 | `GET /reports/schedules/recipients` | `report.schedule.manage + report.read + report.generate + report.export` | destinatários autorizados por organização | `org` | gestor |
-| `POST /reports/schedules/recipients` | `report.schedule.manage + report.read + report.generate + report.export` | autorização de destinatário na organização | `org` | gestor |
-| `POST /reports/schedules/recipients/revoke` | `report.schedule.manage + report.read + report.generate + report.export` | revogação de destinatário na organização | `org` | gestor |
+| `POST /reports/schedules/recipients` | `access.admin` | autorização administrativa de destinatário na organização | `global` | admin |
+| `POST /reports/schedules/recipients/revoke` | `access.admin` | revogação administrativa de destinatário na organização | `global` | admin |
 | `GET /reports/schedules` | `report.schedule.manage + report.read + report.generate + report.export` | catálogo paginado de rotinas | `org` | gestor |
 | `POST /reports/schedules` | `report.schedule.manage + report.read + report.generate + report.export` | criação de rotina de relatório por e-mail | `org` | gestor |
 | `GET /reports/schedules/{routine_id}` | `report.schedule.manage + report.read + report.generate + report.export` | detalhe de rotina | `org` | gestor |
@@ -189,7 +189,7 @@ também dependerá da política de rede da TI.
 | `POST /reports/schedules/{routine_id}/toggle` | `report.schedule.manage + report.read + report.generate + report.export` | ativação ou pausa de rotina | `org` | gestor |
 | `POST /reports/schedules/{routine_id}/preview` | `report.schedule.manage + report.read + report.generate + report.export` | prévia HTML e anexos sem envio | `org` | gestor |
 | `POST /reports/schedules/{routine_id}/run` | `report.schedule.manage + report.read + report.generate + report.export` | execução manual ou envio de teste idempotente | `org` | gestor |
-| `GET /reports/schedules/{routine_id}/occurrences` | `report.schedule.manage + report.read + report.generate + report.export` | histórico paginado de ocorrências | `org` | gestor |
+| `GET /reports/schedules/{routine_id}/occurrences` | `report.read` | histórico paginado de ocorrências (sem expor configuração ou destinatários) | `org` | gestor, analista, consulta |
 | `GET /reports/schedules/{routine_id}/occurrences/{occurrence_id}/attachments/{report_type}` | `report.schedule.manage + report.read + report.generate + report.export` | download do anexo imutável da ocorrência | `org` | gestor |
 | `GET /notifications` | `notification.read` | notificações internas próprias | `org` | gestor, analista, operador, consulta |
 | `GET /notifications/unread-count` | `notification.read` | total próprio não lido | `org` | gestor, analista, operador, consulta |

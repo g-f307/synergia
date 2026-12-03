@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
-from app.authorization import ActorContext
+from app.authorization import ActorContext, get_actor_context
 from app.main import app
 from app.report_email_contracts import (
     REQUIRED_PERMISSIONS,
@@ -28,11 +28,13 @@ USER_ID = UUID("00000000-0000-4000-8000-000000000404")
 
 
 def _manager_actor() -> ActorContext:
+    perms = {key: frozenset({ORG_ID}) for key in REQUIRED_PERMISSIONS}
+    perms["access.admin"] = frozenset({None})
     return ActorContext(
         USER_ID,
         uuid4(),
         None,
-        {key: (ORG_ID,) for key in REQUIRED_PERMISSIONS},
+        perms,
         uuid4(),
     )
 
@@ -126,7 +128,7 @@ class _FakeRepo:
             "next_run_at": self.now if enabled else None,
         }
 
-    def reserve(self, actor, routine_id, *, request_id, reference):
+    def reserve(self, actor, routine_id, *, request_id, reference, test_send=False):
         return {
             "id": OCCURRENCE_ID,
             "routine_id": routine_id,
@@ -141,6 +143,7 @@ class _FakeRepo:
             "delivery_id": None,
             "created_at": self.now,
             "updated_at": self.now,
+            "is_test": test_send,
         }
 
     def list_occurrences(self, actor, routine_id, *, page=1, page_size=25):
@@ -256,8 +259,26 @@ def test_compute_next_routine_run_at_handles_daily_weekly_paused_and_dst() -> No
         weekly, datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
     ) == datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
 
+    # Spring-forward DST gap: 2026-03-08 02:30 in America/New_York does not exist;
+    # contract requires first valid instant: 03:00 EDT = 07:00 UTC (not 03:30).
+    gap_routine = ReportEmailRoutine(
+        name="Gap",
+        organization_id=ORG_ID,
+        enabled=True,
+        timezone="America/New_York",
+        daily_time="02:30",
+        frequency="daily",
+        reports=(ReportEmailSelection(report_type="oqc_summary"),),
+        to=("a@lge.com",),
+        cc=("b@lge.com",),
+    )
+    assert compute_next_routine_run_at(
+        gap_routine, datetime(2026, 3, 8, 5, 0, tzinfo=UTC)
+    ) == datetime(2026, 3, 8, 7, 0, tzinfo=UTC)
+
 
 def test_report_schedule_routes_full_contract() -> None:
+    app.dependency_overrides[get_actor_context] = _manager_actor
     app.dependency_overrides[require_report_schedule_manager] = _manager_actor
     app.dependency_overrides[get_report_email_repository] = _FakeRepo
     app.dependency_overrides[get_report_email_pipeline] = _FakePipeline
@@ -342,3 +363,40 @@ def test_report_schedule_routes_reject_unauthenticated() -> None:
     client = TestClient(app)
     assert client.get("/reports/schedules").status_code in {401, 403}
     assert client.get("/reports/schedules/options").status_code in {401, 403}
+
+
+def test_invalid_routine_payloads_return_422_not_500() -> None:
+    app.dependency_overrides[get_actor_context] = _manager_actor
+    app.dependency_overrides[require_report_schedule_manager] = _manager_actor
+    app.dependency_overrides[get_report_email_repository] = _FakeRepo
+    try:
+        client = TestClient(app)
+        invalid_cases = [
+            {**_sample_payload(), "timezone": "Invalid/Timezone"},
+            {**_sample_payload(), "daily_time": "25:99"},
+            {**_sample_payload(), "frequency": "weekly", "weekdays": []},
+            {
+                **_sample_payload(),
+                "to": ["same@lge.com"],
+                "cc": ["same@lge.com"],
+            },
+        ]
+        for body in invalid_cases:
+            res = client.post("/reports/schedules", json=body)
+            assert res.status_code == 422, res.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_preview_fails_closed_without_public_base_url(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://fake/db")
+    monkeypatch.delenv("EMAIL_REPORT_PUBLIC_BASE_URL", raising=False)
+    app.dependency_overrides[get_actor_context] = _manager_actor
+    app.dependency_overrides[require_report_schedule_manager] = _manager_actor
+    try:
+        client = TestClient(app)
+        res = client.post(f"/reports/schedules/{ROUTINE_ID}/preview", json={})
+        assert res.status_code == 503
+        assert res.json()["error"]["code"] == "report_email_configuration_invalid"
+    finally:
+        app.dependency_overrides.clear()

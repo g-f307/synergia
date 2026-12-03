@@ -133,6 +133,31 @@ def report_window(
     )
 
 
+def _resolve_local_instant(day, target_time: time, tz: ZoneInfo) -> datetime:
+    """Resolve a local wall time to UTC, mapping DST gaps to the first valid instant."""
+    naive = datetime.combine(day, target_time)
+    cand0 = naive.replace(tzinfo=tz, fold=0)
+    utc0 = cand0.astimezone(UTC)
+    roundtrip = utc0.astimezone(tz)
+    if roundtrip.replace(tzinfo=None) == naive:
+        return utc0
+    # Non-existent local time (spring-forward gap): binary search exact transition.
+    cand1 = naive.replace(tzinfo=tz, fold=1)
+    lo = int(cand1.astimezone(UTC).timestamp())
+    hi = int(utc0.timestamp())
+    base_offset = cand0.utcoffset()
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if (
+            datetime.fromtimestamp(mid, tz=UTC).astimezone(tz).utcoffset()
+            == base_offset
+        ):
+            lo = mid + 1
+        else:
+            hi = mid
+    return datetime.fromtimestamp(lo, tz=UTC)
+
+
 def compute_next_routine_run_at(
     definition: ReportEmailRoutine, now: datetime | None = None
 ) -> datetime | None:
@@ -150,7 +175,7 @@ def compute_next_routine_run_at(
             and day.weekday() not in definition.weekdays
         ):
             continue
-        candidate = datetime.combine(day, target_time, tzinfo=tz).astimezone(UTC)
+        candidate = _resolve_local_instant(day, target_time, tz)
         if candidate > reference:
             return candidate
     raise ValueError("Não foi possível calcular a próxima execução da rotina")

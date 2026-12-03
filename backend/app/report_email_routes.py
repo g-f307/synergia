@@ -8,9 +8,13 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.authorization import ActorContext, require_permission
+from app.authorization import (
+    ActorContext,
+    require_global_permission,
+    require_permission,
+)
 from app.errors import ApiError, ErrorResponse
 from app.imports import OrganizationOptionResponse
 from app.report_email_contracts import ReportEmailRoutine, ReportEmailSelection
@@ -40,10 +44,13 @@ def get_report_email_pipeline() -> ReportEmailPipeline:
             "report_email_storage_unavailable",
             "Armazenamento de rotinas indisponível",
         )
-    public_base_url = (
-        os.getenv("EMAIL_REPORT_PUBLIC_BASE_URL", "").strip()
-        or "https://synergia.local"
-    )
+    public_base_url = os.getenv("EMAIL_REPORT_PUBLIC_BASE_URL", "").strip()
+    if not public_base_url:
+        raise ApiError(
+            503,
+            "report_email_configuration_invalid",
+            "EMAIL_REPORT_PUBLIC_BASE_URL não configurada",
+        )
     try:
         return ReportEmailPipeline(url, public_base_url=public_base_url)
     except ValueError as exc:
@@ -68,6 +75,8 @@ def require_report_schedule_manager(
 Repository = Annotated[ReportEmailRepository, Depends(get_report_email_repository)]
 Pipeline = Annotated[ReportEmailPipeline, Depends(get_report_email_pipeline)]
 Manager = Annotated[ActorContext, Depends(require_report_schedule_manager)]
+Admin = Annotated[ActorContext, Depends(require_global_permission("access.admin"))]
+Reader = Annotated[ActorContext, Depends(require_permission("report.read"))]
 
 
 class RecipientMutationRequest(BaseModel):
@@ -104,6 +113,13 @@ class RoutineUpsertRequest(BaseModel):
     empty_policy: Literal["skip", "send_empty"] = "skip"
     incomplete_policy: Literal["block", "send_with_warning"] = "block"
     expected_revision: int | None = None
+
+    @model_validator(mode="after")
+    def validate_domain_contract(self) -> RoutineUpsertRequest:
+        ReportEmailRoutine.model_validate(
+            self.model_dump(exclude={"expected_revision"})
+        )
+        return self
 
     def to_routine(self) -> ReportEmailRoutine:
         return ReportEmailRoutine.model_validate(
@@ -192,6 +208,7 @@ class OccurrenceResponse(BaseModel):
     delivery_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
+    is_test: bool = False
     attachments: list[OccurrenceAttachmentResponse] = Field(default_factory=list)
 
 
@@ -263,7 +280,7 @@ def list_authorized_recipients(
     responses=ERRORS,
 )
 def authorize_recipient(
-    payload: RecipientMutationRequest, actor: Manager, repo: Repository
+    payload: RecipientMutationRequest, actor: Admin, repo: Repository
 ) -> RecipientResponse:
     row = repo.authorize_recipient(actor, payload.organization_id, payload.email)
     return RecipientResponse.model_validate(row)
@@ -275,7 +292,7 @@ def authorize_recipient(
     responses=ERRORS,
 )
 def revoke_recipient(
-    payload: RecipientMutationRequest, actor: Manager, repo: Repository
+    payload: RecipientMutationRequest, actor: Admin, repo: Repository
 ) -> RevokedRecipientResponse:
     row = repo.revoke_recipient(actor, payload.organization_id, payload.email)
     return RevokedRecipientResponse.model_validate(row)
@@ -384,6 +401,7 @@ def run_routine_now(
         routine_id,
         request_id=payload.request_id,
         reference=reference,
+        test_send=payload.test_send,
     )
     return OccurrenceResponse.model_validate({**dict(occurrence), "attachments": []})
 
@@ -395,7 +413,7 @@ def run_routine_now(
 )
 def list_routine_occurrences(
     routine_id: UUID,
-    actor: Manager,
+    actor: Reader,
     repo: Repository,
     page: int = Query(default=1, ge=1, le=500),
     page_size: int = Query(default=25, ge=1, le=100),

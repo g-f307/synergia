@@ -20,7 +20,9 @@ from app.report_email_contracts import (
 )
 
 
-def _authorize(connection, actor, organization_id, definition):
+def _authorize(
+    connection, actor, organization_id, definition, *, check_recipients: bool = True
+):
     require_report_email_access(actor, organization_id)
     with connection.cursor() as cursor:
         cursor.execute(
@@ -44,19 +46,20 @@ def _authorize(connection, actor, organization_id, definition):
             raise ApiError(
                 404, "report_email_routine_not_found", "Rotina não encontrada"
             )
-        cursor.execute(
-            "SELECT normalized_email FROM synergia.report_email_recipients "
-            "WHERE organization_id=%s AND disabled_at IS NULL "
-            "AND normalized_email=ANY(%s) FOR SHARE",
-            (organization_id, list(definition.to + definition.cc)),
-        )
-        allowed = {row["normalized_email"] for row in cursor.fetchall()}
-        if allowed != set(definition.to + definition.cc):
-            raise ApiError(
-                422,
-                "report_email_recipient_not_authorized",
-                "Destinatário não autorizado para a organização",
+        if check_recipients:
+            cursor.execute(
+                "SELECT normalized_email FROM synergia.report_email_recipients "
+                "WHERE organization_id=%s AND disabled_at IS NULL "
+                "AND normalized_email=ANY(%s) FOR SHARE",
+                (organization_id, list(definition.to + definition.cc)),
             )
+            allowed = {row["normalized_email"] for row in cursor.fetchall()}
+            if allowed != set(definition.to + definition.cc):
+                raise ApiError(
+                    422,
+                    "report_email_recipient_not_authorized",
+                    "Destinatário não autorizado para a organização",
+                )
 
 
 def _event(
@@ -118,12 +121,19 @@ class ReportEmailRepository:
         *,
         routine_id: UUID | None = None,
         expected_revision: int | None = None,
+        check_recipients: bool = True,
     ):
         definition = ReportEmailRoutine.model_validate(definition.model_dump())
         org = definition.organization_id
         next_run_at = compute_next_routine_run_at(definition)
         with self._connect() as connection:
-            _authorize(connection, actor, org, definition)
+            _authorize(
+                connection,
+                actor,
+                org,
+                definition,
+                check_recipients=check_recipients,
+            )
             if routine_id is None:
                 if expected_revision is not None:
                     raise ApiError(
@@ -211,6 +221,7 @@ class ReportEmailRepository:
         *,
         request_id: UUID,
         reference: datetime,
+        test_send: bool = False,
     ):
         if not isinstance(request_id, UUID) or reference.tzinfo is None:
             raise ValueError("Invalid reservation")
@@ -245,7 +256,7 @@ class ReportEmailRepository:
                             "report_email_request_conflict",
                             "Solicitação incompatível",
                         )
-                    return existing
+                    return {**dict(existing), "is_test": test_send}
                 start, end = report_window(
                     reference, definition.lookback_days, definition.timezone
                 )
@@ -273,8 +284,10 @@ class ReportEmailRepository:
                     row["organization_id"],
                     row["current_revision"],
                     "occurrence_reserved",
+                    occurrence_id=occurrence["id"],
+                    details={"test_send": bool(test_send)},
                 )
-                return occurrence
+                return {**dict(occurrence), "is_test": bool(test_send)}
         except UniqueViolation:
             raise ApiError(
                 409,
@@ -337,7 +350,8 @@ class ReportEmailRepository:
     def authorize_recipient(
         self, actor: ActorContext, organization_id: UUID, email: str
     ) -> dict:
-        require_report_email_access(actor, organization_id)
+        if None not in actor.scopes_for("access.admin"):
+            raise ApiError(403, "access_denied", "Ação administrativa não autorizada")
         try:
             normalized = normalize_smtp_mailbox(email)
         except ValueError as exc:
@@ -368,12 +382,32 @@ class ReportEmailRepository:
                 """,
                 (organization_id, normalized, actor.user_id),
             ).fetchone()
+            connection.execute(
+                """
+                INSERT INTO synergia.identity_access_events (
+                    event_key, actor_user_id, organization_id,
+                    entity_type, entity_id, payload, correlation_id
+                )
+                VALUES (
+                    'report_email.recipient_authorized', %s, %s,
+                    'report_email_recipient', %s, %s, %s
+                )
+                """,
+                (
+                    actor.user_id,
+                    organization_id,
+                    normalized,
+                    Jsonb({"normalized_email": normalized}),
+                    actor.correlation_id,
+                ),
+            )
         return dict(row)
 
     def revoke_recipient(
         self, actor: ActorContext, organization_id: UUID, email: str
     ) -> dict:
-        require_report_email_access(actor, organization_id)
+        if None not in actor.scopes_for("access.admin"):
+            raise ApiError(403, "access_denied", "Ação administrativa não autorizada")
         try:
             normalized = normalize_smtp_mailbox(email)
         except ValueError as exc:
@@ -398,6 +432,25 @@ class ReportEmailRepository:
                     "report_email_recipient_not_found",
                     "Destinatário não encontrado",
                 )
+            connection.execute(
+                """
+                INSERT INTO synergia.identity_access_events (
+                    event_key, actor_user_id, organization_id,
+                    entity_type, entity_id, payload, correlation_id
+                )
+                VALUES (
+                    'report_email.recipient_revoked', %s, %s,
+                    'report_email_recipient', %s, %s, %s
+                )
+                """,
+                (
+                    actor.user_id,
+                    organization_id,
+                    normalized,
+                    Jsonb({"normalized_email": normalized}),
+                    actor.correlation_id,
+                ),
+            )
         return dict(row)
 
     def _hydrate_routine(self, row: dict) -> dict:
@@ -541,11 +594,13 @@ class ReportEmailRepository:
         updated_def = ReportEmailRoutine.model_validate(
             {**current["definition"], "enabled": enabled}
         )
+        # Pausing is a safety control and must succeed even after recipient revocation.
         return self.save(
             actor,
             updated_def,
             routine_id=routine_id,
             expected_revision=expected_revision,
+            check_recipients=bool(enabled),
         )
 
     def list_occurrences(
@@ -563,11 +618,12 @@ class ReportEmailRepository:
                 "WHERE id=%s",
                 (routine_id,),
             ).fetchone()
-            if routine is None:
+            if routine is None or not actor.allows(
+                "report.read", routine["organization_id"]
+            ):
                 raise ApiError(
                     404, "report_email_routine_not_found", "Rotina não encontrada"
                 )
-            require_report_email_access(actor, routine["organization_id"])
             total = connection.execute(
                 "SELECT count(*) AS total FROM synergia.report_email_occurrences "
                 "WHERE routine_id = %s",
@@ -578,7 +634,14 @@ class ReportEmailRepository:
                 SELECT o.id, o.routine_id, o.organization_id, o.revision,
                        o.trigger_type, o.scheduled_at, o.period_start, o.period_end,
                        o.state, o.failure_code, o.delivery_id,
-                       o.created_at, o.updated_at
+                       o.created_at, o.updated_at,
+                       EXISTS (
+                           SELECT 1 FROM synergia.identity_access_events e
+                           WHERE e.event_key = 'report_email.occurrence_reserved'
+                             AND e.entity_id = o.routine_id::text
+                             AND e.payload->>'occurrence_id' = o.id::text
+                             AND COALESCE((e.payload->>'test_send')::boolean, false)
+                       ) AS is_test
                 FROM synergia.report_email_occurrences o
                 WHERE o.routine_id = %s
                 ORDER BY o.created_at DESC, o.id DESC
