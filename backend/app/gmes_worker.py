@@ -666,7 +666,15 @@ def run_worker_once(
     api_config: GmesApiConfig | None = None,
 ) -> dict[str, Any] | None:
     repo = GmesRepository(database_url)
-    repo.enqueue_due_synchronizations()
+    repo.recover_expired_leases()
+    try:
+        repo.enqueue_due_synchronizations()
+    except Exception as exc:
+        safe_log(
+            logging.ERROR,
+            "gmes.worker.scheduler_error",
+            error_type=type(exc).__name__,
+        )
     queued = repo.claim_next_queued()
     if queued is None:
         return None

@@ -60,6 +60,8 @@ RUN python -m pip install --no-cache-dir --default-timeout=120 --retries 5 --req
     && python -m pip check \
     && apk del --no-cache py3.12-pip
 
+RUN apk add --no-cache tzdata
+
 RUN addgroup -g 10001 -S synergia \
     && adduser -u 10001 -G synergia -S -h /opt/synergia -H synergia \
     && mkdir -p \
