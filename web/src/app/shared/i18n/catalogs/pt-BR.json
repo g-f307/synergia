@@ -1479,5 +1479,6 @@
   "gmesSync.stages.cancelled": "Coleta cancelada pelo usuário",
   "gmesSync.resumeRun": "Retomar coleta",
   "gmesSync.runResumed": "Coleta GMES/OQC retomada.",
-  "gmesSync.noFactsFound": "Nenhum fato de produção para o filtro atual."
+  "gmesSync.noFactsFound": "Nenhum fato de produção para o filtro atual.",
+  "gmesSync.apiDegraded": "Indisponível (somente RPA)"
 }

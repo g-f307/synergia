@@ -40,15 +40,16 @@ def write_gmes_artifact(
     target_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(target_dir, 0o700)
 
-    filename = _safe_segment(name)
+    filename = f"{sha[:12]}-{_safe_segment(name)}"
     target_file = (target_dir / filename).resolve()
     if target_file.parent != target_dir:
         raise GmesError("gmes_configuration")
-    tmp_file = target_dir / f".{filename}.tmp"
-    tmp_file.write_bytes(content)
-    os.chmod(tmp_file, 0o600)
-    tmp_file.replace(target_file)
-    os.chmod(target_file, 0o600)
+    if not target_file.exists():
+        tmp_file = target_dir / f".{filename}.{os.getpid()}.tmp"
+        tmp_file.write_bytes(content)
+        os.chmod(tmp_file, 0o600)
+        tmp_file.replace(target_file)
+        os.chmod(target_file, 0o600)
 
     rel_key = target_file.relative_to(base).as_posix()
     return rel_key, sha, len(content)

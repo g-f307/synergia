@@ -382,12 +382,17 @@ export class GmesSyncComponent implements OnInit {
 
   resumeActive(): void {
     const active = this.activeCollection();
-    if (!active || active.state !== 'awaiting_authentication' || this.busy()) return;
+    if (!active || active.state !== 'awaiting_authentication') return;
+    this.resumeCollection(active.id);
+  }
+
+  resumeCollection(collectionId: string): void {
+    if (!this.status()?.can_manage || this.busy()) return;
     this.busy.set(true);
     this.failure.set(null);
     this.feedback.set(null);
     this.mutation = this.api
-      .resume(active.id)
+      .resume(collectionId)
       .pipe(
         takeUntilDestroyed(this.destroy),
         finalize(() => this.busy.set(false))

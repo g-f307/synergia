@@ -1479,5 +1479,6 @@
   "gmesSync.stages.cancelled": "Collection cancelled by user",
   "gmesSync.resumeRun": "Resume collection",
   "gmesSync.runResumed": "GMES/OQC collection resumed.",
-  "gmesSync.noFactsFound": "No production facts for the current filter."
+  "gmesSync.noFactsFound": "No production facts for the current filter.",
+  "gmesSync.apiDegraded": "Unavailable (RPA-only)"
 }

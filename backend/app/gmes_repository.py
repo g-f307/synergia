@@ -83,10 +83,11 @@ def _compute_next_run(timezone_name: str, daily_time: str, now: datetime) -> dat
         tz = ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError:
         raise GmesError("gmes_configuration", "Fuso horário IANA inválido.") from None
+    reference = now.astimezone(UTC)
     hour, minute = (int(part) for part in daily_time.split(":"))
-    local_now = now.astimezone(tz)
+    local_now = reference.astimezone(tz)
     candidate = datetime.combine(local_now.date(), time(hour, minute), tzinfo=tz)
-    if candidate <= local_now:
+    if candidate.astimezone(UTC) <= reference:
         candidate = datetime.combine(
             local_now.date() + timedelta(days=1), time(hour, minute), tzinfo=tz
         )
@@ -751,6 +752,7 @@ class GmesRepository:
                     claimed_by = NULL,
                     lease_expires_at = NULL,
                     finished_at = NULL,
+                    recovery_attempts = recovery_attempts + 1,
                     updated_at = %s
                 WHERE id = %s""",
                 (now, collection_id),
@@ -1543,11 +1545,12 @@ class GmesRepository:
                 or not rpa_unit.get("artifact_sha256")
             ):
                 raise GmesError("gmes_replay_not_supported")
-            api_units = c.execute(
+            all_api_units = c.execute(
                 """SELECT * FROM synergia.gmes_collection_units
-                WHERE collection_id = %s AND channel = 'api' AND state = 'done'""",
+                WHERE collection_id = %s AND channel = 'api'""",
                 (source_collection_id,),
             ).fetchall()
+            api_units = [u for u in all_api_units if u.get("state") == "done"]
 
         xlsx_bytes = read_gmes_artifact(
             storage_root, rpa_unit["artifact_key"], rpa_unit["artifact_sha256"]
@@ -1705,23 +1708,27 @@ class GmesRepository:
             artifact_key=art_key,
             size_bytes=art_size,
         )
-        for u in api_units:
-            if u.get("artifact_key") and u.get("artifact_sha256"):
-                self.record_unit(
-                    collection_id=col_id,
-                    channel="api",
-                    unit_key=str(u["unit_key"]),
-                    external_organization=str(u["external_organization"]),
-                    from_date=u["from_date"],
-                    to_date=u["to_date"],
-                    state="done",
-                    attempts=1,
-                    row_count=int(u.get("row_count") or 0),
-                    source_sha256=u.get("source_sha256"),
-                    artifact_sha256=u.get("artifact_sha256"),
-                    artifact_key=u.get("artifact_key"),
-                    size_bytes=u.get("size_bytes"),
-                )
+        for u in all_api_units:
+            if u.get("state") == "done" and (
+                not u.get("artifact_key") or not u.get("artifact_sha256")
+            ):
+                continue
+            self.record_unit(
+                collection_id=col_id,
+                channel="api",
+                unit_key=str(u["unit_key"]),
+                external_organization=str(u["external_organization"]),
+                from_date=u["from_date"],
+                to_date=u["to_date"],
+                state=str(u["state"]),
+                attempts=int(u.get("attempts") or 1),
+                row_count=u.get("row_count"),
+                error_code=u.get("error_code"),
+                source_sha256=u.get("source_sha256"),
+                artifact_sha256=u.get("artifact_sha256"),
+                artifact_key=u.get("artifact_key"),
+                size_bytes=u.get("size_bytes"),
+            )
         replay_api_state = str(
             source.get("api_state") or ("done" if api_units else "skipped")
         )

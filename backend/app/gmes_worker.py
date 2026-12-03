@@ -270,11 +270,56 @@ def _fetch_org_complementary_api(
                 from_date=api_from,
                 to_date=api_to,
             )
-            ps_out.extend(ps_fut.result())
-            pw_out.extend(pw_fut.result())
+            rem = max(0.5, deadline - time.perf_counter())
+            try:
+                ps_out.extend(ps_fut.result(timeout=rem))
+                rem2 = max(0.5, deadline - time.perf_counter())
+                pw_out.extend(pw_fut.result(timeout=rem2))
+            except TimeoutError:
+                raise GmesError("gmes_timeout") from None
         if time.perf_counter() >= deadline:
             raise GmesError("gmes_timeout")
     return ps_out, pw_out
+
+
+class _LeaseHeartbeat:
+    """Background lease renewer for long-running RPA/API collection steps."""
+
+    def __init__(
+        self,
+        repo: GmesRepository,
+        collection_id: UUID,
+        worker_id: str | None,
+        interval_seconds: float = 60.0,
+    ) -> None:
+        self._repo = repo
+        self._col_id = collection_id
+        self._worker_id = worker_id
+        self._interval = interval_seconds
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def __enter__(self) -> _LeaseHeartbeat:
+        if self._worker_id is not None:
+            self._thread = threading.Thread(
+                target=self._run, daemon=True, name="gmes-lease-hb"
+            )
+            self._thread.start()
+        return self
+
+    def _run(self) -> None:
+        assert self._worker_id is not None
+        while not self._stop.wait(self._interval):
+            try:
+                if not self._repo.renew_lease(self._col_id, worker_id=self._worker_id):
+                    break
+            except Exception:
+                break
+
+    def __exit__(self, *_exc: Any) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
 
 
 def process_gmes_collection(
@@ -322,6 +367,36 @@ def process_gmes_collection(
     if repo.is_collection_cancelled(col_id):
         return repo.get_collection(col_id)
 
+    with _LeaseHeartbeat(repo, col_id, worker_id):
+        return _process_gmes_collection_body(
+            repo,
+            collection,
+            col_id=col_id,
+            worker_id=worker_id,
+            from_date=from_date,
+            to_date=to_date,
+            r_cfg=r_cfg,
+            a_cfg=a_cfg,
+            storage_root=storage_root,
+            rpa_runner=rpa_runner,
+            api_client_factory=api_client_factory,
+        )
+
+
+def _process_gmes_collection_body(
+    repo: GmesRepository,
+    collection: dict[str, Any],
+    *,
+    col_id: UUID,
+    worker_id: str | None,
+    from_date: date,
+    to_date: date,
+    r_cfg: GmesRpaConfig,
+    a_cfg: GmesApiConfig,
+    storage_root: Path,
+    rpa_runner,
+    api_client_factory,
+) -> dict[str, Any]:
     # --- STEP 0 (PRE-FLIGHT): Functional GMES API probe (real data, not /health) ---
     api_probe_ok: bool | None = None
     api_probe_error: str | None = None
@@ -352,6 +427,7 @@ def process_gmes_collection(
                 attempts=1,
                 error_code=probe_err or "gmes_upstream",
                 duration_ms=probe_ms,
+                expected_owner=worker_id,
             )
             safe_log(
                 logging.WARNING,
@@ -423,6 +499,7 @@ def process_gmes_collection(
             attempts=rpa_attempts,
             error_code=exc.code,
             duration_ms=dur_ms,
+            expected_owner=worker_id,
         )
         repo.update_collection_progress(
             col_id,
@@ -611,7 +688,7 @@ def process_gmes_collection(
                             f"gmes-api-{oid}.json",
                             {"prod_status": ps_rows, "pom_wo": pw_rows},
                         )
-                        repo.record_unit(
+                        if not repo.record_unit(
                             collection_id=col_id,
                             channel="api",
                             unit_key=f"api:{oid}:{api_from.isoformat()}..{api_to.isoformat()}",
@@ -626,7 +703,10 @@ def process_gmes_collection(
                             artifact_key=org_key,
                             size_bytes=org_size,
                             duration_ms=int((time.perf_counter() - t_api) * 1000),
-                        )
+                            expected_owner=worker_id,
+                        ):
+                            pool.shutdown(wait=False, cancel_futures=True)
+                            return repo.get_collection(col_id)
                     except GmesError as exc:
                         org_errors[oid] = exc
                         api_orgs_failed += 1
@@ -641,6 +721,7 @@ def process_gmes_collection(
                             attempts=1,
                             error_code=exc.code,
                             duration_ms=int((time.perf_counter() - t_api) * 1000),
+                            expected_owner=worker_id,
                         )
                         safe_log(
                             logging.WARNING,
@@ -671,7 +752,7 @@ def process_gmes_collection(
                     "gmes-api-complementary.json",
                     {"prod_status": api_ps_rows, "pom_wo": api_pw_rows},
                 )
-                repo.record_unit(
+                if not repo.record_unit(
                     collection_id=col_id,
                     channel="api",
                     unit_key=f"api:complementary:{api_from.isoformat()}..{api_to.isoformat()}",
@@ -686,7 +767,9 @@ def process_gmes_collection(
                     artifact_key=api_key,
                     size_bytes=api_size,
                     duration_ms=int((time.perf_counter() - t_api) * 1000),
-                )
+                    expected_owner=worker_id,
+                ):
+                    return repo.get_collection(col_id)
                 api_state = "done"
         except GmesError as exc:
             repo.record_unit(
@@ -700,6 +783,7 @@ def process_gmes_collection(
                 attempts=1,
                 error_code=exc.code,
                 duration_ms=int((time.perf_counter() - t_api) * 1000),
+                expected_owner=worker_id,
             )
             api_state = "failed"
             safe_log(
@@ -729,6 +813,14 @@ def process_gmes_collection(
     reconciliation.summary["technical_coverage"]["api_scope"] = (
         "rpa_scoped" if rpa_outcome.search_rows else "catalog_full"
     )
+    if (
+        isinstance(rpa_outcome.manifest, dict)
+        and "xlsx_data_rows" in rpa_outcome.manifest
+        and "searched_rows" in rpa_outcome.manifest
+    ):
+        reconciliation.summary["technical_coverage"]["xlsx_vs_search_delta"] = int(
+            rpa_outcome.manifest["xlsx_data_rows"]
+        ) - int(rpa_outcome.manifest["searched_rows"])
     if api_probe_error is not None:
         reconciliation.summary["technical_coverage"]["api_probe_error"] = (
             api_probe_error
