@@ -196,92 +196,80 @@
       </div>
 
       <div class="gmes-grid">
-        <div class="gmes-left-column">
-          <section class="gmes-panel gmes-schedule-panel">
-            <header class="panel-heading">
-              <h2>{{ i18n.t('gmesSync.scheduleTitle') }}</h2>
-              <span class="status-pill" [attr.data-state]="current.enabled ? 'completed' : 'neutral'">
-                {{ current.enabled ? current.daily_time : i18n.t('gmesSync.channelDisabled') }}
-              </span>
-            </header>
+        <section class="gmes-panel gmes-schedule-panel">
+          <header class="panel-heading">
+            <h2>{{ i18n.t('gmesSync.scheduleTitle') }}</h2>
+            <span class="status-pill" [attr.data-state]="current.enabled ? 'completed' : 'neutral'">
+              {{ current.enabled ? current.daily_time : i18n.t('gmesSync.channelDisabled') }}
+            </span>
+          </header>
 
-            <form class="gmes-form" (submit)="$event.preventDefault(); save()">
-              <label class="gmes-toggle" for="gmes-enabled">
+          <form class="gmes-form" (submit)="$event.preventDefault(); save()">
+            <label class="gmes-toggle" for="gmes-enabled">
+              <input
+                id="gmes-enabled"
+                type="checkbox"
+                [checked]="enabled()"
+                [disabled]="!current.can_manage || busy()"
+                (change)="enabled.set($any($event.target).checked); edit()"
+              />
+              <span>{{ i18n.t('gmesSync.enable') }}</span>
+            </label>
+
+            <div class="gmes-form-fields">
+              <div class="field">
+                <label for="gmes-time">{{ i18n.t('gmesSync.dailyTime') }}</label>
                 <input
-                  id="gmes-enabled"
-                  type="checkbox"
-                  [checked]="enabled()"
+                  id="gmes-time"
+                  type="time"
+                  [value]="hour()"
                   [disabled]="!current.can_manage || busy()"
-                  (change)="enabled.set($any($event.target).checked); edit()"
+                  (input)="hour.set($any($event.target).value); edit()"
                 />
-                <span>{{ i18n.t('gmesSync.enable') }}</span>
-              </label>
-
-              <div class="gmes-form-fields">
-                <div class="field">
-                  <label for="gmes-time">{{ i18n.t('gmesSync.dailyTime') }}</label>
-                  <input
-                    id="gmes-time"
-                    type="time"
-                    [value]="hour()"
-                    [disabled]="!current.can_manage || busy()"
-                    (input)="hour.set($any($event.target).value); edit()"
-                  />
-                </div>
-
-                <div class="field">
-                  <label for="gmes-zone">{{ i18n.t('gmesSync.timezone') }}</label>
-                  <input
-                    id="gmes-zone"
-                    type="text"
-                    [value]="zone()"
-                    [disabled]="!current.can_manage || busy()"
-                    (input)="zone.set($any($event.target).value); edit()"
-                  />
-                </div>
               </div>
 
-              @if (current.can_manage) {
-                <div class="gmes-actions">
-                  <button type="submit" class="gmes-pill-button" [disabled]="busy()">
-                    {{ i18n.t('gmesSync.saveSchedule') }}
-                  </button>
-                </div>
-              }
-            </form>
-          </section>
+              <div class="field">
+                <label for="gmes-zone">{{ i18n.t('gmesSync.timezone') }}</label>
+                <input
+                  id="gmes-zone"
+                  type="text"
+                  [value]="zone()"
+                  [disabled]="!current.can_manage || busy()"
+                  (input)="zone.set($any($event.target).value); edit()"
+                />
+              </div>
 
-          <section class="gmes-panel">
-            <header class="panel-heading">
-              <h2>{{ i18n.t('gmesSync.sourceOrganizations') }}</h2>
-              <button
-                type="button"
-                class="secondary gmes-pill-button"
-                [disabled]="sourcesLoading()"
-                (click)="refreshSources(true)"
-              >
-                {{ i18n.t('gmesSync.refreshSources') }}
-              </button>
-            </header>
+              <div class="field">
+                <label for="gmes-window">{{ i18n.t('gmesSync.period') }}</label>
+                <input
+                  id="gmes-window"
+                  type="text"
+                  class="technical"
+                  [value]="current.window_from + ' → ' + current.window_to"
+                  readonly
+                />
+              </div>
 
-            @if (sourcesFailure()) {
-              <p class="panel-meta">{{ i18n.t('gmesSync.sourceFailure') }}</p>
-            } @else if (sourceOrganizations().length) {
-              <ul class="gmes-chip-list">
-                @for (src of sourceOrganizations(); track src.organization_id) {
-                  <li class="gmes-chip">
-                    <strong>{{ src.organization_name }}</strong>
-                    @if (src.organization_id && src.organization_id !== src.organization_name) {
-                      <span class="technical"> ({{ src.organization_id }})</span>
-                    }
-                  </li>
-                }
-              </ul>
-            } @else {
-              <p class="panel-meta">{{ i18n.t('gmesSync.sourceHelp') }}</p>
+              <div class="field">
+                <label for="gmes-next-run">{{ i18n.t('gmesSync.kpiNextRun') }}</label>
+                <input
+                  id="gmes-next-run"
+                  type="text"
+                  [value]="current.enabled ? date(current.next_run_at) : i18n.t('gmesSync.channelDisabled')"
+                  readonly
+                />
+              </div>
+            </div>
+
+            @if (current.can_manage) {
+              <div class="gmes-actions">
+                <button type="submit" class="gmes-pill-button" [disabled]="busy()">
+                  {{ i18n.t('gmesSync.saveSchedule') }}
+                </button>
+              </div>
             }
-          </section>
-        </div>
+          </form>
+        </section>
 
         <section class="gmes-panel gmes-runs-panel">
           <header class="panel-heading">
@@ -317,6 +305,37 @@
           }
         </section>
       </div>
+
+      <section class="gmes-panel">
+        <header class="panel-heading">
+          <h2>{{ i18n.t('gmesSync.sourceOrganizations') }}</h2>
+          <button
+            type="button"
+            class="secondary gmes-pill-button"
+            [disabled]="sourcesLoading()"
+            (click)="refreshSources(true)"
+          >
+            {{ i18n.t('gmesSync.refreshSources') }}
+          </button>
+        </header>
+
+        @if (sourcesFailure()) {
+          <p class="panel-meta">{{ i18n.t('gmesSync.sourceFailure') }}</p>
+        } @else if (sourceOrganizations().length) {
+          <ul class="gmes-chip-list">
+            @for (src of sourceOrganizations(); track src.organization_id) {
+              <li class="gmes-chip">
+                <strong>{{ src.organization_name }}</strong>
+                @if (src.organization_id && src.organization_id !== src.organization_name) {
+                  <span class="technical"> ({{ src.organization_id }})</span>
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="panel-meta">{{ i18n.t('gmesSync.sourceHelp') }}</p>
+        }
+      </section>
     }
   </div>
 </section>
