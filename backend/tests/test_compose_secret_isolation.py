@@ -8,7 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SMTP_SECRET_KEYS = {"EMAIL_SMTP_PASSWORD", "EMAIL_SMTP_PASSWORD_FILE"}
-SENDERS = {"email-worker"}
+SENDERS = {"email-worker", "email-scheduler"}
 
 
 def _load(name: str) -> dict[str, Any]:
