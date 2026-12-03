@@ -3,7 +3,7 @@
   <header class="catalog-controls">
     <div class="catalog-header-row">
       <div class="catalog-overview"><h2>{{ i18n.t('reports.catalogHeading') }}</h2><p>{{ i18n.t('reports.catalogDescription') }}</p></div>
-      <div class="page-actions"><button type="button" class="secondary" (click)="refresh()" [disabled]="loading()"><span aria-hidden="true">↻</span>{{ i18n.t('reports.refresh') }}</button>@if(canGenerate()){<button type="button" (click)="openGeneration()" [disabled]="!policy()"><span aria-hidden="true">＋</span>{{ i18n.t('reports.generate') }}</button>}</div>
+      <div class="page-actions"><button type="button" class="secondary" (click)="refresh()" [disabled]="loading()"><span aria-hidden="true">↻</span>{{ i18n.t('reports.refresh') }}</button>@if(canManageSchedules()){<a class="button secondary" routerLink="/reports/schedules">{{ i18n.t('reportSchedules.title') }}</a>}@if(canGenerate()){<button type="button" (click)="openGeneration()" [disabled]="!policy()"><span aria-hidden="true">＋</span>{{ i18n.t('reports.generate') }}</button>}</div>
     </div>
     <details class="report-filters">
       <summary><span class="filter-summary-title"><span class="filter-toggle-icon" aria-hidden="true">▶</span>{{ i18n.t('executions.filtersTitle') }}</span><small>{{ i18n.t('reports.subtitle') }}</small></summary>

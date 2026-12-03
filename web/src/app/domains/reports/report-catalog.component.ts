@@ -55,6 +55,7 @@ export class ReportCatalogComponent {
   readonly priority = signal('');
 
   readonly canGenerate = computed(() => this.session.hasPermission('report.generate'));
+  readonly canManageSchedules = computed(() => this.session.hasPermission('report.schedule.manage'));
   readonly canExport = computed(() => this.session.hasPermission('report.export') && (this.policy()?.export_formats.includes('csv') ?? false));
   readonly hasStale = computed(() => this.result()?.items.some((item) => this.isStale(item)) ?? false);
   readonly failureState = computed<UiState | null>(() => this.toState(this.failure()));
