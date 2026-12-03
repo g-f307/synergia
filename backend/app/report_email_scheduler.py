@@ -20,6 +20,21 @@ from app.report_email_pipeline import delegated_actor
 from app.report_email_repository import _authorize, _event
 
 SCHEDULER_LOCK = (254, 1)
+MAX_MISSED_SLOTS_RECORDED = 366
+
+
+def _overdue_slots(
+    definition: ReportEmailRoutine, first_due: datetime, reference: datetime
+) -> list[datetime]:
+    slots = [first_due.astimezone(UTC)]
+    cursor = slots[0]
+    while len(slots) < MAX_MISSED_SLOTS_RECORDED:
+        nxt = compute_next_routine_run_at(definition, cursor)
+        if nxt is None or nxt > reference:
+            break
+        slots.append(nxt)
+        cursor = nxt
+    return slots
 
 
 class ReportEmailScheduler:
@@ -44,6 +59,8 @@ class ReportEmailScheduler:
                 SCHEDULER_LOCK,
             ).fetchone()["acquired"]:
                 return []
+            # Exclude routines blocked by active or uncertain occurrences so they
+            # never starve healthy routines in the same batch.
             due_rows = connection.execute(
                 """
                 SELECT r.id, r.organization_id, r.current_revision, r.next_run_at,
@@ -51,7 +68,16 @@ class ReportEmailScheduler:
                 FROM synergia.report_email_routines r
                 JOIN synergia.report_email_revisions v
                   ON v.routine_id = r.id AND v.revision = r.current_revision
-                WHERE r.next_run_at IS NOT NULL AND r.next_run_at <= %s
+                WHERE r.next_run_at IS NOT NULL
+                  AND r.next_run_at <= %s
+                  AND NOT EXISTS (
+                      SELECT 1 FROM synergia.report_email_occurrences o
+                      WHERE o.routine_id = r.id
+                        AND o.state IN (
+                            'queued', 'generating', 'ready',
+                            'enqueued', 'sending', 'uncertain'
+                        )
+                  )
                 ORDER BY r.next_run_at, r.id
                 LIMIT %s
                 FOR UPDATE OF r SKIP LOCKED
@@ -71,7 +97,7 @@ class ReportEmailScheduler:
         routine_id = row["id"]
         org_id = row["organization_id"]
         revision = row["current_revision"]
-        scheduled_at: datetime = row["next_run_at"]
+        first_due: datetime = row["next_run_at"].astimezone(UTC)
         definition = ReportEmailRoutine.model_validate(row["definition"])
         if not definition.enabled:
             connection.execute(
@@ -81,39 +107,64 @@ class ReportEmailScheduler:
             )
             return {"routine_id": routine_id, "outcome": "paused"}
 
-        active = connection.execute(
-            """
-            SELECT id, state FROM synergia.report_email_occurrences
-            WHERE routine_id = %s
-              AND state IN (
-                'queued', 'generating', 'ready', 'enqueued', 'sending', 'uncertain'
-              )
-            LIMIT 1
-            """,
-            (routine_id,),
-        ).fetchone()
-        if active is not None:
-            if active["state"] == "uncertain":
-                return {
-                    "routine_id": routine_id,
-                    "outcome": "blocked_uncertain",
-                    "occurrence_id": active["id"],
-                }
-            return {
-                "routine_id": routine_id,
-                "outcome": "skipped_active",
-                "occurrence_id": active["id"],
-            }
-
+        overdue = _overdue_slots(definition, first_due, reference)
+        missed_slots = overdue[:-1]
+        target_slot = overdue[-1]
+        next_run = compute_next_routine_run_at(definition, max(reference, target_slot))
         delegator = delegated_actor(connection, row["configured_by"], uuid4())
-        next_run = compute_next_routine_run_at(definition, max(reference, scheduled_at))
+
+        # Record any earlier skipped slots caused by downtime before reserving latest.
+        skipped_count = 0
+        for missed in missed_slots:
+            m_start, m_end = report_window(
+                missed, definition.lookback_days, definition.timezone
+            )
+            with connection.transaction():
+                skipped = connection.execute(
+                    """
+                    INSERT INTO synergia.report_email_occurrences (
+                        id, routine_id, organization_id, revision, requested_by,
+                        request_id, trigger_type, scheduled_at, period_start,
+                        period_end, state, failure_code
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, 'scheduled', %s, %s, %s,
+                        'skipped', 'missed_due_to_downtime'
+                    )
+                    ON CONFLICT DO NOTHING
+                    RETURNING id
+                    """,
+                    (
+                        uuid4(),
+                        routine_id,
+                        org_id,
+                        revision,
+                        delegator.user_id,
+                        uuid4(),
+                        missed,
+                        m_start,
+                        m_end,
+                    ),
+                ).fetchone()
+                if skipped is not None:
+                    skipped_count += 1
+                    _event(
+                        connection,
+                        delegator,
+                        routine_id,
+                        org_id,
+                        revision,
+                        "skipped",
+                        occurrence_id=skipped["id"],
+                        details={"reason": "missed_due_to_downtime"},
+                    )
+
         try:
             _authorize(connection, delegator, org_id, definition)
         except ApiError as exc:
             start, end = report_window(
-                scheduled_at, definition.lookback_days, definition.timezone
+                target_slot, definition.lookback_days, definition.timezone
             )
-            occurrence_id = uuid4()
             with connection.transaction():
                 inserted = connection.execute(
                     """
@@ -129,13 +180,13 @@ class ReportEmailScheduler:
                     RETURNING id
                     """,
                     (
-                        occurrence_id,
+                        uuid4(),
                         routine_id,
                         org_id,
                         revision,
                         delegator.user_id,
                         uuid4(),
-                        scheduled_at,
+                        target_slot,
                         start,
                         end,
                         exc.code,
@@ -160,12 +211,12 @@ class ReportEmailScheduler:
                 "routine_id": routine_id,
                 "outcome": "blocked_authorization",
                 "failure_code": exc.code,
+                "skipped_overdue": skipped_count,
             }
 
         start, end = report_window(
-            scheduled_at, definition.lookback_days, definition.timezone
+            target_slot, definition.lookback_days, definition.timezone
         )
-        occurrence_id = uuid4()
         try:
             with connection.transaction():
                 inserted = connection.execute(
@@ -180,13 +231,13 @@ class ReportEmailScheduler:
                     RETURNING id
                     """,
                     (
-                        occurrence_id,
+                        uuid4(),
                         routine_id,
                         org_id,
                         revision,
                         delegator.user_id,
                         uuid4(),
-                        scheduled_at,
+                        target_slot,
                         start,
                         end,
                     ),
@@ -212,5 +263,7 @@ class ReportEmailScheduler:
             "routine_id": routine_id,
             "outcome": "reserved" if inserted is not None else "already_reserved",
             "occurrence_id": inserted["id"] if inserted is not None else None,
+            "scheduled_at": target_slot,
+            "skipped_overdue": skipped_count,
             "next_run_at": next_run,
         }

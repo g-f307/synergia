@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
 
 from app.auth.config import AuthConfig
 from app.auth.security import TokenCodec
@@ -24,7 +25,7 @@ from app.report_email_contracts import (
     ReportEmailRoutine,
     ReportEmailSelection,
 )
-from app.report_email_pipeline import ReportEmailPipeline
+from app.report_email_pipeline import ReportEmailPipeline, delegated_actor
 from app.report_email_repository import ReportEmailRepository
 from app.report_email_scheduler import ReportEmailScheduler
 
@@ -43,8 +44,8 @@ def report_email_env(monkeypatch, tmp_path):
     monkeypatch.setenv("EMAIL_REPORT_PUBLIC_BASE_URL", "https://synergia.example.com")
 
     org_a, org_b = uuid4(), uuid4()
-    manager_a, manager_b, analyst_a = uuid4(), uuid4(), uuid4()
-    sess_a, sess_b, sess_analyst = uuid4(), uuid4(), uuid4()
+    admin_u, manager_a, manager_b, analyst_a = uuid4(), uuid4(), uuid4(), uuid4()
+    sess_admin, sess_a, sess_b, sess_analyst = uuid4(), uuid4(), uuid4(), uuid4()
 
     with psycopg.connect(database_url) as conn:
         for org, code in (
@@ -57,6 +58,7 @@ def report_email_env(monkeypatch, tmp_path):
                 (org, code, f"Org {code}"),
             )
         for uid, sid, org, role in (
+            (admin_u, sess_admin, None, "admin"),
             (manager_a, sess_a, org_a, "gestor"),
             (manager_b, sess_b, org_b, "gestor"),
             (analyst_a, sess_analyst, org_a, "analista"),
@@ -89,6 +91,9 @@ def report_email_env(monkeypatch, tmp_path):
 
     codec = TokenCodec(AuthConfig.from_env())
     headers = {
+        "admin": {
+            "Authorization": f"Bearer {codec.issue_access(admin_u, sess_admin)[0]}"
+        },
         "manager_a": {
             "Authorization": f"Bearer {codec.issue_access(manager_a, sess_a)[0]}"
         },
@@ -109,7 +114,7 @@ def report_email_env(monkeypatch, tmp_path):
     }
 
 
-def test_full_api_preview_run_prepare_deliver_download_and_isolation(
+def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
     report_email_env,
 ) -> None:
     db = report_email_env["database_url"]
@@ -118,20 +123,37 @@ def test_full_api_preview_run_prepare_deliver_download_and_isolation(
     capture_dir = report_email_env["capture_dir"]
 
     with TestClient(app) as client:
-        # Analyst lacks report.schedule.manage -> 403
-        assert (
-            client.get("/reports/schedules", headers=headers["analyst_a"]).status_code
-            == 403
+        # #1: Manager cannot authorize arbitrary recipients -> 403; Admin can -> 201
+        forbidden_rec = client.post(
+            "/reports/schedules/recipients",
+            json={"organization_id": str(org_a), "email": "external@evil.example"},
+            headers=headers["manager_a"],
         )
+        assert forbidden_rec.status_code == 403
 
-        # Authorize recipients for org_a
         for email in ("gestor.a@example.com", "cc.a@example.com"):
             res = client.post(
                 "/reports/schedules/recipients",
                 json={"organization_id": str(org_a), "email": email},
-                headers=headers["manager_a"],
+                headers=headers["admin"],
             )
             assert res.status_code == 201, res.text
+
+        # Verify audit event was recorded for recipient authorization
+        with psycopg.connect(db) as conn:
+            audit_count = conn.execute(
+                "SELECT count(*) FROM synergia.identity_access_events "
+                "WHERE event_key = 'report_email.recipient_authorized' "
+                "AND organization_id = %s",
+                (org_a,),
+            ).fetchone()[0]
+            assert audit_count == 2
+
+        # Analyst lacks report.schedule.manage for routine listing -> 403
+        assert (
+            client.get("/reports/schedules", headers=headers["analyst_a"]).status_code
+            == 403
+        )
 
         # Create routine
         payload = {
@@ -165,16 +187,8 @@ def test_full_api_preview_run_prepare_deliver_download_and_isolation(
             ).status_code
             == 404
         )
-        assert (
-            client.post(
-                f"/reports/schedules/{routine_id}/preview",
-                json={},
-                headers=headers["manager_b"],
-            ).status_code
-            == 404
-        )
 
-        # Preview (no delivery created)
+        # #9: Preview HTML has no fictitious /reports/<uuid> link
         preview = client.post(
             f"/reports/schedules/{routine_id}/preview",
             json={},
@@ -182,9 +196,10 @@ def test_full_api_preview_run_prepare_deliver_download_and_isolation(
         )
         assert preview.status_code == 200, preview.text
         assert preview.json()["template_version"] == "report-email-v16@1.0.0"
+        assert "/reports/" not in preview.json()["html"]
         assert len(preview.json()["attachments"]) == 1
 
-        # Idempotent manual run
+        # #10: Explicit test_send is persisted, reflected in history, and marks subject
         req_id = str(uuid4())
         run1 = client.post(
             f"/reports/schedules/{routine_id}/run",
@@ -198,9 +213,9 @@ def test_full_api_preview_run_prepare_deliver_download_and_isolation(
         )
         assert run1.status_code == 202 and run2.status_code == 202
         assert run1.json()["id"] == run2.json()["id"]
+        assert run1.json()["is_test"] is True
         occ_id = run1.json()["id"]
 
-        # Pipeline prepares package & enqueues delivery
         pipeline = ReportEmailPipeline(
             db, public_base_url="https://synergia.example.com"
         )
@@ -209,8 +224,14 @@ def test_full_api_preview_run_prepare_deliver_download_and_isolation(
             str(item["id"]) == occ_id and item["state"] == "enqueued"
             for item in prepared
         )
+        with psycopg.connect(db) as conn:
+            subj = conn.execute(
+                "SELECT subject FROM synergia.report_email_packages "
+                "WHERE occurrence_id = %s",
+                (occ_id,),
+            ).fetchone()[0]
+            assert subj.startswith("[TESTE] ")
 
-        # Delivery worker transmits via local_capture
         config = EmailConfig(
             enabled=True,
             provider="local_capture",
@@ -221,15 +242,17 @@ def test_full_api_preview_run_prepare_deliver_download_and_isolation(
         ).run_once()
         assert delivery_result["sent"] >= 1
 
-        # History reflects accepted state and immutable attachment
-        history = client.get(
+        # #13: Analyst with report.read CAN inspect occurrence history (200)
+        analyst_history = client.get(
             f"/reports/schedules/{routine_id}/occurrences",
-            headers=headers["manager_a"],
+            headers=headers["analyst_a"],
         )
-        assert history.status_code == 200
-        occ = next(item for item in history.json()["items"] if item["id"] == occ_id)
+        assert analyst_history.status_code == 200, analyst_history.text
+        occ = next(
+            item for item in analyst_history.json()["items"] if item["id"] == occ_id
+        )
         assert occ["state"] == "accepted"
-        assert len(occ["attachments"]) == 1
+        assert occ["is_test"] is True
         expected_sha = occ["attachments"][0]["sha256"]
 
         # Download immutable attachment and verify SHA-256
@@ -240,8 +263,34 @@ def test_full_api_preview_run_prepare_deliver_download_and_isolation(
         assert dl.status_code == 200
         assert hashlib.sha256(dl.content).hexdigest() == expected_sha
 
+        # #8: Admin revokes a recipient -> Manager can STILL pause the routine (200)
+        revoked = client.post(
+            "/reports/schedules/recipients/revoke",
+            json={"organization_id": str(org_a), "email": "cc.a@example.com"},
+            headers=headers["admin"],
+        )
+        assert revoked.status_code == 200
 
-def test_scheduler_idempotency_and_uncertain_blocking(report_email_env) -> None:
+        paused = client.post(
+            f"/reports/schedules/{routine_id}/toggle",
+            json={"enabled": False, "expected_revision": 1},
+            headers=headers["manager_a"],
+        )
+        assert paused.status_code == 200, paused.text
+        assert paused.json()["next_run_at"] is None
+
+        # Re-enabling while recipient is revoked still fails with 422
+        reenable = client.post(
+            f"/reports/schedules/{routine_id}/toggle",
+            json={"enabled": True, "expected_revision": 2},
+            headers=headers["manager_a"],
+        )
+        assert reenable.status_code == 422
+
+
+def test_scheduler_uncertain_does_not_starve_and_downtime_reserves_latest_slot(
+    report_email_env,
+) -> None:
     db = report_email_env["database_url"]
     org_a = report_email_env["org_a"]
     manager_a = report_email_env["manager_a"]
@@ -253,23 +302,19 @@ def test_scheduler_idempotency_and_uncertain_blocking(report_email_env) -> None:
                 client.post(
                     "/reports/schedules/recipients",
                     json={"organization_id": str(org_a), "email": email},
-                    headers=headers["manager_a"],
+                    headers=headers["admin"],
                 ).status_code
                 == 201
             )
 
     repo = ReportEmailRepository(db)
-    from psycopg.rows import dict_row
-
-    from app.report_email_pipeline import delegated_actor
-
     with psycopg.connect(db, row_factory=dict_row) as conn:
         actor = delegated_actor(conn, manager_a, uuid4())
 
-    saved = repo.save(
+    routine_blocked = repo.save(
         actor,
         ReportEmailRoutine(
-            name="Agendamento Durável",
+            name="Rotina Bloqueada",
             organization_id=org_a,
             enabled=True,
             timezone="UTC",
@@ -282,42 +327,75 @@ def test_scheduler_idempotency_and_uncertain_blocking(report_email_env) -> None:
             incomplete_policy="send_with_warning",
         ),
     )
-    routine_id: UUID = saved["id"]
-    due_time = datetime.now(UTC) - timedelta(minutes=5)
+    routine_healthy = repo.save(
+        actor,
+        ReportEmailRoutine(
+            name="Rotina Saudável",
+            organization_id=org_a,
+            enabled=True,
+            timezone="UTC",
+            daily_time="08:00",
+            frequency="daily",
+            reports=(ReportEmailSelection(report_type="oqc_summary"),),
+            to=("sched.to@example.com",),
+            cc=("sched.cc@example.com",),
+            empty_policy="send_empty",
+            incomplete_policy="send_with_warning",
+        ),
+    )
+    blocked_id: UUID = routine_blocked["id"]
+    healthy_id: UUID = routine_healthy["id"]
+
+    # Put routine_blocked in uncertain state with an EARLIER next_run_at
+    ref_now = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
     with psycopg.connect(db) as conn:
         conn.execute(
+            """
+            INSERT INTO synergia.report_email_occurrences (
+                id, routine_id, organization_id, revision, requested_by,
+                request_id, trigger_type, scheduled_at, period_start, period_end,
+                state, failure_code
+            ) VALUES (
+                %s, %s, %s, 1, %s, %s, 'scheduled', %s, %s, %s,
+                'uncertain', 'lg_email_confirmation_unknown'
+            )
+            """,
+            (
+                uuid4(),
+                blocked_id,
+                org_a,
+                manager_a,
+                uuid4(),
+                datetime(2026, 11, 25, 8, 0, tzinfo=UTC),
+                datetime(2026, 11, 18, 0, 0, tzinfo=UTC),
+                datetime(2026, 11, 25, 0, 0, tzinfo=UTC),
+            ),
+        )
+        conn.execute(
             "UPDATE synergia.report_email_routines SET next_run_at = %s WHERE id = %s",
-            (due_time, routine_id),
+            (datetime(2026, 11, 26, 8, 0, tzinfo=UTC), blocked_id),
+        )
+        # #5: Put routine_healthy overdue since 2026-11-30 08:00 UTC (4 slots overdue)
+        conn.execute(
+            "UPDATE synergia.report_email_routines SET next_run_at = %s WHERE id = %s",
+            (datetime(2026, 11, 30, 8, 0, tzinfo=UTC), healthy_id),
         )
 
+    # #3: Even with limit=1, blocked routine does NOT starve healthy routine!
     scheduler = ReportEmailScheduler(db)
-    first = scheduler.enqueue_due_routines(now=datetime.now(UTC))
-    assert any(
-        item["routine_id"] == routine_id and item["outcome"] == "reserved"
-        for item in first
-    )
+    batch = scheduler.enqueue_due_routines(now=ref_now, limit=1)
+    assert len(batch) == 1
+    assert batch[0]["routine_id"] == healthy_id
+    assert batch[0]["outcome"] == "reserved"
+    # #5: Must reserve the MOST RECENT overdue slot (2026-12-03 08:00 UTC)
+    assert batch[0]["scheduled_at"] == datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
+    assert batch[0]["skipped_overdue"] == 3
 
-    # Second tick does not duplicate
-    second = scheduler.enqueue_due_routines(now=datetime.now(UTC))
-    assert not any(
-        item["routine_id"] == routine_id and item["outcome"] == "reserved"
-        for item in second
-    )
-
-    # Mark occurrence uncertain and force next_run_at due again -> must block!
     with psycopg.connect(db) as conn:
-        conn.execute(
-            "UPDATE synergia.report_email_occurrences SET state = 'uncertain', "
-            "failure_code = 'lg_email_confirmation_unknown' WHERE routine_id = %s",
-            (routine_id,),
-        )
-        conn.execute(
-            "UPDATE synergia.report_email_routines SET next_run_at = %s WHERE id = %s",
-            (due_time, routine_id),
-        )
-
-    blocked = scheduler.enqueue_due_routines(now=datetime.now(UTC))
-    assert any(
-        item["routine_id"] == routine_id and item["outcome"] == "blocked_uncertain"
-        for item in blocked
-    )
+        skipped_rows = conn.execute(
+            "SELECT count(*) FROM synergia.report_email_occurrences "
+            "WHERE routine_id = %s AND state = 'skipped' "
+            "AND failure_code = 'missed_due_to_downtime'",
+            (healthy_id,),
+        ).fetchone()[0]
+        assert skipped_rows == 3

@@ -14,15 +14,35 @@ Configurar exclusivamente no arquivo `.env` externo do host (fora do Git, modo `
 - `EMAIL_DELIVERY_ENABLED=true`
 - `EMAIL_PROVIDER=lg_email_api` (ou `local_capture` para validação sem transmissão externa)
 - `EMAIL_REPORT_PREPARATION_ENABLED=true`
-- `EMAIL_REPORT_PUBLIC_BASE_URL=https://<origem-publica-do-synergia>`
-- `EMAIL_LG_API_URL=https://<endpoint-interno-lg>/SMTP`
+- `EMAIL_REPORT_PUBLIC_BASE_URL=https://<origem-publica-do-synergia>` (obrigatória; sem fallback fictício)
+- `EMAIL_LG_API_ENDPOINT=https://<endpoint-interno-lg>/SMTP`
+- `EMAIL_LG_API_ALLOWED_ENDPOINTS=https://<endpoint-interno-lg>/SMTP`
+- `EMAIL_LG_API_ALLOWED_RECIPIENTS=caixa1@empresa.com,caixa2@empresa.com`
+- `EMAIL_LG_API_DEFAULT_CC=cc@empresa.com`
+- `EMAIL_LG_API_ALLOW_HTTP=false`
 - `EMAIL_LG_API_TIMEOUT_SECONDS=20`
+- `EMAIL_WORKER_POLL_SECONDS=60` (intervalo do agendador contínuo)
 
-Execução do ciclo completo (agendamento de rotinas vencidas → geração de snapshot e
-pacote HTML v16 + anexos → transmissão pela fila):
+### Execução periódica operacional (Compose)
+
+Para execução única sob demanda (perfil `email`):
 
 ```bash
 docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env --profile email run --rm --no-deps email-worker
+```
+
+Para manter o agendamento periódico operacional em homologação/produção (perfil `email-scheduler`, com `restart: unless-stopped` e encerramento gracioso por `SIGTERM`):
+
+```bash
+# Iniciar / retomar o agendador periódico
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env --profile email-scheduler up -d email-scheduler
+
+# Verificar saúde e últimos ciclos
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env ps email-scheduler
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env logs --tail=50 email-scheduler
+
+# Parar antes de reconciliar entregas incertas (--workers-stopped)
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env stop email-scheduler
 ```
 
 Se uma transmissão retornar resultado `uncertain` (`lg_email_confirmation_unknown`),

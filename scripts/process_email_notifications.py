@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import argparse
 import logging
 import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,10 +71,24 @@ def _run() -> int:
     return 0 if failures == 0 else 1
 
 
-def main() -> int:
+def _parse_poll_seconds(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--poll-seconds", type=int, default=None)
+    args, _ = parser.parse_known_args(argv)
+    if args.poll_seconds is not None:
+        poll = args.poll_seconds
+    else:
+        raw = os.getenv("EMAIL_WORKER_POLL_SECONDS", "0").strip()
+        poll = int(raw) if raw else 0
+    if not 0 <= poll <= 3600:
+        raise ValueError("Invalid EMAIL_WORKER_POLL_SECONDS")
+    return poll
+
+
+def main(argv: list[str] | None = None) -> int:
     configure_logging()
     try:
-        return _run()
+        poll_seconds = _parse_poll_seconds(argv)
     except ValueError:
         safe_log(
             logging.ERROR,
@@ -80,14 +97,58 @@ def main() -> int:
             outcome="failure",
         )
         return 2
-    except Exception:
-        safe_log(
-            logging.ERROR,
-            "email_worker.failed",
-            error_code="email_state_unavailable",
-            outcome="failure",
-        )
-        return 1
+
+    if poll_seconds == 0:
+        try:
+            return _run()
+        except ValueError:
+            safe_log(
+                logging.ERROR,
+                "email_worker.failed",
+                error_code="email_configuration_invalid",
+                outcome="failure",
+            )
+            return 2
+        except Exception:
+            safe_log(
+                logging.ERROR,
+                "email_worker.failed",
+                error_code="email_state_unavailable",
+                outcome="failure",
+            )
+            return 1
+
+    stopping = False
+
+    def _stop(_signum, _frame) -> None:
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    while not stopping:
+        try:
+            _run()
+        except ValueError:
+            safe_log(
+                logging.ERROR,
+                "email_worker.failed",
+                error_code="email_configuration_invalid",
+                outcome="failure",
+            )
+            return 2
+        except Exception:
+            safe_log(
+                logging.ERROR,
+                "email_worker.failed",
+                error_code="email_state_unavailable",
+                outcome="failure",
+            )
+        for _ in range(poll_seconds):
+            if stopping:
+                break
+            time.sleep(1)
+    return 0
 
 
 if __name__ == "__main__":
