@@ -268,10 +268,11 @@ def _parse_calendar_month(label_text: str) -> tuple[int, int] | None:
 async def _pick_wijmo_calendar_date(cal: Locator, target: date) -> None:
     month_loc = cal.locator('[wj-part="span-month"]').first
     for _ in range(36):
-        cur = _parse_calendar_month(await month_loc.inner_text())
+        raw_month = (await month_loc.inner_text()).strip()
+        cur = _parse_calendar_month(raw_month)
         if cur is None:
             raise CollectionError(
-                f"Cabeçalho de mês inesperado no calendário Period: {await month_loc.inner_text()!r}."
+                f"Cabeçalho de mês inesperado no calendário Period: {raw_month!r}."
             )
         if cur == (target.year, target.month):
             break
@@ -279,6 +280,7 @@ async def _pick_wijmo_calendar_date(cal: Locator, target: date) -> None:
             await cal.locator('[wj-part="btn-prev"]').first.click()
         else:
             await cal.locator('[wj-part="btn-next"]').first.click()
+        await expect(month_loc).not_to_have_text(raw_month, timeout=ACTION_TIMEOUT)
     day_cell = (
         cal.locator(
             'table[wj-part="tbl-month"] td:not(.wj-day-othermonth):not(.wj-header)'
@@ -286,7 +288,7 @@ async def _pick_wijmo_calendar_date(cal: Locator, target: date) -> None:
         .filter(has_text=re.compile(rf"^\s*{target.day}\s*$"))
         .first
     )
-    await day_cell.click()
+    await day_cell.click(timeout=ACTION_TIMEOUT)
 
 
 async def apply_period(
@@ -319,9 +321,9 @@ async def apply_period(
 
     cal_btn = container.locator("button:has(.wj-glyph-calendar):visible").first
     if not await inputs.nth(0).is_editable() and await cal_btn.count():
-        await cal_btn.click(timeout=5_000)
+        await cal_btn.click(timeout=ACTION_TIMEOUT)
         popup = page.locator(".wj-popup:visible").first
-        await popup.wait_for(state="visible", timeout=5_000)
+        await popup.wait_for(state="visible", timeout=ACTION_TIMEOUT)
         calendars = popup.locator(".wj-calendar")
         if await calendars.count() < 2:
             raise CollectionError("Calendários de período não encontrados no popup.")
@@ -338,17 +340,19 @@ async def apply_period(
                 raise CollectionError(
                     "Campo Period não está editável na tela Total Decision."
                 )
-            await field_input.click(timeout=5_000)
+            await field_input.click(timeout=ACTION_TIMEOUT)
             await page.keyboard.press("Control+a")
             await page.keyboard.type(target_val, delay=15)
             await page.keyboard.press("Tab")
 
     for idx, _iso_target, target_val in targets:
-        applied = (await inputs.nth(idx).input_value()).strip()
-        if applied != target_val:
+        try:
+            await expect(inputs.nth(idx)).to_have_value(target_val, timeout=5_000)
+        except AssertionError:
+            applied = (await inputs.nth(idx).input_value()).strip()
             raise CollectionError(
                 f"Filtro Period não aceitou a data solicitada ({target_val}; atual={applied!r})."
-            )
+            ) from None
 
 
 async def search(

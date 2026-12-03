@@ -355,13 +355,56 @@ def process_gmes_collection(
                 duration_ms=probe_ms,
             )
 
-    # --- STEP 1 (PRIMARY): RPA Total Decision ---
+    # --- STEP 1 (PRIMARY): RPA Total Decision (1 retry on transient failure) ---
     t_rpa = time.perf_counter()
-    try:
-        rpa_outcome = rpa_runner(
-            r_cfg, from_date=from_date, to_date=to_date, organization="ALL"
-        )
-    except GmesError as exc:
+    rpa_attempts = 0
+    rpa_outcome = None
+    last_rpa_exc: GmesError | None = None
+    max_rpa_attempts = 2
+    for attempt in range(1, max_rpa_attempts + 1):
+        rpa_attempts = attempt
+        if attempt > 1:
+            if repo.is_collection_cancelled(col_id):
+                return repo.get_collection(col_id)
+            if worker_id is not None and not repo.renew_lease(
+                col_id, worker_id=worker_id
+            ):
+                return repo.get_collection(col_id)
+            time.sleep(2.0)
+        try:
+            rpa_outcome = rpa_runner(
+                r_cfg, from_date=from_date, to_date=to_date, organization="ALL"
+            )
+            last_rpa_exc = None
+            break
+        except GmesError as exc:
+            last_rpa_exc = exc
+            if exc.code in {"gmes_rpa_failed", "gmes_rpa_timeout"} and (
+                attempt < max_rpa_attempts
+            ):
+                safe_log(
+                    logging.WARNING,
+                    "gmes.rpa.retrying",
+                    collection_id=str(col_id),
+                    attempt=attempt,
+                    error_code=exc.code,
+                )
+                continue
+            break
+        except Exception:
+            repo.update_collection_progress(
+                col_id,
+                state="incomplete",
+                rpa_state="failed",
+                api_state="skipped",
+                error_code="gmes_rpa_failed",
+                finished=True,
+                expected_owner=worker_id,
+            )
+            raise
+
+    if last_rpa_exc is not None or rpa_outcome is None:
+        exc = last_rpa_exc or GmesError("gmes_rpa_failed")
         dur_ms = int((time.perf_counter() - t_rpa) * 1000)
         repo.record_unit(
             collection_id=col_id,
@@ -371,7 +414,7 @@ def process_gmes_collection(
             from_date=from_date,
             to_date=to_date,
             state="failed",
-            attempts=1,
+            attempts=rpa_attempts,
             error_code=exc.code,
             duration_ms=dur_ms,
         )
@@ -389,19 +432,9 @@ def process_gmes_collection(
             "gmes.rpa.failed",
             collection_id=str(col_id),
             error_code=exc.code,
+            attempts=rpa_attempts,
         )
         return repo.get_collection(col_id)
-    except Exception:
-        repo.update_collection_progress(
-            col_id,
-            state="incomplete",
-            rpa_state="failed",
-            api_state="skipped",
-            error_code="gmes_rpa_failed",
-            finished=True,
-            expected_owner=worker_id,
-        )
-        raise
 
     dur_rpa_ms = int((time.perf_counter() - t_rpa) * 1000)
     # Check cancellation BEFORE any state transition so cancelled is never overwritten.

@@ -124,7 +124,7 @@ def run_gmes_rpa(
             raise GmesError("gmes_rpa_failed") from None
 
         try:
-            proc.communicate(timeout=config.timeout_seconds)
+            _stdout, stderr_text = proc.communicate(timeout=config.timeout_seconds)
         except subprocess.TimeoutExpired:
             _terminate_process_group(proc)
             raise GmesError("gmes_rpa_timeout") from None
@@ -150,6 +150,22 @@ def run_gmes_rpa(
             )
 
         if proc.returncode != 0 or not manifest_path.is_file():
+            import logging
+
+            from app.observability.telemetry import safe_log
+
+            last_line = ""
+            for line in (stderr_text or "").splitlines():
+                stripped = line.strip()
+                if stripped:
+                    last_line = stripped[:200]
+            safe_log(
+                logging.WARNING,
+                "gmes.rpa.subprocess_failed",
+                returncode=proc.returncode,
+                manifest_exists=manifest_path.is_file(),
+                detail=last_line,
+            )
             raise GmesError("gmes_rpa_failed")
 
         try:
