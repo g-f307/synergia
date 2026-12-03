@@ -758,9 +758,10 @@ class GmesRepository:
             c.execute(
                 """UPDATE synergia.gmes_collection_units
                 SET state = 'pending', error_code = NULL, updated_at = %s
-                WHERE collection_id = %s AND state IN ('failed',
-                'awaiting_authentication')""",
-                (now, collection_id),
+                WHERE collection_id = %s
+                  AND state IN ('failed', 'awaiting_authentication')
+                  AND attempts < %s""",
+                (now, collection_id, MAX_RECOVERY_ATTEMPTS),
             )
             self._audit(
                 c,
@@ -989,12 +990,14 @@ class GmesRepository:
                 SET lease_expires_at = %s, updated_at = %s
                 WHERE id = %s
                   AND claimed_by = %s
+                  AND (lease_expires_at IS NULL OR lease_expires_at > %s)
                   AND NOT (state = ANY(%s))""",
                 (
                     lease_until,
                     ts,
                     collection_id,
                     worker_id,
+                    ts,
                     list(TERMINAL_COLLECTION_STATES),
                 ),
             )
@@ -1020,7 +1023,8 @@ class GmesRepository:
         size_bytes: int | None = None,
         duration_ms: int = 0,
         metadata: dict[str, Any] | None = None,
-    ) -> None:
+        expected_owner: str | None = None,
+    ) -> bool:
         now = datetime.now(UTC)
         qfp = digest(
             {
@@ -1032,6 +1036,23 @@ class GmesRepository:
             }
         )
         with self.connect() as c:
+            if expected_owner is not None:
+                owner_ok = c.execute(
+                    """SELECT 1 FROM synergia.gmes_collections
+                    WHERE id = %s
+                      AND claimed_by = %s
+                      AND (lease_expires_at IS NULL OR lease_expires_at > %s)
+                      AND NOT (state = ANY(%s))
+                    FOR SHARE""",
+                    (
+                        collection_id,
+                        expected_owner,
+                        now,
+                        list(TERMINAL_COLLECTION_STATES),
+                    ),
+                ).fetchone()
+                if owner_ok is None:
+                    return False
             c.execute(
                 """INSERT INTO synergia.gmes_collection_units (
                     collection_id, channel, unit_key, external_organization,
@@ -1082,6 +1103,7 @@ class GmesRepository:
                 ),
             )
             c.commit()
+            return True
 
     def update_collection_progress(
         self,
@@ -1700,8 +1722,8 @@ class GmesRepository:
                     artifact_key=u.get("artifact_key"),
                     size_bytes=u.get("size_bytes"),
                 )
-        replay_api_state = (
-            "done" if api_units else str(source.get("api_state") or "skipped")
+        replay_api_state = str(
+            source.get("api_state") or ("done" if api_units else "skipped")
         )
         return self.publish_collection(
             collection=dict(inserted),

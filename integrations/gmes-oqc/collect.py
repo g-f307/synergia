@@ -423,6 +423,8 @@ MAX_XLSX_UNCOMPRESSED_BYTES = 150 * 1024 * 1024
 MAX_XLSX_ZIP_ENTRIES = 200
 MAX_XLSX_SHEETS = 20
 MAX_XLSX_ROWS = 100_000
+MAX_XLSX_COLS = 200
+MAX_XLSX_CELLS = 5_000_000
 
 
 def validate_and_parse_xlsx(workbook_path: Path) -> list[dict[str, Any]]:
@@ -449,6 +451,7 @@ def validate_and_parse_xlsx(workbook_path: Path) -> list[dict[str, Any]]:
                 raise CollectionError("Planilha XLSX excede o limite de abas.")
             sheets: list[dict[str, Any]] = []
             total_rows = 0
+            total_cells = 0
             for sheet in source.worksheets:
                 sheet_rows = []
                 for row in sheet.iter_rows(values_only=True):
@@ -456,6 +459,15 @@ def validate_and_parse_xlsx(workbook_path: Path) -> list[dict[str, Any]]:
                     if total_rows > MAX_XLSX_ROWS:
                         raise CollectionError(
                             "Planilha XLSX excede o limite máximo de linhas."
+                        )
+                    if len(row) > MAX_XLSX_COLS:
+                        raise CollectionError(
+                            "Planilha XLSX excede o limite máximo de colunas."
+                        )
+                    total_cells += len(row)
+                    if total_cells > MAX_XLSX_CELLS:
+                        raise CollectionError(
+                            "Planilha XLSX excede o limite máximo de células."
                         )
                     sheet_rows.append(row)
                 sheets.append({"name": sheet.title, "rows": sheet_rows})
@@ -555,7 +567,8 @@ async def save_json(
                         for tok in str(raw_judge).split(",")
                         if tok.strip()
                     }
-                    if judge_tokens and not ({"OK", "NG"} <= judge_tokens):
+                    required_judges = {"OK", "NG", "HOLD", "TEST", "PROGRESS"}
+                    if judge_tokens and not (required_judges <= judge_tokens):
                         raise CollectionError(
                             f"Filtro de decisão restrito detectado ({raw_judge})."
                         )

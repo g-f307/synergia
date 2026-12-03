@@ -272,6 +272,8 @@ def _fetch_org_complementary_api(
             )
             ps_out.extend(ps_fut.result())
             pw_out.extend(pw_fut.result())
+        if time.perf_counter() >= deadline:
+            raise GmesError("gmes_timeout")
     return ps_out, pw_out
 
 
@@ -454,10 +456,11 @@ def process_gmes_collection(
             from_date=from_date,
             to_date=to_date,
             state="awaiting_authentication",
-            attempts=1,
+            attempts=rpa_attempts,
             error_code="gmes_awaiting_authentication",
             duration_ms=dur_rpa_ms,
             metadata=rpa_outcome.manifest,
+            expected_owner=worker_id,
         )
         repo.update_collection_progress(
             col_id,
@@ -481,7 +484,7 @@ def process_gmes_collection(
         from_date=from_date,
         to_date=to_date,
         state="done",
-        attempts=1,
+        attempts=rpa_attempts,
         row_count=int(rpa_outcome.manifest.get("searched_rows") or 0),
         source_sha256=art_sha,
         artifact_sha256=art_sha,
@@ -494,6 +497,7 @@ def process_gmes_collection(
             )
             or []
         },
+        expected_owner=worker_id,
     )
     next_state = (
         "collecting_api"
@@ -722,6 +726,9 @@ def process_gmes_collection(
         org_id_to_code=org_id_to_code,
     )
     reconciliation.summary["technical_coverage"]["api_probe_ok"] = api_probe_ok
+    reconciliation.summary["technical_coverage"]["api_scope"] = (
+        "rpa_scoped" if rpa_outcome.search_rows else "catalog_full"
+    )
     if api_probe_error is not None:
         reconciliation.summary["technical_coverage"]["api_probe_error"] = (
             api_probe_error

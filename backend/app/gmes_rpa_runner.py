@@ -168,8 +168,13 @@ def run_gmes_rpa(
             )
             raise GmesError("gmes_rpa_failed")
 
+        max_artifact_bytes = 50 * 1024 * 1024
         try:
+            if manifest_path.stat().st_size > max_artifact_bytes:
+                raise GmesError("gmes_response_too_large")
             raw_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except GmesError:
+            raise
         except (OSError, ValueError):
             raise GmesError("gmes_response_contract") from None
 
@@ -188,6 +193,8 @@ def run_gmes_rpa(
                 "gmes_rpa_invalid_xlsx",
                 "Arquivo XLSX referenciado no manifesto não encontrado.",
             )
+        if xlsx_path.stat().st_size > max_artifact_bytes:
+            raise GmesError("gmes_response_too_large")
         xlsx_bytes = xlsx_path.read_bytes()
         if digest(xlsx_bytes) != validated["xlsx_sha256"]:
             raise GmesError(
@@ -197,6 +204,8 @@ def run_gmes_rpa(
         search_rows: list[dict[str, Any]] = []
         rows_path = out_dir / "search_rows.json"
         if rows_path.is_file():
+            if rows_path.stat().st_size > max_artifact_bytes:
+                raise GmesError("gmes_response_too_large")
             try:
                 parsed_rows = json.loads(rows_path.read_text(encoding="utf-8"))
                 if isinstance(parsed_rows, list):
