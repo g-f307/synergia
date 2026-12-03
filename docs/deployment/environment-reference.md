@@ -211,6 +211,14 @@ na rede autorizada; não registrar token real em repositório ou evidência.
 | `GMES_API_BASE_URL` | backend e gmes-worker | vazio | Origem HTTPS (ou HTTP explicitamente aprovada) do gateway GMES Local, sem credenciais. |
 | `GMES_API_TOKEN` | backend e gmes-worker | vazio | Segredo Bearer da API GMES Local; obrigatório quando `GMES_API_ENABLED=true`. |
 | `GMES_API_HTTP_APPROVED_ORIGIN` | backend e gmes-worker | vazio | Origem HTTP exata autorizada pela TI quando `GMES_API_BASE_URL` usa `http://`. |
+| `GMES_API_MAX_DAYS` | backend e gmes-worker | 7 | Dias por partição da consulta (1 a 7). |
+| `GMES_API_CONNECT_TIMEOUT` | backend e gmes-worker | 5 | Tempo máximo de conexão em segundos (1 a 30). |
+| `GMES_API_READ_TIMEOUT` | backend e gmes-worker | 60 | Tempo máximo de leitura em segundos (5 a 180). |
+| `GMES_API_ATTEMPT_DEADLINE` | backend e gmes-worker | 90 | Prazo por tentativa em segundos (10 a 300). |
+| `GMES_API_MAX_BYTES` | backend e gmes-worker | 10485760 | Tamanho máximo da resposta em bytes (1 KiB a 64 MiB). |
+| `GMES_API_MAX_ROWS` | backend e gmes-worker | 100000 | Quantidade máxima de linhas por resposta (100 a 500.000). |
+| `GMES_API_ATTEMPTS` | backend e gmes-worker | 3 | Número máximo de tentativas (1 a 5). |
+| `GMES_API_RETRY_AFTER_LIMIT` | backend e gmes-worker | 60 | Limite de espera para Retry-After em segundos (1 a 120). |
 | `NFP_COLLECTION_MAX_BYTES` | backend e nfp-worker | 134217728 | Limite agregado minimizado; inteiro positivo de até 512 MiB. |
 | `NFP_COLLECTION_MAX_ROWS` | backend e nfp-worker | 100000 | Limite agregado de registros; inteiro positivo de até 500.000. |
 
