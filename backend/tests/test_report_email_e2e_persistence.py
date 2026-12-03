@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 from datetime import UTC, datetime
@@ -201,6 +202,7 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
         assert preview.json()["template_version"] == "report-email-v16@1.0.0"
         assert "/reports/" not in preview.json()["html"]
         assert len(preview.json()["attachments"]) == 1
+        preview_id = preview.json()["preview_id"]
         preview_ref = preview.json()["reference_at"]
         preview_sha = preview.json()["attachments"][0]["sha256"]
         preview_filename = preview.json()["attachments"][0]["filename"]
@@ -213,6 +215,7 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
                 "request_id": req_id,
                 "test_send": True,
                 "reference_at": preview_ref,
+                "preview_id": preview_id,
             },
             headers=headers["manager_a"],
         )
@@ -222,6 +225,7 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
                 "request_id": req_id,
                 "test_send": True,
                 "reference_at": preview_ref,
+                "preview_id": preview_id,
             },
             headers=headers["manager_a"],
         )
@@ -235,6 +239,7 @@ def test_full_api_rbac_preview_test_send_pause_after_revoke_and_history_read(
                 "request_id": req_id,
                 "test_send": False,
                 "reference_at": preview_ref,
+                "preview_id": preview_id,
             },
             headers=headers["manager_a"],
         )
@@ -427,3 +432,210 @@ def test_scheduler_uncertain_does_not_starve_and_downtime_reserves_latest_slot(
             (healthy_id,),
         ).fetchone()[0]
         assert skipped_rows == 3
+
+
+@pytest.mark.parametrize("export_format", ["csv", "json"])
+def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
+    report_email_env, export_format: str
+) -> None:
+    db = report_email_env["database_url"]
+    org_a = report_email_env["org_a"]
+    headers = report_email_env["headers"]
+    capture_dir = report_email_env["capture_dir"]
+
+    # Seed a Workorder inside the lookback window
+    ref_time = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+    exec_id = f"preview-immutable-{uuid4()}"
+    with psycopg.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO synergia.executions"
+            "(id,status,organization_id,source,started_at,finished_at) "
+            "VALUES(%s,'completed',%s,'N-FP',"
+            "'2026-11-28T00:00:00Z','2026-12-02T12:00:00Z')",
+            (exec_id, org_a),
+        )
+        source_id = conn.execute(
+            "INSERT INTO synergia.source_files(execution_id,file_name,content_hash) "
+            "VALUES(%s,'wo.json',%s) RETURNING id",
+            (exec_id, "d" * 64),
+        ).fetchone()[0]
+        wo_id = conn.execute(
+            "INSERT INTO synergia.workorders"
+            "(workorder_number,execution_id,source_file_id,"
+            "planned_quantity,produced_quantity,processing_status,updated_at) "
+            "VALUES('WO-FROZEN-01',%s,%s,42,10,'consolidated',"
+            "'2026-12-01T12:00:00Z') RETURNING id",
+            (exec_id, source_id),
+        ).fetchone()[0]
+
+    with TestClient(app) as client:
+        for email in ("immut.to@example.com", "immut.cc@example.com"):
+            res = client.post(
+                "/reports/schedules/recipients",
+                json={"organization_id": str(org_a), "email": email},
+                headers=headers["admin"],
+            )
+            assert res.status_code == 201, res.text
+
+        payload = {
+            "name": f"Rotina Imutável {export_format.upper()}",
+            "organization_id": str(org_a),
+            "enabled": True,
+            "timezone": "UTC",
+            "daily_time": "08:00",
+            "frequency": "daily",
+            "weekdays": [],
+            "lookback_days": 7,
+            "stale_after_hours": 168,
+            "reports": [{"report_type": "workorder_consolidated", "filters": {}}],
+            "export_format": export_format,
+            "to": ["immut.to@example.com"],
+            "cc": ["immut.cc@example.com"],
+            "empty_policy": "send_empty",
+            "incomplete_policy": "send_with_warning",
+        }
+        created = client.post(
+            "/reports/schedules", json=payload, headers=headers["manager_a"]
+        )
+        assert created.status_code == 201, created.text
+        routine_id = created.json()["id"]
+
+        # 1. Materialize preview
+        preview = client.post(
+            f"/reports/schedules/{routine_id}/preview",
+            json={"reference_at": ref_time.isoformat()},
+            headers=headers["manager_a"],
+        )
+        assert preview.status_code == 200, preview.text
+        preview_body = preview.json()
+        preview_id = preview_body["preview_id"]
+        preview_att = preview_body["attachments"][0]
+        preview_bytes = base64.b64decode(preview_att["content_base64"])
+        preview_sha = preview_att["sha256"]
+        preview_filename = preview_att["filename"]
+        assert b"WO-FROZEN-01" in preview_bytes
+        assert hashlib.sha256(preview_bytes).hexdigest() == preview_sha
+
+        # 2. Mutate Workorder after preview so live query would drop WO-FROZEN-01
+        with psycopg.connect(db) as conn:
+            conn.execute(
+                "UPDATE synergia.workorders SET workorder_number = 'WO-MUTATED-99', "
+                "updated_at = '2026-10-01T00:00:00Z' WHERE id = %s",
+                (wo_id,),
+            )
+
+        # 3. Dispatch bound to preview_id -> must preserve exact preview bytes & hash
+        run_res = client.post(
+            f"/reports/schedules/{routine_id}/run",
+            json={
+                "request_id": str(uuid4()),
+                "test_send": False,
+                "reference_at": preview_body["reference_at"],
+                "preview_id": preview_id,
+            },
+            headers=headers["manager_a"],
+        )
+        assert run_res.status_code == 202, run_res.text
+        occ_id = run_res.json()["id"]
+
+        pipeline = ReportEmailPipeline(
+            db, public_base_url="https://synergia.example.com"
+        )
+        prepared = pipeline.prepare_pending(provider="local_capture", limit=10)
+        assert any(
+            str(item["id"]) == occ_id and item["state"] == "enqueued"
+            for item in prepared
+        )
+
+        config = EmailConfig(
+            enabled=True,
+            provider="local_capture",
+            capture_path=capture_dir / f"capture-{export_format}.jsonl",
+        )
+        delivery_result = EmailDeliveryService(
+            config, EmailDeliveryRepository(db), build_provider(config)
+        ).run_once()
+        assert delivery_result["sent"] >= 1
+
+        dl = client.get(
+            f"/reports/schedules/{routine_id}/occurrences/{occ_id}/attachments/workorder_consolidated",
+            headers=headers["manager_a"],
+        )
+        assert dl.status_code == 200
+        assert dl.content == preview_bytes
+        assert hashlib.sha256(dl.content).hexdigest() == preview_sha
+        assert f'filename="{preview_filename}"' in dl.headers["content-disposition"]
+        assert b"WO-FROZEN-01" in dl.content
+        assert b"WO-MUTATED-99" not in dl.content
+
+        # 4. Consumed preview cannot be reused for a new dispatch
+        reused = client.post(
+            f"/reports/schedules/{routine_id}/run",
+            json={
+                "request_id": str(uuid4()),
+                "test_send": False,
+                "preview_id": preview_id,
+            },
+            headers=headers["manager_a"],
+        )
+        assert reused.status_code == 409
+        assert reused.json()["error"]["code"] == "report_email_preview_already_used"
+
+        # 5. Stale preview after revision change is rejected (no silent fallback)
+        preview2 = client.post(
+            f"/reports/schedules/{routine_id}/preview",
+            json={"reference_at": ref_time.isoformat()},
+            headers=headers["manager_a"],
+        )
+        assert preview2.status_code == 200
+        preview2_id = preview2.json()["preview_id"]
+
+        updated = client.put(
+            f"/reports/schedules/{routine_id}",
+            json={**payload, "name": "Rotina Alterada", "expected_revision": 1},
+            headers=headers["manager_a"],
+        )
+        assert updated.status_code == 200
+
+        stale_run = client.post(
+            f"/reports/schedules/{routine_id}/run",
+            json={
+                "request_id": str(uuid4()),
+                "test_send": False,
+                "preview_id": preview2_id,
+            },
+            headers=headers["manager_a"],
+        )
+        assert stale_run.status_code == 409
+        assert stale_run.json()["error"]["code"] == "report_email_preview_stale"
+
+        # 6. Revoked recipient blocks preview-bound dispatch on revalidation
+        preview3 = client.post(
+            f"/reports/schedules/{routine_id}/preview",
+            json={"reference_at": ref_time.isoformat()},
+            headers=headers["manager_a"],
+        )
+        assert preview3.status_code == 200
+        preview3_id = preview3.json()["preview_id"]
+
+        revoke = client.post(
+            "/reports/schedules/recipients/revoke",
+            json={"organization_id": str(org_a), "email": "immut.cc@example.com"},
+            headers=headers["admin"],
+        )
+        assert revoke.status_code == 200
+
+        revoked_run = client.post(
+            f"/reports/schedules/{routine_id}/run",
+            json={
+                "request_id": str(uuid4()),
+                "test_send": False,
+                "preview_id": preview3_id,
+            },
+            headers=headers["manager_a"],
+        )
+        assert revoked_run.status_code == 422
+        assert (
+            revoked_run.json()["error"]["code"]
+            == "report_email_recipient_not_authorized"
+        )

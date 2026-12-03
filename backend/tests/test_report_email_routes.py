@@ -128,7 +128,16 @@ class _FakeRepo:
             "next_run_at": self.now if enabled else None,
         }
 
-    def reserve(self, actor, routine_id, *, request_id, reference, test_send=False):
+    def reserve(
+        self,
+        actor,
+        routine_id,
+        *,
+        request_id,
+        reference,
+        test_send=False,
+        preview_id=None,
+    ):
         return {
             "id": OCCURRENCE_ID,
             "routine_id": routine_id,
@@ -186,6 +195,7 @@ class _FakePipeline:
     def preview(self, actor, routine_id, *, reference=None):
         now = reference or datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
         return {
+            "preview_id": uuid4(),
             "routine_id": routine_id,
             "revision": 1,
             "period_start": datetime(2026, 11, 26, 4, 0, tzinfo=UTC),

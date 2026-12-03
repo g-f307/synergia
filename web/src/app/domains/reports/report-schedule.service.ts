@@ -116,6 +116,7 @@ export interface PreviewAttachment {
 }
 
 export interface ReportSchedulePreview {
+  preview_id: string;
   routine_id: string;
   revision: number;
   period_start: string;
@@ -200,12 +201,14 @@ export class ReportScheduleService {
     routineId: string,
     requestId: string,
     testSend = false,
-    referenceAt?: string
+    referenceAt?: string,
+    previewId?: string
   ): Observable<ReportScheduleOccurrence> {
     return this.http.post<ReportScheduleOccurrence>(`${this.base}/${encodeURIComponent(routineId)}/run`, {
       request_id: requestId,
       test_send: testSend,
-      ...(referenceAt ? { reference_at: referenceAt } : {})
+      ...(referenceAt ? { reference_at: referenceAt } : {}),
+      ...(previewId ? { preview_id: previewId } : {})
     });
   }
 

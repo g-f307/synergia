@@ -11,6 +11,7 @@ MIGRATIONS = ROOT / "database" / "migrations"
 LOCK_ID = 7_347_319_119
 
 BASELINE_PROBES = {
+    "0049": ("report_email_previews", "synergia", ""),
     "0048": ("report_email_snapshots", "synergia", ""),
     "0047": ("report_email_foundation", "synergia", ""),
     "0046": ("gerp_rpa_contract", "synergia", ""),
@@ -87,6 +88,20 @@ BASELINE_PROBES = {
 def object_exists(
     connection: psycopg.Connection, kind: str, parent: str, name: str
 ) -> bool:
+    if kind == "report_email_previews":
+        return (
+            connection.execute("""SELECT 1 WHERE
+            to_regclass('synergia.report_email_previews') IS NOT NULL
+            AND to_regclass('synergia.report_email_preview_attachments') IS NOT NULL
+            AND to_regclass('synergia.report_email_occurrences_preview_once') IS NOT NULL
+            AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='synergia'
+                AND table_name='report_email_occurrences' AND column_name='preview_id')
+            AND (SELECT count(*) FROM pg_trigger WHERE tgname IN(
+                'report_email_previews_immutable','report_email_preview_attachments_immutable')
+                AND NOT tgisinternal AND tgenabled<>'D')=2
+        """).fetchone()
+            is not None
+        )
     if kind == "report_email_snapshots":
         return (
             connection.execute("""SELECT 1 WHERE

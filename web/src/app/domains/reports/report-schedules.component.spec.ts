@@ -98,6 +98,7 @@ describe('ReportSchedulesComponent', () => {
     // #9: Preview uses Blob URL inside sandboxed iframe
     fixture.componentInstance.openPreview(routine);
     http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-1/preview')).flush({
+      preview_id: 'preview-view-1',
       routine_id: 'routine-1',
       revision: 1,
       period_start: '2026-11-26T04:00:00Z',
@@ -122,6 +123,7 @@ describe('ReportSchedulesComponent', () => {
     // passes reference_at, and reuses request_id across retry
     fixture.componentInstance.requestRun(routine, true);
     http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-1/preview')).flush({
+      preview_id: 'preview-run-1',
       routine_id: 'routine-1',
       revision: 1,
       period_start: '2026-11-26T04:00:00Z',
@@ -156,6 +158,7 @@ describe('ReportSchedulesComponent', () => {
     const failedReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/reports/schedules/routine-1/run'));
     expect(failedReq.request.body.request_id).toBe(firstKey);
     expect(failedReq.request.body.reference_at).toBe('2026-12-03T12:00:00Z');
+    expect(failedReq.request.body.preview_id).toBe('preview-run-1');
     failedReq.flush({ message: 'Transient error' }, { status: 503, statusText: 'Service Unavailable' });
 
     fixture.componentInstance.confirmRun();

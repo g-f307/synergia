@@ -638,45 +638,74 @@ def test_rollback_before_first_smtp_delivery_preserves_internal_notifications(sc
     ).read_text()
     with psycopg.connect(scene.database) as conn:
         conn.execute(
-            (ROOT / "database/rollbacks/0048_report_email_snapshots.down.sql")
+            (ROOT / "database/rollbacks/0049_report_email_previews.down.sql")
             .read_text(), prepare=False,
         )
         conn.execute(
-            (ROOT / "database/rollbacks/0047_report_email_foundation.down.sql")
-            .read_text(), prepare=False,
-        )
-        conn.execute(
-            (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-             "0045_create_nfp_synchronization.down.sql").read_text(),
+            (
+                ROOT / "database/rollbacks/0049_report_email_previews.down.sql"
+            ).read_text(),
             prepare=False,
         )
         conn.execute(
-            (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-             "0039_create_ai_assistance_rate_attempts.down.sql").read_text(),
+            (
+                ROOT / "database/rollbacks/0048_report_email_snapshots.down.sql"
+            ).read_text(),
             prepare=False,
         )
         conn.execute(
-            (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-             "0038_create_ai_assistance_persistence.down.sql").read_text(),
+            (
+                ROOT / "database/rollbacks/0047_report_email_foundation.down.sql"
+            ).read_text(),
             prepare=False,
         )
         conn.execute(
-            (ROOT / "database/rollbacks" /
-             "0037_create_ai_assistance_permissions.down.sql").read_text(),
+            (
+                Path(__file__).resolve().parents[2]
+                / "database/rollbacks"
+                / "0045_create_nfp_synchronization.down.sql"
+            ).read_text(),
             prepare=False,
         )
         conn.execute(
-            (ROOT / "database/rollbacks/0036_create_graylog_delivery.down.sql")
-            .read_text(), prepare=False,
-        )
-        conn.execute(
-            (Path(__file__).resolve().parents[2] /
-             "database/rollbacks/0035_create_product_feedback.down.sql").read_text(),
+            (
+                Path(__file__).resolve().parents[2]
+                / "database/rollbacks"
+                / "0039_create_ai_assistance_rate_attempts.down.sql"
+            ).read_text(),
             prepare=False,
         )
         conn.execute(
-            (ROOT / "database/rollbacks/0034_create_audit_export.down.sql")
-            .read_text(),
+            (
+                Path(__file__).resolve().parents[2]
+                / "database/rollbacks"
+                / "0038_create_ai_assistance_persistence.down.sql"
+            ).read_text(),
+            prepare=False,
+        )
+        conn.execute(
+            (
+                ROOT
+                / "database/rollbacks"
+                / "0037_create_ai_assistance_permissions.down.sql"
+            ).read_text(),
+            prepare=False,
+        )
+        conn.execute(
+            (
+                ROOT / "database/rollbacks/0036_create_graylog_delivery.down.sql"
+            ).read_text(),
+            prepare=False,
+        )
+        conn.execute(
+            (
+                Path(__file__).resolve().parents[2]
+                / "database/rollbacks/0035_create_product_feedback.down.sql"
+            ).read_text(),
+            prepare=False,
+        )
+        conn.execute(
+            (ROOT / "database/rollbacks/0034_create_audit_export.down.sql").read_text(),
             prepare=False,
         )
         conn.execute(rollback, prepare=False)

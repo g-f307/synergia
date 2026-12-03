@@ -143,6 +143,7 @@ class RoutineRunRequest(BaseModel):
     request_id: UUID
     reference_at: datetime | None = None
     test_send: bool = False
+    preview_id: UUID | None = None
 
 
 class OccurrenceAttachmentResponse(BaseModel):
@@ -229,6 +230,7 @@ class PreviewAttachmentResponse(BaseModel):
 
 
 class RoutinePreviewResponse(BaseModel):
+    preview_id: UUID
     routine_id: UUID
     revision: int
     period_start: datetime
@@ -402,6 +404,7 @@ def run_routine_now(
         request_id=payload.request_id,
         reference=reference,
         test_send=payload.test_send,
+        preview_id=payload.preview_id,
     )
     return OccurrenceResponse.model_validate({**dict(occurrence), "attachments": []})
 

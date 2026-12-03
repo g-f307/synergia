@@ -612,13 +612,14 @@ export class ReportSchedulesComponent implements OnInit {
 
   confirmRun(): void {
     const routine = this.confirmRunRoutine();
-    if (!routine || this.busy() || this.confirmPreviewLoading()) return;
+    const preview = this.confirmPreview();
+    if (!routine || !preview || this.busy() || this.confirmPreviewLoading()) return;
     const requestId = this.pendingRunRequestId() ?? generateUuidV4();
     this.pendingRunRequestId.set(requestId);
     this.busy.set(true);
     this.failure.set(null);
     this.api
-      .run(routine.id, requestId, this.confirmTestSend(), this.confirmPreview()?.reference_at)
+      .run(routine.id, requestId, this.confirmTestSend(), preview.reference_at, preview.preview_id)
       .pipe(
         takeUntilDestroyed(this.destroy),
         finalize(() => this.busy.set(false))
@@ -636,7 +637,12 @@ export class ReportSchedulesComponent implements OnInit {
           this.loadRoutines();
         },
         error: (err: ApiFailure) => {
-          // Keep confirm dialog & pendingRunRequestId intact so retries reuse the same key.
+          if (err.code?.startsWith('report_email_preview_')) {
+            // Package can no longer be used: require a fresh preview/confirmation.
+            this.confirmPreview.set(null);
+            this.pendingRunRequestId.set(null);
+          }
+          // For transient errors, keep confirm dialog & pendingRunRequestId intact for safe retry.
           this.failure.set(err);
         }
       });

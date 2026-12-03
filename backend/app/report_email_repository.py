@@ -223,9 +223,12 @@ class ReportEmailRepository:
         request_id: UUID,
         reference: datetime,
         test_send: bool = False,
+        preview_id: UUID | None = None,
     ):
         if not isinstance(request_id, UUID) or reference.tzinfo is None:
             raise ValueError("Invalid reservation")
+        if preview_id is not None and not isinstance(preview_id, UUID):
+            raise ValueError("Invalid preview_id")
         try:
             with self._connect() as connection:
                 row = connection.execute(
@@ -251,6 +254,7 @@ class ReportEmailRepository:
                     if (
                         existing["routine_id"] != routine_id
                         or existing["requested_by"] != actor.user_id
+                        or existing.get("preview_id") != preview_id
                     ):
                         raise ApiError(
                             409,
@@ -277,14 +281,79 @@ class ReportEmailRepository:
                             "Solicitação incompatível com o modo de envio anterior",
                         )
                     return {**dict(existing), "is_test": persisted_test}
-                start, end = report_window(
-                    reference, definition.lookback_days, definition.timezone
-                )
+                if preview_id is not None:
+                    preview = connection.execute(
+                        "SELECT * FROM synergia.report_email_previews "
+                        "WHERE id=%s AND organization_id=%s FOR SHARE",
+                        (preview_id, row["organization_id"]),
+                    ).fetchone()
+                    if (
+                        preview is None
+                        or preview["routine_id"] != routine_id
+                        or preview["requested_by"] != actor.user_id
+                    ):
+                        raise ApiError(
+                            409,
+                            "report_email_preview_invalid",
+                            "Prévia inválida ou indisponível; gere uma nova prévia",
+                        )
+                    if preview["revision"] != row["current_revision"]:
+                        raise ApiError(
+                            409,
+                            "report_email_preview_stale",
+                            "A rotina foi alterada após a prévia; gere uma nova prévia",
+                        )
+                    if preview["expires_at"] <= datetime.now(UTC):
+                        raise ApiError(
+                            409,
+                            "report_email_preview_expired",
+                            "A prévia expirou; gere uma nova prévia antes de enviar",
+                        )
+                    already_used = connection.execute(
+                        "SELECT 1 FROM synergia.report_email_occurrences "
+                        "WHERE preview_id=%s LIMIT 1",
+                        (preview_id,),
+                    ).fetchone()
+                    if already_used is not None:
+                        raise ApiError(
+                            409,
+                            "report_email_preview_already_used",
+                            "Esta prévia já foi utilizada; gere uma nova prévia",
+                        )
+                    preview_atts = connection.execute(
+                        "SELECT report_type, content, content_hash "
+                        "FROM synergia.report_email_preview_attachments "
+                        "WHERE preview_id=%s AND organization_id=%s",
+                        (preview_id, row["organization_id"]),
+                    ).fetchall()
+                    expected_types = {s.report_type for s in definition.reports}
+                    if (
+                        preview["export_format"] != definition.export_format
+                        or len(preview_atts) != len(definition.reports)
+                        or {a["report_type"] for a in preview_atts} != expected_types
+                        or any(
+                            hashlib.sha256(bytes(a["content"])).hexdigest()
+                            != a["content_hash"]
+                            for a in preview_atts
+                        )
+                    ):
+                        raise ApiError(
+                            409,
+                            "report_email_preview_invalid",
+                            "Pacote da prévia inválido; gere uma nova prévia",
+                        )
+                    reference = preview["reference_at"]
+                    start = preview["period_start"]
+                    end = preview["period_end"]
+                else:
+                    start, end = report_window(
+                        reference, definition.lookback_days, definition.timezone
+                    )
                 occurrence = connection.execute(
                     "INSERT INTO synergia.report_email_occurrences "
                     "(id,routine_id,organization_id,revision,requested_by,request_id,"
-                    "trigger_type,scheduled_at,period_start,period_end) "
-                    "VALUES(%s,%s,%s,%s,%s,%s,'manual',%s,%s,%s) RETURNING *",
+                    "trigger_type,scheduled_at,period_start,period_end,preview_id) "
+                    "VALUES(%s,%s,%s,%s,%s,%s,'manual',%s,%s,%s,%s) RETURNING *",
                     (
                         uuid4(),
                         routine_id,
@@ -295,8 +364,12 @@ class ReportEmailRepository:
                         reference,
                         start,
                         end,
+                        preview_id,
                     ),
                 ).fetchone()
+                event_details = {"test_send": bool(test_send)}
+                if preview_id is not None:
+                    event_details["preview_id"] = str(preview_id)
                 _event(
                     connection,
                     actor,
@@ -305,10 +378,20 @@ class ReportEmailRepository:
                     row["current_revision"],
                     "occurrence_reserved",
                     occurrence_id=occurrence["id"],
-                    details={"test_send": bool(test_send)},
+                    details=event_details,
                 )
                 return {**dict(occurrence), "is_test": bool(test_send)}
-        except UniqueViolation:
+        except UniqueViolation as error:
+            if (
+                getattr(error, "diag", None)
+                and error.diag.constraint_name
+                == "report_email_occurrences_preview_once"
+            ):
+                raise ApiError(
+                    409,
+                    "report_email_preview_already_used",
+                    "Esta prévia já foi utilizada; gere uma nova prévia",
+                ) from None
             raise ApiError(
                 409,
                 "report_email_occurrence_active",

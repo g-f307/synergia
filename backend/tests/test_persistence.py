@@ -122,6 +122,8 @@ def test_creates_all_operational_entities() -> None:
         "report_email_events",
         "report_email_packages",
         "report_email_attachments",
+        "report_email_previews",
+        "report_email_preview_attachments",
         "gerp_rpa_schedules",
         "gerp_rpa_publications",
         "gerp_rpa_runs",

@@ -73,6 +73,12 @@ def test_report_email_empty_rollback_restores_provider_contract(migration_databa
     rollback = ROOT / "database/rollbacks/0047_report_email_foundation.down.sql"
     with psycopg.connect("", dbname=migration_database) as connection:
         connection.execute(
+            (ROOT / "database/rollbacks/0049_report_email_previews.down.sql").read_text(
+                encoding="utf-8"
+            ),
+            prepare=False,
+        )
+        connection.execute(
             (
                 ROOT / "database/rollbacks/0048_report_email_snapshots.down.sql"
             ).read_text(encoding="utf-8"),
@@ -90,7 +96,7 @@ def test_report_email_empty_rollback_restores_provider_contract(migration_databa
             "WHERE conrelid='synergia.email_delivery_reconciliations'::regclass"
         ).fetchall()
         assert not any("provider_log" in row[0] for row in constraints)
-        for migration in MIGRATIONS[-2:]:
+        for migration in MIGRATIONS[-3:]:
             connection.execute(migration.read_text(encoding="utf-8"), prepare=False)
 
 
