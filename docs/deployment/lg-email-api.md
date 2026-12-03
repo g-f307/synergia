@@ -1,11 +1,44 @@
 # E-mail: worker e API interna LG
 
-## Atualização — fundação da #254
+## Atualização — fundação e entrega integrada da #254
 
-O provedor `lg_email_api` agora possui adaptador, proteção contra reenvio incerto
-e suporte a anexos em DTO/transporte. Consulte a [configuração atual](../report-email-foundation.md).
-O relato abaixo preserva o estado histórico de 06/11/2026, não descreve a
-disponibilidade atual do código nem comprova homologação corporativa desta entrega.
+O provedor `lg_email_api`, o agendador durável (`ReportEmailScheduler`), o pipeline
+de snapshots periódicos (`ReportEmailPipeline`), a API `/reports/schedules/*` e a
+jornada web `/reports/schedules` estão integrados ao worker de e-mail existente
+(`scripts/process_email_notifications.py` no perfil `email` do `docker-compose.yml`).
+
+### Variáveis externas para ativação em homologação/produção
+
+Configurar exclusivamente no arquivo `.env` externo do host (fora do Git, modo `0600`):
+
+- `EMAIL_DELIVERY_ENABLED=true`
+- `EMAIL_PROVIDER=lg_email_api` (ou `local_capture` para validação sem transmissão externa)
+- `EMAIL_REPORT_PREPARATION_ENABLED=true`
+- `EMAIL_REPORT_PUBLIC_BASE_URL=https://<origem-publica-do-synergia>`
+- `EMAIL_LG_API_URL=https://<endpoint-interno-lg>/SMTP`
+- `EMAIL_LG_API_TIMEOUT_SECONDS=20`
+
+Execução do ciclo completo (agendamento de rotinas vencidas → geração de snapshot e
+pacote HTML v16 + anexos → transmissão pela fila):
+
+```bash
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env --profile email run --rm --no-deps email-worker
+```
+
+Se uma transmissão retornar resultado `uncertain` (`lg_email_confirmation_unknown`),
+o agendador bloqueia automaticamente novas emissões daquela rotina até reconciliação
+auditada via `scripts/reconcile_smtp_delivery.py` com `--evidence provider_log` ou
+`--evidence recipient_confirmation`.
+
+Para o primeiro envio corporativo controlado:
+1. Autorizar apenas a caixa de teste em `/reports/schedules` (To e CC distintos).
+2. Validar a prévia HTML v16 e o SHA-256 do anexo via `POST /reports/schedules/{routine_id}/preview`.
+3. Acionar **Envio de teste** pela interface (ou `POST /reports/schedules/{routine_id}/run` com `test_send=true`) e rodar um ciclo do `email-worker`.
+4. Conferir o recebimento do HTML e comparar o SHA-256 do anexo recebido com o histórico da ocorrência em `/reports/schedules`.
+
+Consulte também a [configuração da fundação](../report-email-foundation.md) e o
+[relatório de validação dos blocos 6–8](../evidence/issue-254/validation-blocks-6-8.md).
+O relato abaixo preserva o estado histórico de 06/11/2026.
 
 > [!NOTE]
 > Provedores existentes: `disabled`, `local_capture` e `smtp`. Há fila persistente
