@@ -268,7 +268,17 @@ def validate_rpa_manifest(manifest: Any) -> dict[str, Any]:
             "gmes_response_contract", "collected_at obrigatório no manifesto RPA."
         )
 
-    return {
+    xlsx_data_rows = manifest.get("xlsx_data_rows")
+    if xlsx_data_rows is not None and (
+        not isinstance(xlsx_data_rows, int)
+        or isinstance(xlsx_data_rows, bool)
+        or xlsx_data_rows < 0
+    ):
+        raise GmesError(
+            "gmes_response_contract", "xlsx_data_rows inválido no manifesto RPA."
+        )
+
+    out: dict[str, Any] = {
         "schema_version": GMES_RPA_SCHEMA_VERSION,
         "status": "ok",
         "collected_at": collected_at.strip(),
@@ -296,6 +306,9 @@ def validate_rpa_manifest(manifest: Any) -> dict[str, Any]:
         if manifest.get("earliest_prod_date")
         else None,
     }
+    if xlsx_data_rows is not None:
+        out["xlsx_data_rows"] = xlsx_data_rows
+    return out
 
 
 def filter_raw_production_status_rows(rows: Any) -> list[dict[str, Any]]:

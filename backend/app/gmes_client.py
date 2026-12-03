@@ -164,11 +164,21 @@ class GmesApiClient:
         *,
         transport: httpx.BaseTransport | None = None,
         sleep_fn=time.sleep,
+        deadline: float | None = None,
     ) -> None:
         self.config = config
         self._transport = transport
         self._sleep = sleep_fn
+        self._deadline = deadline
         self._auth_blocked = False
+
+    def _remaining_deadline(self) -> float | None:
+        if self._deadline is None:
+            return None
+        rem = self._deadline - time.perf_counter()
+        if rem <= 0:
+            raise GmesError("gmes_timeout")
+        return rem
 
     def _post(self, route: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
         if not self.config.enabled:
@@ -187,12 +197,16 @@ class GmesApiClient:
             "Accept": "application/json",
             "Content-Type": "application/json",
         }
-        timeout = httpx.Timeout(
-            timeout=float(self.config.read_timeout),
-            connect=float(self.config.connect_timeout),
-        )
         last_error: GmesError | None = None
         for attempt in range(1, self.config.attempts + 1):
+            rem = self._remaining_deadline()
+            eff_read = (
+                min(float(self.config.read_timeout), rem)
+                if rem is not None
+                else float(self.config.read_timeout)
+            )
+            eff_connect = min(float(self.config.connect_timeout), eff_read)
+            timeout = httpx.Timeout(timeout=eff_read, connect=eff_connect)
             deadline_start = time.monotonic()
             try:
                 with (
@@ -271,7 +285,10 @@ class GmesApiClient:
                 last_error = GmesError("gmes_network")
 
             if attempt < self.config.attempts:
+                rem = self._remaining_deadline()
                 backoff = min(2 ** (attempt - 1) + random.uniform(0.05, 0.25), 10.0)
+                if rem is not None and backoff >= rem:
+                    raise GmesError("gmes_timeout")
                 self._sleep(backoff)
 
         raise last_error or GmesError("gmes_upstream")

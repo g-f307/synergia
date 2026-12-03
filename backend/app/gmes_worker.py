@@ -18,9 +18,9 @@ from uuid import UUID
 from app.gmes_client import GmesApiClient, GmesApiConfig
 from app.gmes_contract import GmesError
 from app.gmes_reconciliation import reconcile_gmes_channels
-from app.gmes_repository import GmesRepository
-from app.gmes_rpa_runner import GmesRpaConfig, run_gmes_rpa
-from app.gmes_storage import write_gmes_artifact
+from app.gmes_repository import MAX_RECOVERY_ATTEMPTS, GmesRepository
+from app.gmes_rpa_runner import GmesRpaConfig, GmesRpaOutcome, run_gmes_rpa
+from app.gmes_storage import read_gmes_artifact, write_gmes_artifact
 from app.observability.telemetry import safe_log
 
 
@@ -127,9 +127,16 @@ def _extract_org_code(name: str | None, fallback: str) -> str:
 
 _TOPOLOGY_LOCK = threading.Lock()
 _TOPOLOGY_CACHE: dict[
-    tuple[str, str], tuple[float, list[tuple[str, str, list[str]]]]
+    tuple[str, str], tuple[float, list[tuple[str, str, list[str]]], int]
 ] = {}
 _TOPOLOGY_TTL_SECONDS = 3600.0
+
+
+def _make_api_client(api_client_factory, api_config: GmesApiConfig, deadline: float):
+    try:
+        return api_client_factory(api_config, deadline=deadline)
+    except TypeError:
+        return api_client_factory(api_config)
 
 
 def _probe_gmes_api_functional(
@@ -178,25 +185,28 @@ def _get_org_topology(
     api_config: GmesApiConfig,
     api_client_factory,
     deadline: float,
-) -> list[tuple[str, str, list[str]]]:
-    """Return cached (schedule_group_id, facility_code, wip_line_ids) for one org."""
+) -> tuple[list[tuple[str, str, list[str]]], int]:
+    """Return cached (topology, skipped_non_fa_groups) for one org."""
     cache_key = (api_config.base_url or "", oid)
     now = time.monotonic()
     with _TOPOLOGY_LOCK:
         cached = _TOPOLOGY_CACHE.get(cache_key)
         if cached is not None and cached[0] > now:
-            return cached[1]
+            return cached[1], cached[2]
 
-    client = api_client_factory(api_config)
+    client = _make_api_client(api_client_factory, api_config, deadline)
     groups = client.discover_schedule_groups(oid)
     fa_groups = [g for g in groups if "FA" in (g.get("facility_code") or "").upper()]
     selected_groups = fa_groups or groups
+    skipped_groups = max(0, len(groups) - len(selected_groups))
     topology: list[tuple[str, str, list[str]]] = []
 
     def _load_lines(grp: dict[str, Any]) -> tuple[str, str, list[str]]:
         gid = grp["schedule_group_id"]
         fac = grp["facility_code"]
-        lines = api_client_factory(api_config).discover_wip_lines(gid)
+        lines = _make_api_client(
+            api_client_factory, api_config, deadline
+        ).discover_wip_lines(gid)
         return gid, fac, [ln["wip_line_id"] for ln in lines]
 
     if len(selected_groups) <= 1:
@@ -205,20 +215,28 @@ def _get_org_topology(
                 raise GmesError("gmes_timeout")
             topology.append(_load_lines(grp))
     else:
-        with ThreadPoolExecutor(max_workers=min(4, len(selected_groups))) as gpool:
+        gpool = ThreadPoolExecutor(max_workers=min(4, len(selected_groups)))
+        try:
             futs = [gpool.submit(_load_lines, grp) for grp in selected_groups]
             for fut in as_completed(futs):
-                if time.perf_counter() >= deadline:
+                rem = deadline - time.perf_counter()
+                if rem <= 0:
                     raise GmesError("gmes_timeout")
-                topology.append(fut.result())
+                try:
+                    topology.append(fut.result(timeout=rem))
+                except TimeoutError:
+                    raise GmesError("gmes_timeout") from None
+        finally:
+            gpool.shutdown(wait=False, cancel_futures=True)
 
     if topology:
         with _TOPOLOGY_LOCK:
             _TOPOLOGY_CACHE[cache_key] = (
                 time.monotonic() + _TOPOLOGY_TTL_SECONDS,
                 topology,
+                skipped_groups,
             )
-    return topology
+    return topology, skipped_groups
 
 
 def _fetch_org_complementary_api(
@@ -230,12 +248,12 @@ def _fetch_org_complementary_api(
     api_to: date,
     source_line_ids: set[str],
     deadline: float,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
     ps_out: list[dict[str, Any]] = []
     pw_out: list[dict[str, Any]] = []
     if time.perf_counter() >= deadline:
         raise GmesError("gmes_timeout")
-    topology = _get_org_topology(
+    topology, skipped_groups = _get_org_topology(
         oid=oid,
         api_config=api_config,
         api_client_factory=api_client_factory,
@@ -253,10 +271,12 @@ def _fetch_org_complementary_api(
             continue
         if time.perf_counter() >= deadline:
             raise GmesError("gmes_timeout")
-        # Fetch production-status and pom-workorder-results concurrently
-        with ThreadPoolExecutor(max_workers=2) as ep_pool:
+        ep_pool = ThreadPoolExecutor(max_workers=2)
+        try:
             ps_fut = ep_pool.submit(
-                api_client_factory(api_config).fetch_production_status,
+                _make_api_client(
+                    api_client_factory, api_config, deadline
+                ).fetch_production_status,
                 org_id=oid,
                 schedule_group_id=gid,
                 facility_code=fac,
@@ -265,21 +285,25 @@ def _fetch_org_complementary_api(
                 to_date=api_to,
             )
             pw_fut = ep_pool.submit(
-                api_client_factory(api_config).fetch_pom_workorder_results,
+                _make_api_client(
+                    api_client_factory, api_config, deadline
+                ).fetch_pom_workorder_results,
                 wip_line_ids=line_ids,
                 from_date=api_from,
                 to_date=api_to,
             )
-            rem = max(0.5, deadline - time.perf_counter())
+            rem = max(0.05, deadline - time.perf_counter())
             try:
                 ps_out.extend(ps_fut.result(timeout=rem))
-                rem2 = max(0.5, deadline - time.perf_counter())
+                rem2 = max(0.05, deadline - time.perf_counter())
                 pw_out.extend(pw_fut.result(timeout=rem2))
             except TimeoutError:
                 raise GmesError("gmes_timeout") from None
+        finally:
+            ep_pool.shutdown(wait=False, cancel_futures=True)
         if time.perf_counter() >= deadline:
             raise GmesError("gmes_timeout")
-    return ps_out, pw_out
+    return ps_out, pw_out, skipped_groups
 
 
 class _LeaseHeartbeat:
@@ -297,6 +321,7 @@ class _LeaseHeartbeat:
         self._worker_id = worker_id
         self._interval = interval_seconds
         self._stop = threading.Event()
+        self.lost = threading.Event()
         self._thread: threading.Thread | None = None
 
     def __enter__(self) -> _LeaseHeartbeat:
@@ -312,8 +337,10 @@ class _LeaseHeartbeat:
         while not self._stop.wait(self._interval):
             try:
                 if not self._repo.renew_lease(self._col_id, worker_id=self._worker_id):
+                    self.lost.set()
                     break
             except Exception:
+                self.lost.set()
                 break
 
     def __exit__(self, *_exc: Any) -> None:
@@ -367,7 +394,7 @@ def process_gmes_collection(
     if repo.is_collection_cancelled(col_id):
         return repo.get_collection(col_id)
 
-    with _LeaseHeartbeat(repo, col_id, worker_id):
+    with _LeaseHeartbeat(repo, col_id, worker_id) as heartbeat:
         return _process_gmes_collection_body(
             repo,
             collection,
@@ -380,6 +407,7 @@ def process_gmes_collection(
             storage_root=storage_root,
             rpa_runner=rpa_runner,
             api_client_factory=api_client_factory,
+            heartbeat=heartbeat,
         )
 
 
@@ -396,6 +424,7 @@ def _process_gmes_collection_body(
     storage_root: Path,
     rpa_runner,
     api_client_factory,
+    heartbeat: _LeaseHeartbeat,
 ) -> dict[str, Any]:
     # --- STEP 0 (PRE-FLIGHT): Functional GMES API probe (real data, not /health) ---
     api_probe_ok: bool | None = None
@@ -437,16 +466,58 @@ def _process_gmes_collection_body(
                 duration_ms=probe_ms,
             )
 
-    # --- STEP 1 (PRIMARY): RPA Total Decision (1 retry on transient failure) ---
+    # --- STEP 1 (PRIMARY): RPA Total Decision (reuse done unit or run with budget) ---
+    existing_units = repo.get_collection(col_id).get("units") or []
+    existing_rpa = next((u for u in existing_units if u.get("channel") == "rpa"), None)
     t_rpa = time.perf_counter()
     rpa_attempts = 0
-    rpa_outcome = None
+    rpa_outcome: GmesRpaOutcome | None = None
     last_rpa_exc: GmesError | None = None
-    max_rpa_attempts = 2
+    reused_rpa = False
+    if (
+        existing_rpa is not None
+        and existing_rpa.get("state") == "done"
+        and existing_rpa.get("artifact_key")
+        and existing_rpa.get("artifact_sha256")
+        and collection.get("rpa_manifest")
+    ):
+        try:
+            reused_bytes = read_gmes_artifact(
+                storage_root,
+                existing_rpa["artifact_key"],
+                existing_rpa["artifact_sha256"],
+            )
+            rpa_outcome = GmesRpaOutcome(
+                manifest=dict(collection["rpa_manifest"]),
+                xlsx_bytes=reused_bytes,
+                search_rows=[],
+                awaiting_authentication=False,
+            )
+            reused_rpa = True
+        except GmesError:
+            rpa_outcome = None
+    elif (
+        existing_rpa is not None
+        and int(existing_rpa.get("attempts") or 0) >= MAX_RECOVERY_ATTEMPTS
+    ):
+        repo.update_collection_progress(
+            col_id,
+            state="incomplete",
+            rpa_state="failed",
+            api_state="skipped",
+            error_code="gmes_resume_not_allowed",
+            finished=True,
+            expected_owner=worker_id,
+        )
+        return repo.get_collection(col_id)
+
+    prior_rpa_attempts = int(existing_rpa.get("attempts") or 0) if existing_rpa else 0
+    remaining_rpa_budget = max(0, MAX_RECOVERY_ATTEMPTS - prior_rpa_attempts)
+    max_rpa_attempts = min(2, remaining_rpa_budget) if not reused_rpa else 0
     for attempt in range(1, max_rpa_attempts + 1):
         rpa_attempts = attempt
         if attempt > 1:
-            if repo.is_collection_cancelled(col_id):
+            if heartbeat.lost.is_set() or repo.is_collection_cancelled(col_id):
                 return repo.get_collection(col_id)
             if worker_id is not None and not repo.renew_lease(
                 col_id, worker_id=worker_id
@@ -520,8 +591,8 @@ def _process_gmes_collection_body(
         return repo.get_collection(col_id)
 
     dur_rpa_ms = int((time.perf_counter() - t_rpa) * 1000)
-    # Check cancellation BEFORE any state transition so cancelled is never overwritten.
-    if repo.is_collection_cancelled(col_id):
+    # Check lease loss & cancellation BEFORE any state transition.
+    if heartbeat.lost.is_set() or repo.is_collection_cancelled(col_id):
         return repo.get_collection(col_id)
 
     if rpa_outcome.awaiting_authentication or rpa_outcome.xlsx_bytes is None:
@@ -550,32 +621,36 @@ def _process_gmes_collection_body(
         )
         return repo.get_collection(col_id)
 
-    art_key, art_sha, art_size = write_gmes_artifact(
-        storage_root, col_id, "rpa", "total-decision.xlsx", rpa_outcome.xlsx_bytes
-    )
-    repo.record_unit(
-        collection_id=col_id,
-        channel="rpa",
-        unit_key=f"rpa:ALL:{from_date.isoformat()}..{to_date.isoformat()}",
-        external_organization=str(rpa_outcome.manifest.get("organization") or "ALL"),
-        from_date=from_date,
-        to_date=to_date,
-        state="done",
-        attempts=rpa_attempts,
-        row_count=int(rpa_outcome.manifest.get("searched_rows") or 0),
-        source_sha256=art_sha,
-        artifact_sha256=art_sha,
-        artifact_key=art_key,
-        size_bytes=art_size,
-        duration_ms=dur_rpa_ms,
-        metadata={
-            "discovered_organizations": rpa_outcome.manifest.get(
-                "discovered_organizations"
-            )
-            or []
-        },
-        expected_owner=worker_id,
-    )
+    if not reused_rpa:
+        art_key, art_sha, art_size = write_gmes_artifact(
+            storage_root, col_id, "rpa", "total-decision.xlsx", rpa_outcome.xlsx_bytes
+        )
+        if not repo.record_unit(
+            collection_id=col_id,
+            channel="rpa",
+            unit_key=f"rpa:ALL:{from_date.isoformat()}..{to_date.isoformat()}",
+            external_organization=str(
+                rpa_outcome.manifest.get("organization") or "ALL"
+            ),
+            from_date=from_date,
+            to_date=to_date,
+            state="done",
+            attempts=rpa_attempts,
+            row_count=int(rpa_outcome.manifest.get("searched_rows") or 0),
+            source_sha256=art_sha,
+            artifact_sha256=art_sha,
+            artifact_key=art_key,
+            size_bytes=art_size,
+            duration_ms=dur_rpa_ms,
+            metadata={
+                "discovered_organizations": rpa_outcome.manifest.get(
+                    "discovered_organizations"
+                )
+                or []
+            },
+            expected_owner=worker_id,
+        ):
+            return repo.get_collection(col_id)
     next_state = (
         "collecting_api"
         if (a_cfg.enabled and api_probe_ok is True)
@@ -600,6 +675,7 @@ def _process_gmes_collection_body(
     api_orgs_expected = 0
     api_orgs_succeeded = 0
     api_orgs_failed = 0
+    api_groups_skipped = 0
     org_id_to_code: dict[str, str] = {
         o["organization_id"]: _extract_org_code(
             o.get("organization_name"), o["organization_id"]
@@ -650,7 +726,8 @@ def _process_gmes_collection_body(
             api_orgs_expected = len(target_org_ids)
             max_workers = min(4, max(1, len(target_org_ids)))
             org_errors: dict[str, GmesError] = {}
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            pool = ThreadPoolExecutor(max_workers=max_workers)
+            try:
                 futures = {
                     pool.submit(
                         _fetch_org_complementary_api,
@@ -666,12 +743,12 @@ def _process_gmes_collection_body(
                 }
                 for fut in as_completed(futures):
                     oid = futures[fut]
-                    if repo.is_collection_cancelled(col_id):
-                        pool.shutdown(wait=False, cancel_futures=True)
+                    if heartbeat.lost.is_set() or repo.is_collection_cancelled(col_id):
                         return repo.get_collection(col_id)
                     org_label = org_id_to_code.get(oid, oid)
                     try:
-                        ps_rows, pw_rows = fut.result()
+                        ps_rows, pw_rows, skipped_grps = fut.result()
+                        api_groups_skipped += skipped_grps
                         ps_rows = _minimize_api_rows(ps_rows, _ALLOWED_PS_KEYS)
                         pw_rows = _minimize_api_rows(pw_rows, _ALLOWED_PW_KEYS)
                         for r in ps_rows:
@@ -705,7 +782,6 @@ def _process_gmes_collection_body(
                             duration_ms=int((time.perf_counter() - t_api) * 1000),
                             expected_owner=worker_id,
                         ):
-                            pool.shutdown(wait=False, cancel_futures=True)
                             return repo.get_collection(col_id)
                     except GmesError as exc:
                         org_errors[oid] = exc
@@ -730,6 +806,8 @@ def _process_gmes_collection_body(
                             external_org=oid,
                             error_code=exc.code,
                         )
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
 
             if org_errors:
                 api_state = "failed"
@@ -794,6 +872,8 @@ def _process_gmes_collection_body(
             )
 
     # --- STEP 3: RECONCILE & PUBLISH ---
+    if heartbeat.lost.is_set():
+        return repo.get_collection(col_id)
     if not repo.update_collection_progress(
         col_id, state="reconciling", api_state=api_state, expected_owner=worker_id
     ):
@@ -811,7 +891,12 @@ def _process_gmes_collection_body(
     )
     reconciliation.summary["technical_coverage"]["api_probe_ok"] = api_probe_ok
     reconciliation.summary["technical_coverage"]["api_scope"] = (
-        "rpa_scoped" if rpa_outcome.search_rows else "catalog_full"
+        "rpa_scoped"
+        if rpa_outcome.search_rows
+        else ("catalog_fa_only" if api_groups_skipped > 0 else "catalog_full")
+    )
+    reconciliation.summary["technical_coverage"]["api_groups_skipped"] = (
+        api_groups_skipped
     )
     if (
         isinstance(rpa_outcome.manifest, dict)

@@ -551,3 +551,98 @@ def test_fetch_org_complementary_api_raises_timeout_when_deadline_expired() -> N
             deadline=time.perf_counter() - 1.0,
         )
     assert exc.value.code == "gmes_timeout"
+
+
+def test_round5_manifest_xlsx_rows_client_deadline_heartbeat_and_dst_utc() -> None:
+    import time
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from app.gmes_contract import validate_rpa_manifest
+    from app.gmes_repository import _compute_next_run
+    from app.gmes_worker import _fetch_org_complementary_api, _LeaseHeartbeat
+
+    # 1. validate_rpa_manifest preserves xlsx_data_rows
+    valid = validate_rpa_manifest(
+        {
+            "schema_version": "gmes-rpa@1.0.0",
+            "status": "ok",
+            "collected_at": "2026-12-03T12:00:00+00:00",
+            "organization": "ALL",
+            "period_from": "2026-12-01",
+            "period_to": "2026-12-03",
+            "searched_rows": 10,
+            "xlsx_data_rows": 11,
+            "xlsx_filename": "total-decision.xlsx",
+            "xlsx_sha256": "a" * 64,
+            "discovered_organizations": ["NW1"],
+        }
+    )
+    assert valid["xlsx_data_rows"] == 11
+
+    # 2. GmesApiClient enforces deadline before issuing HTTP calls
+    calls = {"n": 0}
+
+    def _never_called(_req: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json={"data": []})
+
+    cfg = GmesApiConfig(
+        enabled=True, base_url="https://gmes.example.invalid", token="tok"
+    )
+    expired_client = GmesApiClient(
+        cfg,
+        transport=httpx.MockTransport(_never_called),
+        deadline=time.perf_counter() - 1.0,
+    )
+    with pytest.raises(GmesError) as exc_dl:
+        expired_client.discover_organizations()
+    assert exc_dl.value.code == "gmes_timeout"
+    assert calls["n"] == 0
+
+    # 3. _fetch_org_complementary_api tracks skipped non-FA groups
+    class _MixedGroupClient:
+        def __init__(self, _cfg, **_kw) -> None:
+            pass
+
+        def discover_schedule_groups(self, _oid: str):
+            return [
+                {"schedule_group_id": "1", "facility_code": "AZ_FA"},
+                {"schedule_group_id": "2", "facility_code": "AZ_SMT"},
+            ]
+
+        def discover_wip_lines(self, _gid: str):
+            return [{"wip_line_id": "L1", "wip_line_name": "L1"}]
+
+        def fetch_production_status(self, **_kw):
+            return []
+
+        def fetch_pom_workorder_results(self, **_kw):
+            return []
+
+    _ps, _pw, skipped = _fetch_org_complementary_api(
+        oid="999888",
+        api_config=cfg,
+        api_client_factory=_MixedGroupClient,
+        api_from=date(2026, 5, 1),
+        api_to=date(2026, 5, 1),
+        source_line_ids=set(),
+        deadline=time.perf_counter() + 10.0,
+    )
+    assert skipped == 1
+
+    # 4. _LeaseHeartbeat signals loss when renew_lease returns False
+    class _FakeRepo:
+        def renew_lease(self, _cid, *, worker_id: str) -> bool:
+            return False
+
+    with _LeaseHeartbeat(_FakeRepo(), uuid4(), "w-1", interval_seconds=0.01) as hb:
+        hb.lost.wait(timeout=1.0)
+        assert hb.lost.is_set()
+
+    # 5. _compute_next_run compares in UTC across DST fall-back repeated hour
+    # 2026-11-01 01:15 EST (UTC-5, second occurrence) == 06:15 UTC;
+    # daily_time 01:30 EDT (first occurrence) is 05:30 UTC (already in the past!).
+    second_0115_ny_utc = datetime(2026, 11, 1, 6, 15, tzinfo=UTC)
+    nxt = _compute_next_run("America/New_York", "01:30", second_0115_ny_utc)
+    assert nxt > second_0115_ny_utc
