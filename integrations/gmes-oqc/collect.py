@@ -509,6 +509,7 @@ async def collect(config: Config) -> tuple[int, Path]:
             context = await browser.new_context(
                 accept_downloads=True,
                 viewport={"width": 1500, "height": 850},
+                timezone_id=os.getenv("GMES_RPA_TIMEZONE", "America/Manaus"),
             )
             context.set_default_timeout(ACTION_TIMEOUT)
             await context.route("**/*", guard_password)

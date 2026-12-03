@@ -258,6 +258,8 @@ services:
     init: true
     environment:
       <<: [*common-backend-environment, *runtime-db-environment, *gmes-environment]
+      TZ: ${GMES_RPA_TIMEZONE:-America/Manaus}
+      GMES_RPA_TIMEZONE: ${GMES_RPA_TIMEZONE:-America/Manaus}
       SYNERGIA_ENTRYPOINT_MODE: worker
       GMES_RPA_COMMAND: ${GMES_RPA_COMMAND:-python /opt/synergia/integrations/gmes-oqc/collect.py}
     volumes:

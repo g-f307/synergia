@@ -304,7 +304,9 @@ def process_gmes_collection(
     api_ps_rows: list[dict[str, Any]] = []
     api_pw_rows: list[dict[str, Any]] = []
     api_state = "disabled"
-    if a_cfg.enabled:
+    if a_cfg.enabled and not rpa_outcome.search_rows:
+        api_state = "skipped"
+    elif a_cfg.enabled:
         t_api = time.perf_counter()
         api_budget = max(
             15.0, float(os.getenv("GMES_API_TOTAL_BUDGET_SECONDS", "120"))
@@ -322,7 +324,7 @@ def process_gmes_collection(
                 discovered = api_client_factory(a_cfg).discover_organizations()
                 target_org_ids = [o["organization_id"] for o in discovered]
 
-            max_workers = min(8, max(1, len(target_org_ids)))
+            max_workers = min(4, max(1, len(target_org_ids)))
             org_errors: list[GmesError] = []
             with ThreadPoolExecutor(max_workers=max_workers) as pool:
                 futures = {
