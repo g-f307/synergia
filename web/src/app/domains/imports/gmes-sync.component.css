@@ -261,6 +261,13 @@
   grid-template-columns: minmax(18rem, 1fr) minmax(20rem, 1.2fr);
 }
 
+.gmes-left-column {
+  display: grid;
+  gap: 18px;
+  grid-auto-rows: max-content;
+  min-width: 0;
+}
+
 .gmes-panel {
   align-content: start;
   border: 1px solid var(--line);
@@ -361,7 +368,7 @@
   border-top: 1px solid var(--line);
   display: grid;
   grid-auto-rows: max-content;
-  max-height: 22rem;
+  max-height: 22.5rem;
   min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
