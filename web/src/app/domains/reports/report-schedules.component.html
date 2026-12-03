@@ -88,7 +88,7 @@
               <div>
                 <dt>{{ i18n.t('reportSchedules.latestOccurrence') }}</dt>
                 <dd>
-                  {{ latest.state }} · {{ formatDateTime(latest.updated_at) }}
+                  {{ stateLabel(latest.state) }} · {{ formatDateTime(latest.updated_at) }}
                   @if (latest.failure_code) {
                     <span class="error-code technical">({{ latest.failure_code }})</span>
                   }
@@ -219,6 +219,65 @@
             />
             {{ reportLabel('oqc_summary') }}
           </label>
+          @if (selectedReports().includes('workorder_consolidated')) {
+            <div class="form-row">
+              <label>
+                {{ i18n.t('reportSchedules.filterWoState') }}
+                <input
+                  type="text"
+                  [value]="woFilterState()"
+                  (input)="woFilterState.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterWorkorder') }}
+                <input
+                  type="text"
+                  class="technical"
+                  [value]="woFilterWorkorder()"
+                  (input)="woFilterWorkorder.set($any($event.target).value)"
+                />
+              </label>
+            </div>
+          }
+          @if (selectedReports().includes('oqc_summary')) {
+            <div class="form-row">
+              <label>
+                {{ i18n.t('reportSchedules.filterOqcState') }}
+                <input
+                  type="text"
+                  [value]="oqcFilterState()"
+                  (input)="oqcFilterState.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterWorkorder') }}
+                <input
+                  type="text"
+                  class="technical"
+                  [value]="oqcFilterWorkorder()"
+                  (input)="oqcFilterWorkorder.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterLot') }}
+                <input
+                  type="text"
+                  class="technical"
+                  [value]="oqcFilterLot()"
+                  (input)="oqcFilterLot.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterPriority') }}
+                <input
+                  type="text"
+                  [value]="oqcFilterPriority()"
+                  (input)="oqcFilterPriority.set($any($event.target).value)"
+                />
+              </label>
+            </div>
+          }
         </fieldset>
 
         <div class="form-row">
@@ -240,17 +299,19 @@
 
         <fieldset class="recipients-box">
           <legend>{{ i18n.t('reportSchedules.recipientsLabel') }}</legend>
-          <div class="recipient-add">
-            <input
-              type="email"
-              [placeholder]="i18n.t('reportSchedules.addRecipientPlaceholder')"
-              [value]="newRecipientEmail()"
-              (input)="newRecipientEmail.set($any($event.target).value)"
-            />
-            <button type="button" class="secondary" (click)="addAuthorizedRecipient()" [disabled]="busy()">
-              {{ i18n.t('reportSchedules.authorizeRecipient') }}
-            </button>
-          </div>
+          @if (canAuthorizeRecipients()) {
+            <div class="recipient-add">
+              <input
+                type="email"
+                [placeholder]="i18n.t('reportSchedules.addRecipientPlaceholder')"
+                [value]="newRecipientEmail()"
+                (input)="newRecipientEmail.set($any($event.target).value)"
+              />
+              <button type="button" class="secondary" (click)="addAuthorizedRecipient()" [disabled]="busy()">
+                {{ i18n.t('reportSchedules.authorizeRecipient') }}
+              </button>
+            </div>
+          }
           @for (rec of recipients(); track rec.normalized_email) {
             <div class="recipient-row">
               <span class="technical">{{ rec.normalized_email }}</span>
@@ -315,12 +376,14 @@
             }
           </div>
         </div>
-        <iframe
-          class="preview-frame"
-          sandbox=""
-          [title]="data.subject"
-          [srcdoc]="data.html"
-        ></iframe>
+        @if (previewUrl(); as safeUrl) {
+          <iframe
+            class="preview-frame"
+            sandbox=""
+            [title]="data.subject"
+            [src]="safeUrl"
+          ></iframe>
+        }
       }
     </syn-modal>
   }
@@ -333,8 +396,16 @@
       <p>{{ i18n.t('reportSchedules.confirmIntro') }}</p>
       <dl class="confirm-details">
         <div>
+          <dt>{{ i18n.t('reports.organization') }}</dt>
+          <dd>{{ target.organization_name }} ({{ target.organization_code }})</dd>
+        </div>
+        <div>
           <dt>{{ i18n.t('reportSchedules.name') }}</dt>
           <dd>{{ target.definition.name }}</dd>
+        </div>
+        <div>
+          <dt>{{ i18n.t('reportSchedules.period') }}</dt>
+          <dd class="technical">{{ confirmPeriodSummary(target) }}</dd>
         </div>
         <div>
           <dt>{{ i18n.t('reportSchedules.reportsLabel') }}</dt>
@@ -344,6 +415,10 @@
             }
             ({{ target.definition.export_format.toUpperCase() }})
           </dd>
+        </div>
+        <div>
+          <dt>{{ i18n.t('reportSchedules.attachments') }}</dt>
+          <dd class="technical">{{ confirmAttachments(target).join(', ') }}</dd>
         </div>
         <div>
           <dt>{{ i18n.t('reportSchedules.scheduleLabel') }}</dt>
@@ -398,12 +473,12 @@
               @for (occ of historyData()!.items; track occ.id) {
                 <tr>
                   <td>
-                    <strong>{{ occ.state }}</strong>
+                    <strong>{{ stateLabel(occ.state) }}</strong>
                     @if (occ.failure_code) {
                       <div class="error-code technical">{{ occ.failure_code }}</div>
                     }
                   </td>
-                  <td>{{ occ.trigger_type }} · v{{ occ.revision }}</td>
+                  <td>{{ triggerLabel(occ.trigger_type, !!occ.is_test) }} · v{{ occ.revision }}</td>
                   <td class="technical">
                     {{ formatDateTime(occ.period_start) }} → {{ formatDateTime(occ.period_end) }}
                   </td>

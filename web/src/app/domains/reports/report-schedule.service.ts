@@ -62,6 +62,7 @@ export interface ReportScheduleOccurrence {
   delivery_id: string | null;
   created_at?: string;
   updated_at: string;
+  is_test?: boolean;
   attachments?: ReportScheduleAttachment[];
 }
 

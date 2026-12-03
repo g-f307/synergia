@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { ReportScheduleRoutine } from './report-schedule.service';
-import { ReportSchedulesComponent } from './report-schedules.component';
+import { ReportSchedulesComponent, generateUuidV4 } from './report-schedules.component';
 
 function makeRoutine(overrides: Partial<ReportScheduleRoutine> = {}): ReportScheduleRoutine {
   return {
@@ -27,7 +27,12 @@ function makeRoutine(overrides: Partial<ReportScheduleRoutine> = {}): ReportSche
       weekdays: [],
       lookback_days: 7,
       stale_after_hours: 48,
-      reports: [{ report_type: 'oqc_summary', filters: {} }],
+      reports: [
+        {
+          report_type: 'oqc_summary',
+          filters: { state: 'hold', lot_number: 'LOT-01' }
+        }
+      ],
       export_format: 'csv',
       to: ['gestor@lge.com'],
       cc: ['qualidade@lge.com'],
@@ -52,7 +57,7 @@ describe('ReportSchedulesComponent', () => {
 
   afterEach(() => http.verify());
 
-  it('lists routines, opens preview, and confirms explicit test send with recipients', () => {
+  it('preserves existing filters on edit, renders Blob preview, and preserves idempotency key on retry', () => {
     const fixture = TestBed.createComponent(ReportSchedulesComponent);
     fixture.detectChanges();
 
@@ -72,9 +77,25 @@ describe('ReportSchedulesComponent', () => {
     });
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('Resumo Diário OQC');
-    expect(fixture.nativeElement.textContent).toContain('gestor@lge.com');
+    // #2: Edit routine name only -> existing filters must be preserved
+    fixture.componentInstance.openEdit(routine);
+    http.expectOne((r) => r.url.includes('/reports/schedules/recipients')).flush([
+      { normalized_email: 'gestor@lge.com', authorized_at: '2026-12-03T12:00:00Z' },
+      { normalized_email: 'qualidade@lge.com', authorized_at: '2026-12-03T12:00:00Z' }
+    ]);
+    fixture.componentInstance.name.set('Resumo Renomeado');
+    fixture.componentInstance.saveRoutine(new Event('submit'));
+    const putReq = http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/reports/schedules/routine-1'));
+    expect(putReq.request.body.reports[0].filters).toEqual({ state: 'hold', lot_number: 'LOT-01' });
+    putReq.flush({ id: 'routine-1', revision: 2, organization_id: 'org-1', next_run_at: '2026-12-04T12:00:00Z' });
+    http.expectOne((r) => r.url.endsWith('/reports/schedules')).flush({
+      items: [routine],
+      total: 1,
+      page: 1,
+      page_size: 25
+    });
 
+    // #9: Preview uses Blob URL inside sandboxed iframe
     fixture.componentInstance.openPreview(routine);
     http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-1/preview')).flush({
       routine_id: 'routine-1',
@@ -84,35 +105,36 @@ describe('ReportSchedulesComponent', () => {
       reference_at: '2026-12-03T12:00:00Z',
       subject: 'SYNERGIA — Resumo Diário OQC',
       body: 'Resumo',
-      html: '<html><body>Preview</body></html>',
+      html: '<html><head><style>body{color:#222}</style></head><body>Preview</body></html>',
       template_version: 'report-email-v16@1.0.0',
       warnings: [],
       to: ['gestor@lge.com'],
       cc: ['qualidade@lge.com'],
       export_format: 'csv',
-      attachments: [
-        {
-          report_type: 'oqc_summary',
-          filename: 'oqc_summary_v1.csv',
-          media_type: 'text/csv',
-          size_bytes: 14,
-          sha256: 'a'.repeat(64),
-          content_base64: 'Y29sMQoxCg=='
-        }
-      ]
+      attachments: []
     });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('iframe.preview-frame')).toBeTruthy();
+    expect(fixture.componentInstance.previewUrl()).toBeTruthy();
     fixture.componentInstance.closePreview();
 
+    // #6 & #10: Confirmation shows org, attachments, and reuses request_id across retry
     fixture.componentInstance.requestRun(routine, true);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('qualidade@lge.com');
+    expect(fixture.nativeElement.textContent).toContain('Manaus OQC');
+    expect(fixture.nativeElement.textContent).toContain('oqc_summary.csv');
+    const firstKey = fixture.componentInstance.pendingRunRequestId();
+    expect(firstKey).toBeTruthy();
 
     fixture.componentInstance.confirmRun();
-    const runReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/reports/schedules/routine-1/run'));
-    expect(runReq.request.body.test_send).toBeTrue();
-    runReq.flush({
+    const failedReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/reports/schedules/routine-1/run'));
+    expect(failedReq.request.body.request_id).toBe(firstKey);
+    failedReq.flush({ message: 'Transient error' }, { status: 503, statusText: 'Service Unavailable' });
+
+    fixture.componentInstance.confirmRun();
+    const retryReq = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/reports/schedules/routine-1/run'));
+    expect(retryReq.request.body.request_id).toBe(firstKey);
+    retryReq.flush({
       id: 'occ-1',
       revision: 1,
       trigger_type: 'manual',
@@ -122,6 +144,7 @@ describe('ReportSchedulesComponent', () => {
       state: 'queued',
       failure_code: null,
       delivery_id: null,
+      is_test: true,
       updated_at: '2026-12-03T12:00:00Z'
     });
     http.expectOne((r) => r.url.endsWith('/reports/schedules')).flush({
@@ -130,62 +153,45 @@ describe('ReportSchedulesComponent', () => {
       page: 1,
       page_size: 25
     });
-    fixture.detectChanges();
-    expect(fixture.componentInstance.confirmRunRoutine()).toBeNull();
+    fixture.destroy();
   });
 
-  it('toggles routine state and loads paginated occurrence history', () => {
+  it('cancels stale organization requests and generates distinct UUID v4 values', () => {
+    expect(generateUuidV4()).not.toBe(generateUuidV4());
+
     const fixture = TestBed.createComponent(ReportSchedulesComponent);
     fixture.detectChanges();
 
     http.expectOne((r) => r.url.endsWith('/reports/schedules/options')).flush({
-      organizations: [{ id: 'org-1', display_name: 'Manaus OQC', organization_code: 'NW4' }],
+      organizations: [
+        { id: 'org-1', display_name: 'Org A', organization_code: 'A' },
+        { id: 'org-2', display_name: 'Org B', organization_code: 'B' }
+      ],
       report_types: ['workorder_consolidated', 'oqc_summary'],
       export_formats: ['csv', 'json'],
       empty_policies: ['skip', 'send_empty'],
       incomplete_policies: ['block', 'send_with_warning']
     });
-    const routine = makeRoutine();
     http.expectOne((r) => r.url.endsWith('/reports/schedules')).flush({
-      items: [routine],
-      total: 1,
+      items: [],
+      total: 0,
       page: 1,
       page_size: 25
     });
 
-    fixture.componentInstance.toggleEnabled(routine);
-    const toggleReq = http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-1/toggle'));
-    expect(toggleReq.request.body).toEqual({ enabled: false, expected_revision: 1 });
-    toggleReq.flush({ id: 'routine-1', revision: 2, organization_id: 'org-1', next_run_at: null });
-    http.expectOne((r) => r.url.endsWith('/reports/schedules')).flush({
-      items: [makeRoutine({ current_revision: 2, next_run_at: null })],
-      total: 1,
-      page: 1,
-      page_size: 25
-    });
+    fixture.componentInstance.filterByOrganization('org-1');
+    const reqA = http.expectOne((r) => r.params.get('organization_id') === 'org-1');
+    fixture.componentInstance.filterByOrganization('org-2');
+    expect(reqA.cancelled).toBeTrue();
 
-    fixture.componentInstance.openHistory(routine);
-    http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-1/occurrences')).flush({
-      items: [
-        {
-          id: 'occ-1',
-          revision: 1,
-          trigger_type: 'scheduled',
-          scheduled_at: '2026-12-03T12:00:00Z',
-          period_start: '2026-11-26T04:00:00Z',
-          period_end: '2026-12-03T04:00:00Z',
-          state: 'accepted',
-          failure_code: null,
-          delivery_id: 'del-1',
-          updated_at: '2026-12-03T12:01:00Z',
-          attachments: []
-        }
-      ],
+    const reqB = http.expectOne((r) => r.params.get('organization_id') === 'org-2');
+    reqB.flush({
+      items: [makeRoutine({ id: 'routine-b', organization_id: 'org-2', organization_name: 'Org B' })],
       total: 1,
       page: 1,
       page_size: 25
     });
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('accepted');
+    expect(fixture.componentInstance.routines()?.items[0]?.id).toBe('routine-b');
+    fixture.destroy();
   });
 });

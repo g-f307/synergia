@@ -418,9 +418,14 @@
       "menu": "Administração",
       "permission": "access.admin",
       "scope": "global",
-      "evidence": ["web/src/app/features/admin.component.ts"],
+      "evidence": [
+        "web/src/app/features/admin.component.ts",
+        "web/src/app/domains/reports/report-schedule.service.ts"
+      ],
       "endpoints": [
-        {"method": "GET", "path": "/admin/access/permissions", "permission": "access.admin"}
+        {"method": "GET", "path": "/admin/access/permissions", "permission": "access.admin"},
+        {"method": "POST", "path": "/reports/schedules/recipients", "permission": "access.admin"},
+        {"method": "POST", "path": "/reports/schedules/recipients/revoke", "permission": "access.admin"}
       ],
       "url_state": [],
       "states": ["loading", "empty", "error", "forbidden", "unavailable"],
@@ -673,8 +678,6 @@
       "endpoints": [
         {"method": "GET", "path": "/reports/schedules/options", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
         {"method": "GET", "path": "/reports/schedules/recipients", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
-        {"method": "POST", "path": "/reports/schedules/recipients", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
-        {"method": "POST", "path": "/reports/schedules/recipients/revoke", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
         {"method": "GET", "path": "/reports/schedules", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
         {"method": "POST", "path": "/reports/schedules", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
         {"method": "GET", "path": "/reports/schedules/{routine_id}", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
@@ -682,7 +685,7 @@
         {"method": "POST", "path": "/reports/schedules/{routine_id}/toggle", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
         {"method": "POST", "path": "/reports/schedules/{routine_id}/preview", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
         {"method": "POST", "path": "/reports/schedules/{routine_id}/run", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
-        {"method": "GET", "path": "/reports/schedules/{routine_id}/occurrences", "permission": "report.schedule.manage + report.read + report.generate + report.export"},
+        {"method": "GET", "path": "/reports/schedules/{routine_id}/occurrences", "permission": "report.read"},
         {"method": "GET", "path": "/reports/schedules/{routine_id}/occurrences/{occurrence_id}/attachments/{report_type}", "permission": "report.schedule.manage + report.read + report.generate + report.export"}
       ],
       "url_state": [],

@@ -1,8 +1,10 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { EMPTY, Subscription, catchError, exhaustMap, finalize, timer } from 'rxjs';
 
+import { SessionService } from '../../core/session.service';
 import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
 import {
@@ -25,9 +27,12 @@ import {
   ReportSchedulePage,
   ReportSchedulePreview,
   ReportScheduleRoutine,
+  ReportScheduleSelection,
   ReportScheduleService,
   ReportScheduleType
 } from './report-schedule.service';
+
+const POLL_INTERVAL_MS = 15000;
 
 const WEEKDAY_KEYS = [
   'reportSchedules.weekday.mon',
@@ -38,6 +43,41 @@ const WEEKDAY_KEYS = [
   'reportSchedules.weekday.sat',
   'reportSchedules.weekday.sun'
 ] as const;
+
+const STATE_KEYS = {
+  queued: 'reportSchedules.state.queued',
+  generating: 'reportSchedules.state.generating',
+  ready: 'reportSchedules.state.ready',
+  enqueued: 'reportSchedules.state.enqueued',
+  sending: 'reportSchedules.state.sending',
+  uncertain: 'reportSchedules.state.uncertain',
+  accepted: 'reportSchedules.state.accepted',
+  skipped: 'reportSchedules.state.skipped',
+  blocked: 'reportSchedules.state.blocked',
+  failed: 'reportSchedules.state.failed',
+  cancelled: 'reportSchedules.state.cancelled'
+} as const;
+
+const TRIGGER_KEYS = {
+  manual: 'reportSchedules.trigger.manual',
+  scheduled: 'reportSchedules.trigger.scheduled'
+} as const;
+
+export function generateUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 @Component({
   selector: 'syn-report-schedules',
@@ -55,7 +95,9 @@ const WEEKDAY_KEYS = [
 })
 export class ReportSchedulesComponent implements OnInit {
   readonly i18n = inject(I18nService);
+  readonly session = inject(SessionService);
   private readonly api = inject(ReportScheduleService);
+  private readonly sanitizer = inject(DomSanitizer);
   private readonly destroy = inject(DestroyRef);
 
   readonly options = signal<ReportScheduleOptions | null>(null);
@@ -90,14 +132,25 @@ export class ReportSchedulesComponent implements OnInit {
   readonly toEmails = signal<string[]>([]);
   readonly ccEmails = signal<string[]>([]);
 
-  // Preview state
+  // Per-report filters preserved across edits
+  readonly woFilterState = signal('');
+  readonly woFilterWorkorder = signal('');
+  readonly oqcFilterState = signal('');
+  readonly oqcFilterWorkorder = signal('');
+  readonly oqcFilterLot = signal('');
+  readonly oqcFilterPriority = signal('');
+
+  // Preview state (Blob URL inside sandboxed iframe preserves styles safely)
   readonly previewOpen = signal(false);
   readonly previewLoading = signal(false);
   readonly previewData = signal<ReportSchedulePreview | null>(null);
+  readonly previewUrl = signal<SafeResourceUrl | null>(null);
+  private previewBlobUrl: string | null = null;
 
-  // Run / Test confirmation state
+  // Run / Test confirmation state (preserves idempotency key across retries)
   readonly confirmRunRoutine = signal<ReportScheduleRoutine | null>(null);
   readonly confirmTestSend = signal(false);
+  readonly pendingRunRequestId = signal<string | null>(null);
 
   // History state
   readonly historyRoutine = signal<ReportScheduleRoutine | null>(null);
@@ -105,6 +158,7 @@ export class ReportSchedulesComponent implements OnInit {
   readonly historyData = signal<ReportScheduleOccurrencePage | null>(null);
   readonly historyLoading = signal(false);
 
+  readonly canAuthorizeRecipients = computed(() => this.session.hasPermission('access.admin'));
   readonly weekdayIndices = [0, 1, 2, 3, 4, 5, 6];
   readonly totalPages = computed(() => {
     const total = this.routines()?.total ?? 0;
@@ -114,6 +168,22 @@ export class ReportSchedulesComponent implements OnInit {
     const total = this.historyData()?.total ?? 0;
     return Math.max(1, Math.ceil(total / 25));
   });
+
+  private listSub?: Subscription;
+  private pollSub?: Subscription;
+  private recipientsSub?: Subscription;
+  private historySub?: Subscription;
+  private listSeq = 0;
+
+  constructor() {
+    this.destroy.onDestroy(() => {
+      this.listSub?.unsubscribe();
+      this.pollSub?.unsubscribe();
+      this.recipientsSub?.unsubscribe();
+      this.historySub?.unsubscribe();
+      this.revokePreviewUrl();
+    });
+  }
 
   ngOnInit(): void {
     this.api
@@ -126,6 +196,7 @@ export class ReportSchedulesComponent implements OnInit {
             this.organizationId.set(opts.organizations[0].id);
           }
           this.loadRoutines();
+          this.startAutoRefresh();
         },
         error: (err: ApiFailure) => {
           this.failure.set(err);
@@ -135,17 +206,52 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   loadRoutines(): void {
+    this.listSub?.unsubscribe();
+    const seq = ++this.listSeq;
+    const orgId = this.filterOrganizationId();
+    const currentPage = this.page();
     this.loading.set(true);
     this.failure.set(null);
-    this.api
-      .list(this.filterOrganizationId(), this.page(), 25)
+    this.listSub = this.api
+      .list(orgId, currentPage, 25)
       .pipe(
         takeUntilDestroyed(this.destroy),
-        finalize(() => this.loading.set(false))
+        finalize(() => {
+          if (seq === this.listSeq) this.loading.set(false);
+        })
       )
       .subscribe({
-        next: (data) => this.routines.set(data),
-        error: (err: ApiFailure) => this.failure.set(err)
+        next: (data) => {
+          if (seq === this.listSeq) this.routines.set(data);
+        },
+        error: (err: ApiFailure) => {
+          if (seq === this.listSeq) this.failure.set(err);
+        }
+      });
+  }
+
+  private startAutoRefresh(): void {
+    this.pollSub?.unsubscribe();
+    this.pollSub = timer(POLL_INTERVAL_MS, POLL_INTERVAL_MS)
+      .pipe(
+        exhaustMap(() => {
+          const seq = this.listSeq;
+          return this.api.list(this.filterOrganizationId(), this.page(), 25).pipe(
+            catchError(() => EMPTY),
+            finalize(() => {
+              if (this.historyRoutine() && !this.historyLoading()) {
+                this.loadHistory(true);
+              }
+            })
+          ).pipe(
+            catchError(() => EMPTY)
+          );
+          void seq;
+        }),
+        takeUntilDestroyed(this.destroy)
+      )
+      .subscribe({
+        next: (data) => this.routines.set(data)
       });
   }
 
@@ -153,11 +259,13 @@ export class ReportSchedulesComponent implements OnInit {
     this.filterOrganizationId.set(orgId);
     this.page.set(1);
     this.loadRoutines();
+    this.startAutoRefresh();
   }
 
   changePage(nextPage: number): void {
     this.page.set(nextPage);
     this.loadRoutines();
+    this.startAutoRefresh();
   }
 
   openCreate(): void {
@@ -178,6 +286,12 @@ export class ReportSchedulesComponent implements OnInit {
     this.exportFormat.set('csv');
     this.emptyPolicy.set('skip');
     this.incompletePolicy.set('block');
+    this.woFilterState.set('');
+    this.woFilterWorkorder.set('');
+    this.oqcFilterState.set('');
+    this.oqcFilterWorkorder.set('');
+    this.oqcFilterLot.set('');
+    this.oqcFilterPriority.set('');
     this.toEmails.set([]);
     this.ccEmails.set([]);
     this.newRecipientEmail.set('');
@@ -203,6 +317,16 @@ export class ReportSchedulesComponent implements OnInit {
     this.exportFormat.set(def.export_format);
     this.emptyPolicy.set(def.empty_policy);
     this.incompletePolicy.set(def.incomplete_policy);
+
+    const woSel = def.reports.find((item) => item.report_type === 'workorder_consolidated');
+    const oqcSel = def.reports.find((item) => item.report_type === 'oqc_summary');
+    this.woFilterState.set(String(woSel?.filters?.['state'] ?? ''));
+    this.woFilterWorkorder.set(String(woSel?.filters?.['workorder_number'] ?? ''));
+    this.oqcFilterState.set(String(oqcSel?.filters?.['state'] ?? ''));
+    this.oqcFilterWorkorder.set(String(oqcSel?.filters?.['workorder_number'] ?? ''));
+    this.oqcFilterLot.set(String(oqcSel?.filters?.['lot_number'] ?? ''));
+    this.oqcFilterPriority.set(String(oqcSel?.filters?.['priority'] ?? ''));
+
     this.toEmails.set([...def.to]);
     this.ccEmails.set([...def.cc]);
     this.newRecipientEmail.set('');
@@ -223,7 +347,8 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   loadRecipients(orgId: string): void {
-    this.api
+    this.recipientsSub?.unsubscribe();
+    this.recipientsSub = this.api
       .recipients(orgId)
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
@@ -235,7 +360,7 @@ export class ReportSchedulesComponent implements OnInit {
   addAuthorizedRecipient(): void {
     const email = this.newRecipientEmail().trim();
     const orgId = this.organizationId();
-    if (!email || !orgId || this.busy()) return;
+    if (!email || !orgId || this.busy() || !this.canAuthorizeRecipients()) return;
     this.busy.set(true);
     this.formError.set('');
     this.api
@@ -283,6 +408,26 @@ export class ReportSchedulesComponent implements OnInit {
     }
   }
 
+  private buildReportSelections(): ReportScheduleSelection[] {
+    return this.selectedReports().map((report_type) => {
+      const filters: Record<string, string> = {};
+      if (report_type === 'workorder_consolidated') {
+        if (this.woFilterState().trim()) filters['state'] = this.woFilterState().trim();
+        if (this.woFilterWorkorder().trim()) {
+          filters['workorder_number'] = this.woFilterWorkorder().trim();
+        }
+      } else {
+        if (this.oqcFilterState().trim()) filters['state'] = this.oqcFilterState().trim();
+        if (this.oqcFilterWorkorder().trim()) {
+          filters['workorder_number'] = this.oqcFilterWorkorder().trim();
+        }
+        if (this.oqcFilterLot().trim()) filters['lot_number'] = this.oqcFilterLot().trim();
+        if (this.oqcFilterPriority().trim()) filters['priority'] = this.oqcFilterPriority().trim();
+      }
+      return { report_type, filters };
+    });
+  }
+
   saveRoutine(event: Event): void {
     event.preventDefault();
     this.formError.set('');
@@ -308,7 +453,7 @@ export class ReportSchedulesComponent implements OnInit {
       weekdays: this.frequency() === 'weekly' ? this.weekdays() : [],
       lookback_days: Number(this.lookbackDays()) || 7,
       stale_after_hours: Number(this.staleAfterHours()) || 48,
-      reports: this.selectedReports().map((report_type) => ({ report_type, filters: {} })),
+      reports: this.buildReportSelections(),
       export_format: this.exportFormat(),
       to: this.toEmails(),
       cc: this.ccEmails(),
@@ -358,6 +503,7 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   openPreview(routine: ReportScheduleRoutine): void {
+    this.revokePreviewUrl();
     this.previewOpen.set(true);
     this.previewLoading.set(true);
     this.previewData.set(null);
@@ -369,7 +515,10 @@ export class ReportSchedulesComponent implements OnInit {
         finalize(() => this.previewLoading.set(false))
       )
       .subscribe({
-        next: (data) => this.previewData.set(data),
+        next: (data) => {
+          this.previewData.set(data);
+          this.setPreviewHtml(data.html);
+        },
         error: (err: ApiFailure) => {
           this.previewOpen.set(false);
           this.failure.set(err);
@@ -379,6 +528,22 @@ export class ReportSchedulesComponent implements OnInit {
 
   closePreview(): void {
     this.previewOpen.set(false);
+    this.revokePreviewUrl();
+  }
+
+  private setPreviewHtml(html: string): void {
+    this.revokePreviewUrl();
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    this.previewBlobUrl = URL.createObjectURL(blob);
+    this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.previewBlobUrl));
+  }
+
+  private revokePreviewUrl(): void {
+    if (this.previewBlobUrl) {
+      URL.revokeObjectURL(this.previewBlobUrl);
+      this.previewBlobUrl = null;
+    }
+    this.previewUrl.set(null);
   }
 
   downloadPreviewAttachment(att: PreviewAttachment): void {
@@ -392,19 +557,21 @@ export class ReportSchedulesComponent implements OnInit {
   requestRun(routine: ReportScheduleRoutine, testSend: boolean): void {
     this.confirmRunRoutine.set(routine);
     this.confirmTestSend.set(testSend);
+    this.pendingRunRequestId.set(generateUuidV4());
   }
 
   dismissRunConfirm(): void {
-    if (!this.busy()) this.confirmRunRoutine.set(null);
+    if (!this.busy()) {
+      this.confirmRunRoutine.set(null);
+      this.pendingRunRequestId.set(null);
+    }
   }
 
   confirmRun(): void {
     const routine = this.confirmRunRoutine();
     if (!routine || this.busy()) return;
-    const requestId =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : '00000000-0000-4000-8000-000000000001';
+    const requestId = this.pendingRunRequestId() ?? generateUuidV4();
+    this.pendingRunRequestId.set(requestId);
     this.busy.set(true);
     this.failure.set(null);
     this.api
@@ -416,6 +583,7 @@ export class ReportSchedulesComponent implements OnInit {
       .subscribe({
         next: () => {
           this.confirmRunRoutine.set(null);
+          this.pendingRunRequestId.set(null);
           this.feedback.set(
             this.i18n.t(
               this.confirmTestSend() ? 'reportSchedules.testQueued' : 'reportSchedules.runQueued'
@@ -424,10 +592,21 @@ export class ReportSchedulesComponent implements OnInit {
           this.loadRoutines();
         },
         error: (err: ApiFailure) => {
-          this.confirmRunRoutine.set(null);
+          // Keep confirm dialog & pendingRunRequestId intact so retries reuse the same key.
           this.failure.set(err);
         }
       });
+  }
+
+  confirmPeriodSummary(routine: ReportScheduleRoutine): string {
+    const now = new Date();
+    const start = new Date(now.getTime() - routine.definition.lookback_days * 86400000);
+    return `${this.formatDateTime(start.toISOString())} → ${this.formatDateTime(now.toISOString())} (${routine.definition.timezone})`;
+  }
+
+  confirmAttachments(routine: ReportScheduleRoutine): string[] {
+    const ext = routine.definition.export_format;
+    return routine.definition.reports.map((rep) => `${rep.report_type}.${ext}`);
   }
 
   openHistory(routine: ReportScheduleRoutine): void {
@@ -437,6 +616,7 @@ export class ReportSchedulesComponent implements OnInit {
   }
 
   closeHistory(): void {
+    this.historySub?.unsubscribe();
     this.historyRoutine.set(null);
     this.historyData.set(null);
   }
@@ -446,19 +626,24 @@ export class ReportSchedulesComponent implements OnInit {
     this.loadHistory();
   }
 
-  loadHistory(): void {
+  loadHistory(silent = false): void {
     const routine = this.historyRoutine();
     if (!routine) return;
-    this.historyLoading.set(true);
-    this.api
+    this.historySub?.unsubscribe();
+    if (!silent) this.historyLoading.set(true);
+    this.historySub = this.api
       .occurrences(routine.id, this.historyPage(), 25)
       .pipe(
         takeUntilDestroyed(this.destroy),
-        finalize(() => this.historyLoading.set(false))
+        finalize(() => {
+          if (!silent) this.historyLoading.set(false);
+        })
       )
       .subscribe({
         next: (data) => this.historyData.set(data),
-        error: (err: ApiFailure) => this.failure.set(err)
+        error: (err: ApiFailure) => {
+          if (!silent) this.failure.set(err);
+        }
       });
   }
 
@@ -489,6 +674,17 @@ export class ReportSchedulesComponent implements OnInit {
       'reportSchedules.lookbackShort',
       { days: this.i18n.formatNumber(def.lookback_days) }
     )}`;
+  }
+
+  stateLabel(state: string): string {
+    const key = STATE_KEYS[state as keyof typeof STATE_KEYS];
+    return key ? this.i18n.t(key) : state;
+  }
+
+  triggerLabel(trigger: string, isTest = false): string {
+    const key = TRIGGER_KEYS[trigger as keyof typeof TRIGGER_KEYS];
+    const base = key ? this.i18n.t(key) : trigger;
+    return isTest ? `${base} (${this.i18n.t('reportSchedules.testBadge')})` : base;
   }
 
   weekdayLabel(day: number): string {
