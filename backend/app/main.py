@@ -29,6 +29,7 @@ from app.observability.routes import router as observability_router
 from app.profile import router as profile_router
 from app.queries import router as queries_router
 from app.rate_limiting import RateLimitMiddleware
+from app.report_email_routes import router as report_email_router
 from app.reports import router as reports_router
 from app.request_context import CorrelationIdMiddleware
 from app.users import router as users_router
@@ -81,6 +82,8 @@ def create_app() -> FastAPI:
     application.include_router(users_router)
     application.include_router(access_control_router)
     application.include_router(profile_router)
+    # Register /reports/schedules before the dynamic /reports/{report_id}.
+    application.include_router(report_email_router)
     application.include_router(reports_router)
     application.include_router(notifications_router)
     application.include_router(notification_templates_router)

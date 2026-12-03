@@ -39,7 +39,11 @@ def _run() -> int:
         raise ValueError("Invalid EMAIL_REPORT_PREPARATION_ENABLED")
     if preparation == "true":
         from app.report_email_pipeline import ReportEmailPipeline
+        from app.report_email_scheduler import ReportEmailScheduler
 
+        ReportEmailScheduler(database_url).enqueue_due_routines(
+            limit=min(config.batch_size, 100)
+        )
         prepared = ReportEmailPipeline(
             database_url,
             public_base_url=os.getenv("EMAIL_REPORT_PUBLIC_BASE_URL", ""),

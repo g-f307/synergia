@@ -3,9 +3,9 @@
 Relatório determinístico da suíte da issue #43. `permitido` e `negado`
 representam os casos positivos e negativos exigidos para cada papel.
 
-- operações privadas cobertas: 134
+- operações privadas cobertas: 147
 - papéis iniciais: 5
-- combinações papel x operação: 670
+- combinações papel x operação: 735
 - rotas públicas explicitamente verificadas: 5
 
 | Operação | Permissão | Escopo | Permitido | Negado |
@@ -85,6 +85,19 @@ representam os casos positivos e negativos exigidos para cada papel.
 | `GET /reports/{report_id}/versions/{version}` | `report.read` | `org` | gestor, analista, consulta | admin, operador |
 | `GET /reports/{report_id}/versions/{version}/export` | `report.export` | `org` | gestor, analista | admin, operador, consulta |
 | `POST /reports/{report_id}/versions/{version}/cancel` | `report.cancel` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /reports/schedules/options` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /reports/schedules/recipients` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `POST /reports/schedules/recipients` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `POST /reports/schedules/recipients/revoke` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /reports/schedules` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `POST /reports/schedules` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /reports/schedules/{routine_id}` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `PUT /reports/schedules/{routine_id}` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `POST /reports/schedules/{routine_id}/toggle` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `POST /reports/schedules/{routine_id}/preview` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `POST /reports/schedules/{routine_id}/run` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /reports/schedules/{routine_id}/occurrences` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
+| `GET /reports/schedules/{routine_id}/occurrences/{occurrence_id}/attachments/{report_type}` | `report.schedule.manage + report.read + report.generate + report.export` | `org` | gestor | admin, analista, operador, consulta |
 | `GET /notifications` | `notification.read` | `org` | gestor, analista, operador, consulta | admin |
 | `GET /notifications/unread-count` | `notification.read` | `org` | gestor, analista, operador, consulta | admin |
 | `PATCH /notifications/{notification_id}/read` | `notification.read` | `org` | gestor, analista, operador, consulta | admin |
@@ -147,7 +160,7 @@ representam os casos positivos e negativos exigidos para cada papel.
 
 ## Evidências automatizadas
 
-- `test_security_matrix_persistence.py`: 670 requisições HTTP reais
+- `test_security_matrix_persistence.py`: 735 requisições HTTP reais
   com JWT, papéis e permissões carregados do PostgreSQL;
 - `test_security_regression.py`: completude OpenAPI, mass assignment,
   respostas uniformes e ausência de segredos;

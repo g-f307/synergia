@@ -2,10 +2,11 @@
 
 # ruff: noqa: E501
 
+import base64
 import hashlib
 import json
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.errors import SerializationFailure
@@ -16,7 +17,7 @@ from app.authorization import ActorContext, AuthorizationRepository
 from app.email_contracts import EmailAttachment, EmailMessage, PermanentEmailError
 from app.errors import ApiError
 from app.periodic_reports import SCHEMA_VERSION, read_periodic_report
-from app.report_email_contracts import ReportEmailRoutine
+from app.report_email_contracts import ReportEmailRoutine, report_window
 from app.report_email_rendering import render_report_email, validate_public_base_url
 from app.report_email_repository import _authorize, _event
 from app.reports import PostgresReportRepository, _export_payload
@@ -341,3 +342,113 @@ class ReportEmailPipeline:
                 (limit,),
             ).fetchall()
         return [self.prepare(None, row[0], provider=provider) for row in ids]
+
+    def preview(
+        self,
+        actor: ActorContext,
+        routine_id: UUID,
+        *,
+        reference: datetime | None = None,
+    ) -> dict:
+        ref = (reference or datetime.now(UTC)).astimezone(UTC)
+        with psycopg.connect(self.database_url, row_factory=dict_row) as connection:
+            connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            connection.execute("SET LOCAL statement_timeout='30s'")
+            row = connection.execute(
+                """
+                SELECT r.id, r.organization_id, r.current_revision, v.definition,
+                       iam.display_name AS organization_name
+                FROM synergia.report_email_routines r
+                JOIN synergia.report_email_revisions v
+                  ON v.routine_id = r.id AND v.revision = r.current_revision
+                JOIN synergia.iam_organizations iam ON iam.id = r.organization_id
+                WHERE r.id = %s
+                """,
+                (routine_id,),
+            ).fetchone()
+            if row is None:
+                raise ApiError(
+                    404, "report_email_routine_not_found", "Rotina não encontrada"
+                )
+            definition = ReportEmailRoutine.model_validate(row["definition"])
+            _authorize(connection, actor, row["organization_id"], definition)
+            start, end = report_window(
+                ref, definition.lookback_days, definition.timezone
+            )
+            synthetic_occ = {
+                "id": uuid4(),
+                "revision": row["current_revision"],
+                "organization_id": row["organization_id"],
+                "period_start": start,
+                "period_end": end,
+                "scheduled_at": ref,
+            }
+            items, attachments, warnings = [], [], set()
+            for selection in definition.reports:
+                data = read_periodic_report(
+                    connection, definition, selection, synthetic_occ
+                )
+                warnings.update(data["periodic"]["warnings"])
+                frozen = json.loads(json.dumps(data, default=str, sort_keys=True))
+                item = {
+                    "report_id": str(uuid4()),
+                    "version_id": str(uuid4()),
+                    "version": 1,
+                    "report_type": selection.report_type,
+                    "organization_id": str(row["organization_id"]),
+                    "execution_id": None,
+                    "generation_mode": "periodic",
+                    "requested_by_user_id": str(actor.user_id),
+                    "reference_at": ref,
+                    "created_at": ref,
+                    "state": "succeeded",
+                    "completeness": (
+                        "partial" if data["periodic"]["warnings"] else "complete"
+                    ),
+                    "filters": selection.filters.model_dump(
+                        mode="json", exclude_none=True
+                    ),
+                    "schema_version": SCHEMA_VERSION,
+                    "data": frozen,
+                }
+                content, media_type, filename = _export_payload(
+                    item, definition.export_format
+                )
+                attachment = EmailAttachment(
+                    filename, media_type.split(";", 1)[0], content
+                )
+                items.append(item)
+                attachments.append((selection.report_type, attachment))
+            rendered = render_report_email(
+                routine_name=definition.name,
+                organization_name=row["organization_name"],
+                reports=items,
+                attachments=[att for _, att in attachments],
+                public_base_url=self.public_base_url,
+            )
+        return {
+            "routine_id": routine_id,
+            "revision": row["current_revision"],
+            "period_start": start,
+            "period_end": end,
+            "reference_at": ref,
+            "subject": rendered.subject,
+            "body": rendered.body,
+            "html": rendered.html,
+            "template_version": rendered.template_version,
+            "warnings": sorted(warnings),
+            "to": list(definition.to),
+            "cc": list(definition.cc),
+            "export_format": definition.export_format,
+            "attachments": [
+                {
+                    "report_type": report_type,
+                    "filename": att.filename,
+                    "media_type": att.media_type,
+                    "size_bytes": len(att.content),
+                    "sha256": att.sha256,
+                    "content_base64": base64.b64encode(att.content).decode("ascii"),
+                }
+                for report_type, att in attachments
+            ],
+        }

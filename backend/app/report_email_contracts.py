@@ -133,6 +133,29 @@ def report_window(
     )
 
 
+def compute_next_routine_run_at(
+    definition: ReportEmailRoutine, now: datetime | None = None
+) -> datetime | None:
+    if not definition.enabled:
+        return None
+    reference = (now or datetime.now(UTC)).astimezone(UTC)
+    tz = ZoneInfo(definition.timezone)
+    local = reference.astimezone(tz)
+    hour, minute = (int(part) for part in definition.daily_time.split(":", 1))
+    target_time = time(hour, minute)
+    for offset in range(0, 9):
+        day = local.date() + timedelta(days=offset)
+        if (
+            definition.frequency == "weekly"
+            and day.weekday() not in definition.weekdays
+        ):
+            continue
+        candidate = datetime.combine(day, target_time, tzinfo=tz).astimezone(UTC)
+        if candidate > reference:
+            return candidate
+    raise ValueError("Não foi possível calcular a próxima execução da rotina")
+
+
 def require_report_email_access(actor: ActorContext, organization_id: UUID) -> None:
     if not all(actor.allows(key, organization_id) for key in REQUIRED_PERMISSIONS):
         raise ApiError(404, "report_email_routine_not_found", "Rotina não encontrada")

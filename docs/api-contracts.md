@@ -1,5 +1,14 @@
 # Contratos da API
 
+A entrega de rotinas de relatórios por e-mail (#254) acrescenta os endpoints sob `/reports/schedules` (todos exigindo `report.schedule.manage`, `report.read`, `report.generate` e `report.export` na organização ativa):
+- `GET /reports/schedules/options`: retorna organizações autorizadas, tipos de relatório (`workorder_consolidated`, `oqc_summary`), formatos (`csv`, `json`) e políticas.
+- `GET /reports/schedules/recipients?organization_id=<UUID>`, `POST /reports/schedules/recipients` (`201`) e `POST /reports/schedules/recipients/revoke`: listam, autorizam e revogam destinatários por organização.
+- `GET /reports/schedules?organization_id=<UUID>&page=1&page_size=25` e `POST /reports/schedules` (`201`): listam e criam rotinas com revisões imutáveis e cálculo de `next_run_at` em UTC.
+- `GET /reports/schedules/{routine_id}`, `PUT /reports/schedules/{routine_id}` (concorrência otimista por `expected_revision`) e `POST /reports/schedules/{routine_id}/toggle`: consultam, alteram e ativam/pausam rotinas.
+- `POST /reports/schedules/{routine_id}/preview`: renderiza o template v16 e os anexos CSV/JSON em memória sem persistir ocorrência ou enfileirar envio.
+- `POST /reports/schedules/{routine_id}/run` (`202`): reserva execução imediata ou envio de teste idempotente por `request_id`, bloqueando com `409` quando há ocorrência ativa ou `uncertain`.
+- `GET /reports/schedules/{routine_id}/occurrences?page=1&page_size=25` e `GET /reports/schedules/{routine_id}/occurrences/{occurrence_id}/attachments/{report_type}`: expõem histórico paginado e download dos anexos imutáveis com `X-Content-Type-Options: nosniff` e `ETag` SHA-256.
+
 A integração GERP OQC WIP Check (#242) acrescenta os endpoints sob `/integrations/gerp`:
 - `GET /integrations/gerp/organizations` (`import.read`): lista organizações ativas autorizadas.
 - `GET /integrations/gerp/sync?organization_id=<UUID>` (`import.read`): retorna configuração de agendamento, execução ativa com barra de progresso real (`stage`, `progress_percent`, `current_organization`, `completed_organizations`, `total_organizations`) e histórico recente.

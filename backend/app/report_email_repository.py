@@ -9,10 +9,12 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.authorization import ActorContext, AuthorizationRepository
+from app.email_config import normalize_smtp_mailbox
 from app.errors import ApiError
 from app.report_email_contracts import (
     REQUIRED_PERMISSIONS,
     ReportEmailRoutine,
+    compute_next_routine_run_at,
     report_window,
     require_report_email_access,
 )
@@ -119,6 +121,7 @@ class ReportEmailRepository:
     ):
         definition = ReportEmailRoutine.model_validate(definition.model_dump())
         org = definition.organization_id
+        next_run_at = compute_next_routine_run_at(definition)
         with self._connect() as connection:
             _authorize(connection, actor, org, definition)
             if routine_id is None:
@@ -129,9 +132,9 @@ class ReportEmailRepository:
                 routine_id, revision = uuid4(), 1
                 connection.execute(
                     "INSERT INTO synergia.report_email_routines "
-                    "(id,organization_id,created_by,current_revision) "
-                    "VALUES(%s,%s,%s,1)",
-                    (routine_id, org, actor.user_id),
+                    "(id,organization_id,created_by,current_revision,next_run_at) "
+                    "VALUES(%s,%s,%s,1,%s)",
+                    (routine_id, org, actor.user_id, next_run_at),
                 )
             else:
                 row = connection.execute(
@@ -177,9 +180,9 @@ class ReportEmailRepository:
                     )
                 connection.execute(
                     "UPDATE synergia.report_email_routines "
-                    "SET current_revision=%s,next_run_at=NULL,updated_at=now() "
+                    "SET current_revision=%s,next_run_at=%s,updated_at=now() "
                     "WHERE id=%s",
-                    (revision, routine_id),
+                    (revision, next_run_at, routine_id),
                 )
             connection.execute(
                 "INSERT INTO synergia.report_email_revisions "
@@ -194,7 +197,12 @@ class ReportEmailRepository:
                 ),
             )
             _event(connection, actor, routine_id, org, revision, "configuration_saved")
-        return {"id": routine_id, "revision": revision, "organization_id": org}
+        return {
+            "id": routine_id,
+            "revision": revision,
+            "organization_id": org,
+            "next_run_at": next_run_at,
+        }
 
     def reserve(
         self,
@@ -273,3 +281,367 @@ class ReportEmailRepository:
                 "report_email_occurrence_active",
                 "Existe uma ocorrência ativa ou incerta",
             ) from None
+
+    def _authorized_org_ids(
+        self, connection: psycopg.Connection, actor: ActorContext
+    ) -> list[UUID]:
+        rows = connection.execute(
+            "SELECT id FROM synergia.iam_organizations "
+            "WHERE is_active ORDER BY display_name, id"
+        ).fetchall()
+        return [
+            row["id"]
+            for row in rows
+            if all(actor.allows(key, row["id"]) for key in REQUIRED_PERMISSIONS)
+        ]
+
+    def list_authorized_organizations(self, actor: ActorContext) -> list[dict]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id, organization_code, display_name "
+                "FROM synergia.iam_organizations WHERE is_active "
+                "ORDER BY display_name, organization_code"
+            ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "organization_code": row["organization_code"],
+                "display_name": row["display_name"],
+            }
+            for row in rows
+            if all(actor.allows(key, row["id"]) for key in REQUIRED_PERMISSIONS)
+        ]
+
+    def list_recipients(self, actor: ActorContext, organization_id: UUID) -> list[dict]:
+        require_report_email_access(actor, organization_id)
+        with self._connect() as connection:
+            org = connection.execute(
+                "SELECT 1 FROM synergia.iam_organizations WHERE id=%s AND is_active",
+                (organization_id,),
+            ).fetchone()
+            if org is None:
+                raise ApiError(
+                    404, "report_email_routine_not_found", "Rotina não encontrada"
+                )
+            rows = connection.execute(
+                """
+                SELECT normalized_email, authorized_at
+                FROM synergia.report_email_recipients
+                WHERE organization_id = %s AND disabled_at IS NULL
+                ORDER BY normalized_email
+                """,
+                (organization_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def authorize_recipient(
+        self, actor: ActorContext, organization_id: UUID, email: str
+    ) -> dict:
+        require_report_email_access(actor, organization_id)
+        try:
+            normalized = normalize_smtp_mailbox(email)
+        except ValueError as exc:
+            raise ApiError(
+                422, "report_email_recipient_invalid", "E-mail inválido"
+            ) from exc
+        with self._connect() as connection:
+            org = connection.execute(
+                "SELECT 1 FROM synergia.iam_organizations WHERE id=%s AND is_active",
+                (organization_id,),
+            ).fetchone()
+            if org is None:
+                raise ApiError(
+                    404, "report_email_routine_not_found", "Rotina não encontrada"
+                )
+            row = connection.execute(
+                """
+                INSERT INTO synergia.report_email_recipients (
+                    organization_id, normalized_email, authorized_by,
+                    authorized_at, disabled_at
+                )
+                VALUES (%s, %s, %s, now(), NULL)
+                ON CONFLICT (organization_id, normalized_email)
+                DO UPDATE SET authorized_by = EXCLUDED.authorized_by,
+                              authorized_at = now(),
+                              disabled_at = NULL
+                RETURNING normalized_email, authorized_at
+                """,
+                (organization_id, normalized, actor.user_id),
+            ).fetchone()
+        return dict(row)
+
+    def revoke_recipient(
+        self, actor: ActorContext, organization_id: UUID, email: str
+    ) -> dict:
+        require_report_email_access(actor, organization_id)
+        try:
+            normalized = normalize_smtp_mailbox(email)
+        except ValueError as exc:
+            raise ApiError(
+                422, "report_email_recipient_invalid", "E-mail inválido"
+            ) from exc
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                UPDATE synergia.report_email_recipients
+                SET disabled_at = now()
+                WHERE organization_id = %s
+                  AND normalized_email = %s
+                  AND disabled_at IS NULL
+                RETURNING normalized_email, disabled_at
+                """,
+                (organization_id, normalized),
+            ).fetchone()
+            if row is None:
+                raise ApiError(
+                    404,
+                    "report_email_recipient_not_found",
+                    "Destinatário não encontrado",
+                )
+        return dict(row)
+
+    def _hydrate_routine(self, row: dict) -> dict:
+        definition = ReportEmailRoutine.model_validate(row["definition"])
+        latest = None
+        if row.get("latest_occurrence_id") is not None:
+            latest = {
+                "id": row["latest_occurrence_id"],
+                "state": row["latest_state"],
+                "trigger_type": row["latest_trigger_type"],
+                "revision": row["latest_revision"],
+                "scheduled_at": row["latest_scheduled_at"],
+                "period_start": row["latest_period_start"],
+                "period_end": row["latest_period_end"],
+                "failure_code": row["latest_failure_code"],
+                "delivery_id": row["latest_delivery_id"],
+                "updated_at": row["latest_updated_at"],
+            }
+        return {
+            "id": row["id"],
+            "organization_id": row["organization_id"],
+            "organization_name": row["organization_name"],
+            "organization_code": row["organization_code"],
+            "current_revision": row["current_revision"],
+            "next_run_at": row["next_run_at"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "definition": definition.model_dump(mode="json"),
+            "latest_occurrence": latest,
+        }
+
+    def list_routines(
+        self,
+        actor: ActorContext,
+        *,
+        organization_id: UUID | None = None,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict:
+        offset = (page - 1) * page_size
+        with self._connect() as connection:
+            if organization_id is not None:
+                require_report_email_access(actor, organization_id)
+                org_ids = [organization_id]
+            else:
+                org_ids = self._authorized_org_ids(connection, actor)
+            if not org_ids:
+                return {"items": [], "total": 0, "page": page, "page_size": page_size}
+            total = connection.execute(
+                "SELECT count(*) AS total FROM synergia.report_email_routines "
+                "WHERE organization_id = ANY(%s)",
+                (org_ids,),
+            ).fetchone()["total"]
+            rows = connection.execute(
+                """
+                SELECT r.id, r.organization_id, r.current_revision, r.next_run_at,
+                       r.created_at, r.updated_at, v.definition,
+                       iam.display_name AS organization_name,
+                       iam.organization_code,
+                       occ.id AS latest_occurrence_id,
+                       occ.state AS latest_state,
+                       occ.trigger_type AS latest_trigger_type,
+                       occ.revision AS latest_revision,
+                       occ.scheduled_at AS latest_scheduled_at,
+                       occ.period_start AS latest_period_start,
+                       occ.period_end AS latest_period_end,
+                       occ.failure_code AS latest_failure_code,
+                       occ.delivery_id AS latest_delivery_id,
+                       occ.updated_at AS latest_updated_at
+                FROM synergia.report_email_routines r
+                JOIN synergia.report_email_revisions v
+                  ON v.routine_id = r.id AND v.revision = r.current_revision
+                JOIN synergia.iam_organizations iam ON iam.id = r.organization_id
+                LEFT JOIN LATERAL (
+                    SELECT o.* FROM synergia.report_email_occurrences o
+                    WHERE o.routine_id = r.id
+                    ORDER BY o.created_at DESC, o.id DESC
+                    LIMIT 1
+                ) occ ON true
+                WHERE r.organization_id = ANY(%s)
+                ORDER BY r.updated_at DESC, r.id DESC
+                LIMIT %s OFFSET %s
+                """,
+                (org_ids, page_size, offset),
+            ).fetchall()
+        return {
+            "items": [self._hydrate_routine(row) for row in rows],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
+
+    def get_routine(self, actor: ActorContext, routine_id: UUID) -> dict:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT r.id, r.organization_id, r.current_revision, r.next_run_at,
+                       r.created_at, r.updated_at, v.definition,
+                       iam.display_name AS organization_name,
+                       iam.organization_code,
+                       occ.id AS latest_occurrence_id,
+                       occ.state AS latest_state,
+                       occ.trigger_type AS latest_trigger_type,
+                       occ.revision AS latest_revision,
+                       occ.scheduled_at AS latest_scheduled_at,
+                       occ.period_start AS latest_period_start,
+                       occ.period_end AS latest_period_end,
+                       occ.failure_code AS latest_failure_code,
+                       occ.delivery_id AS latest_delivery_id,
+                       occ.updated_at AS latest_updated_at
+                FROM synergia.report_email_routines r
+                JOIN synergia.report_email_revisions v
+                  ON v.routine_id = r.id AND v.revision = r.current_revision
+                JOIN synergia.iam_organizations iam ON iam.id = r.organization_id
+                LEFT JOIN LATERAL (
+                    SELECT o.* FROM synergia.report_email_occurrences o
+                    WHERE o.routine_id = r.id
+                    ORDER BY o.created_at DESC, o.id DESC
+                    LIMIT 1
+                ) occ ON true
+                WHERE r.id = %s
+                """,
+                (routine_id,),
+            ).fetchone()
+            if row is None:
+                raise ApiError(
+                    404, "report_email_routine_not_found", "Rotina não encontrada"
+                )
+            require_report_email_access(actor, row["organization_id"])
+            return self._hydrate_routine(row)
+
+    def toggle_routine(
+        self,
+        actor: ActorContext,
+        routine_id: UUID,
+        *,
+        enabled: bool,
+        expected_revision: int,
+    ) -> dict:
+        current = self.get_routine(actor, routine_id)
+        updated_def = ReportEmailRoutine.model_validate(
+            {**current["definition"], "enabled": enabled}
+        )
+        return self.save(
+            actor,
+            updated_def,
+            routine_id=routine_id,
+            expected_revision=expected_revision,
+        )
+
+    def list_occurrences(
+        self,
+        actor: ActorContext,
+        routine_id: UUID,
+        *,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict:
+        offset = (page - 1) * page_size
+        with self._connect() as connection:
+            routine = connection.execute(
+                "SELECT organization_id FROM synergia.report_email_routines "
+                "WHERE id=%s",
+                (routine_id,),
+            ).fetchone()
+            if routine is None:
+                raise ApiError(
+                    404, "report_email_routine_not_found", "Rotina não encontrada"
+                )
+            require_report_email_access(actor, routine["organization_id"])
+            total = connection.execute(
+                "SELECT count(*) AS total FROM synergia.report_email_occurrences "
+                "WHERE routine_id = %s",
+                (routine_id,),
+            ).fetchone()["total"]
+            rows = connection.execute(
+                """
+                SELECT o.id, o.routine_id, o.organization_id, o.revision,
+                       o.trigger_type, o.scheduled_at, o.period_start, o.period_end,
+                       o.state, o.failure_code, o.delivery_id,
+                       o.created_at, o.updated_at
+                FROM synergia.report_email_occurrences o
+                WHERE o.routine_id = %s
+                ORDER BY o.created_at DESC, o.id DESC
+                LIMIT %s OFFSET %s
+                """,
+                (routine_id, page_size, offset),
+            ).fetchall()
+            occ_ids = [row["id"] for row in rows]
+            attachments_by_occ: dict[UUID, list[dict]] = {}
+            if occ_ids:
+                att_rows = connection.execute(
+                    """
+                    SELECT occurrence_id, report_version_id, report_type, filename,
+                           media_type, octet_length(content) AS size_bytes, content_hash
+                    FROM synergia.report_email_attachments
+                    WHERE occurrence_id = ANY(%s)
+                    ORDER BY report_type
+                    """,
+                    (occ_ids,),
+                ).fetchall()
+                for att in att_rows:
+                    attachments_by_occ.setdefault(att["occurrence_id"], []).append(
+                        {
+                            "report_version_id": att["report_version_id"],
+                            "report_type": att["report_type"],
+                            "filename": att["filename"],
+                            "media_type": att["media_type"],
+                            "size_bytes": att["size_bytes"],
+                            "sha256": att["content_hash"],
+                        }
+                    )
+        items = [
+            {**dict(row), "attachments": attachments_by_occ.get(row["id"], [])}
+            for row in rows
+        ]
+        return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+    def get_attachment(
+        self,
+        actor: ActorContext,
+        routine_id: UUID,
+        occurrence_id: UUID,
+        report_type: str,
+    ) -> dict:
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT a.filename, a.media_type, a.content, a.content_hash,
+                       o.organization_id
+                FROM synergia.report_email_attachments a
+                JOIN synergia.report_email_occurrences o ON o.id = a.occurrence_id
+                WHERE o.routine_id = %s AND a.occurrence_id = %s AND a.report_type = %s
+                """,
+                (routine_id, occurrence_id, report_type),
+            ).fetchone()
+            if row is None:
+                raise ApiError(
+                    404, "report_email_attachment_not_found", "Anexo não encontrado"
+                )
+            require_report_email_access(actor, row["organization_id"])
+        return {
+            "filename": row["filename"],
+            "media_type": row["media_type"],
+            "content": bytes(row["content"]),
+            "sha256": row["content_hash"],
+        }
