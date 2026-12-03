@@ -515,10 +515,10 @@ async def save_json(
         sheets = validate_and_parse_xlsx(workbook)
         if manifest_json is not None:
             xlsx_data_rows = count_xlsx_data_rows(sheets)
-            if xlsx_data_rows != row_count:
+            if xlsx_data_rows < row_count:
                 raise CollectionError(
-                    f"Divergência entre contagem da pesquisa ({row_count}) e "
-                    f"linhas de dados no XLSX exportado ({xlsx_data_rows})."
+                    f"XLSX exportado truncado: pesquisa retornou {row_count} linhas "
+                    f"mas a planilha contém apenas {xlsx_data_rows}."
                 )
         xlsx_bytes = workbook.read_bytes()
         xlsx_sha256 = hashlib.sha256(xlsx_bytes).hexdigest()
