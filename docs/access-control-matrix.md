@@ -109,8 +109,8 @@ entrar no inventário antes do merge.
 | `GET /integrations/gmes-oqc/source-organizations` | `import.read` | catálogo de organizações externas GMES/OQC | `org` | gestor, analista, operador |
 | `GET /integrations/gmes-oqc/synchronizations/organizations` | `import.read` | destinos IAM autorizados para GMES/OQC | `org` | gestor, analista, operador |
 | `GET /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.read` | configuração, janela mensal e cobertura GMES/OQC | `org` | gestor, analista, operador |
-| `PUT /integrations/gmes-oqc/synchronizations/{organization_id}` | `gmes.manage + import.create + import.read` | configuração de sincronização GMES/OQC | `org` | gestor |
-| `POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` | `gmes.manage + import.create + import.read` | sincronização imediata GMES/OQC | `org` | gestor |
+| `PUT /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.create` | configuração de sincronização GMES/OQC | `org` | gestor, operador |
+| `POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` | `import.create` | sincronização imediata GMES/OQC | `org` | gestor, operador |
 | `POST /integrations/gmes-oqc/rpa/trigger` | `import.create` | acionamento manual da coleta GMES/OQC (RPA principal + API complementar) | `org` | gestor, operador |
 | `GET /integrations/gmes-oqc/collections` | `import.read` | coletas GMES/OQC | `org` | gestor, analista, operador |
 | `GET /integrations/gmes-oqc/collections/{collection_id}` | `import.read` | detalhe da coleta GMES/OQC | `org` | gestor, analista, operador |

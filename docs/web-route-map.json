@@ -209,8 +209,8 @@
         {"method": "GET", "path": "/integrations/gmes-oqc/source-organizations", "permission": "import.read"},
         {"method": "GET", "path": "/integrations/gmes-oqc/synchronizations/organizations", "permission": "import.read"},
         {"method": "GET", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}", "permission": "import.read"},
-        {"method": "PUT", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}", "permission": "gmes.manage + import.create + import.read"},
-        {"method": "POST", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}/run", "permission": "gmes.manage + import.create + import.read"},
+        {"method": "PUT", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}", "permission": "import.create"},
+        {"method": "POST", "path": "/integrations/gmes-oqc/synchronizations/{organization_id}/run", "permission": "import.create"},
         {"method": "POST", "path": "/integrations/gmes-oqc/rpa/trigger", "permission": "import.create"},
         {"method": "POST", "path": "/integrations/gmes-oqc/collections/{collection_id}/cancel", "permission": "import.create"},
         {"method": "GET", "path": "/integrations/gmes-oqc/collections", "permission": "import.read"}

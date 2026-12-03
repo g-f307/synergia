@@ -262,10 +262,8 @@ def _authorized_org_ids(
 
 
 def _can_manage(actor: ActorContext, organization_id: UUID) -> bool:
-    return (
-        actor.allows("gmes.manage", organization_id)
-        and actor.allows("import.create", organization_id)
-        and actor.allows("import.read", organization_id)
+    return actor.allows("import.create", organization_id) and actor.allows(
+        "import.read", organization_id
     )
 
 
@@ -412,7 +410,7 @@ def get_gmes_sync_status(
 def put_gmes_sync_settings(
     organization_id: UUID,
     body: GmesSyncSettingsInput,
-    actor: Annotated[ActorContext, Depends(require_permission("gmes.manage"))],
+    actor: Annotated[ActorContext, Depends(require_permission("import.create"))],
 ) -> GmesSyncStatusResponse:
     if not _can_manage(actor, organization_id):
         raise ApiError(
@@ -442,13 +440,9 @@ def put_gmes_sync_settings(
 )
 def run_gmes_sync_now(
     organization_id: UUID,
-    actor: Annotated[ActorContext, Depends(require_permission("gmes.manage"))],
+    actor: Annotated[ActorContext, Depends(require_permission("import.create"))],
 ) -> GmesCollectionResponse:
-    if not (
-        actor.allows("gmes.manage", organization_id)
-        and actor.allows("import.create", organization_id)
-        and actor.allows("import.read", organization_id)
-    ):
+    if not _can_manage(actor, organization_id):
         raise ApiError(
             403,
             "forbidden",

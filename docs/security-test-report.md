@@ -34,8 +34,8 @@ representam os casos positivos e negativos exigidos para cada papel.
 | `GET /integrations/gmes-oqc/source-organizations` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `GET /integrations/gmes-oqc/synchronizations/organizations` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `GET /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
-| `PUT /integrations/gmes-oqc/synchronizations/{organization_id}` | `gmes.manage + import.create + import.read` | `org` | gestor | admin, analista, operador, consulta |
-| `POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` | `gmes.manage + import.create + import.read` | `org` | gestor | admin, analista, operador, consulta |
+| `PUT /integrations/gmes-oqc/synchronizations/{organization_id}` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
+| `POST /integrations/gmes-oqc/synchronizations/{organization_id}/run` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
 | `POST /integrations/gmes-oqc/rpa/trigger` | `import.create` | `org` | gestor, operador | admin, analista, consulta |
 | `GET /integrations/gmes-oqc/collections` | `import.read` | `org` | gestor, analista, operador | admin, consulta |
 | `GET /integrations/gmes-oqc/collections/{collection_id}` | `import.read` | `org` | gestor, analista, operador | admin, consulta |

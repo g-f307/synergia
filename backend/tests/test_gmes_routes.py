@@ -120,9 +120,9 @@ def test_gmes_put_sync_rejects_extra_fields_and_unauthorized_org() -> None:
     assert res_org_b.status_code == 403
 
 
-def test_gmes_routes_require_gmes_manage_for_sync_configuration() -> None:
-    operator = _actor({"import.create": {ORG_A}, "import.read": {ORG_A}})
-    client = _client_with_actor(operator, {"GMES_RPA_ENABLED": "true"})
+def test_gmes_routes_require_import_create_for_sync_configuration() -> None:
+    reader = _actor({"import.read": {ORG_A}})
+    client = _client_with_actor(reader, {"GMES_RPA_ENABLED": "true"})
     res = client.put(
         f"/integrations/gmes-oqc/synchronizations/{ORG_A}",
         json={"enabled": True, "timezone": "America/Manaus", "daily_time": "06:00"},

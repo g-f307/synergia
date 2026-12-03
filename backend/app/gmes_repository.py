@@ -156,9 +156,8 @@ class GmesRepository:
         )
         if not live_actor.allows("import.create", organization_id):
             raise GmesError("gmes_delegation_revoked")
-        if sync_run_id is not None and not (
-            live_actor.allows("gmes.manage", organization_id)
-            and live_actor.allows("import.read", organization_id)
+        if sync_run_id is not None and not live_actor.allows(
+            "import.read", organization_id
         ):
             raise GmesError("gmes_delegation_revoked")
         return live_actor
