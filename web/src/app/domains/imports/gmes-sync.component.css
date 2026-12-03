@@ -375,18 +375,23 @@
 
 .gmes-run-row {
   align-items: center;
+  background: transparent;
+  border: 0;
   border-bottom: 1px solid var(--line);
+  border-radius: 0;
   color: var(--syn-text);
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(10rem, 1.5fr) auto auto auto;
+  grid-template-columns: minmax(10rem, 1.5fr) auto auto 14px;
   min-height: 58px;
   padding: 10px 12px;
-  text-decoration: none;
+  text-align: left;
+  width: 100%;
 }
 
 .gmes-run-row:last-child { border-bottom: 0; }
 .gmes-run-row:hover { background: var(--line); }
+.gmes-run-row.is-selected { background: var(--line); box-shadow: inset 3px 0 0 var(--syn-primary); }
 .gmes-run-row > span { display: grid; gap: 4px; min-width: 0; }
 .gmes-run-row strong { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gmes-run-row small { color: var(--syn-text-secondary); font-size: 0.74rem; }

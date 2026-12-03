@@ -1,22 +1,22 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
 import { Subscription, catchError, exhaustMap, finalize, of, timer } from 'rxjs';
 
 import { ApiFailure } from '../../shared/api/api-error';
 import { I18nService } from '../../shared/i18n/i18n.service';
-
-type TranslationKey = Parameters<I18nService['t']>[0];
-import { AlertComponent, ConfirmationComponent, StateComponent } from '../../shared/ui/ui-kit';
+import { AlertComponent, ConfirmationComponent, ResponsiveTableComponent, StateComponent } from '../../shared/ui/ui-kit';
 import {
   GmesCollection,
   GmesCollectionState,
   GmesConfiguration,
+  GmesProductionFact,
   GmesService,
   GmesSourceOrganization,
   GmesSyncStatus,
 } from './gmes.service';
 import { OrganizationOption } from './import.models';
+
+type TranslationKey = Parameters<I18nService['t']>[0];
 
 const ACTIVE_STATES: ReadonlySet<GmesCollectionState> = new Set([
   'queued',
@@ -56,7 +56,7 @@ const STAGE_KEYS: Record<GmesCollectionState, TranslationKey> = {
 };
 
 @Component({
-  imports: [RouterLink, AlertComponent, ConfirmationComponent, StateComponent],
+  imports: [AlertComponent, ConfirmationComponent, ResponsiveTableComponent, StateComponent],
   templateUrl: './gmes-sync.component.html',
   styleUrl: './gmes-sync.component.css',
 })
@@ -82,6 +82,10 @@ export class GmesSyncComponent implements OnInit {
   readonly zone = signal('America/Manaus');
   readonly hour = signal('06:00');
   readonly cancelConfirmOpen = signal(false);
+  readonly selectedCollectionId = signal<string | null>(null);
+  readonly facts = signal<GmesProductionFact[]>([]);
+  readonly factsTotal = signal(0);
+  readonly matchedOnly = signal(true);
 
   readonly latestCollection = computed<GmesCollection | null>(() => {
     const fromStatus = this.status()?.last_collection ?? null;
@@ -300,6 +304,35 @@ export class GmesSyncComponent implements OnInit {
           this.startPolling(this.organizationId(), true);
         },
         error: (error: ApiFailure) => this.failure.set(error),
+      });
+  }
+
+  inspectCollection(col: GmesCollection): void {
+    this.selectedCollectionId.set(col.id);
+    this.loadFacts(col.id);
+  }
+
+  toggleMatchedOnly(checked: boolean): void {
+    this.matchedOnly.set(checked);
+    const id = this.selectedCollectionId();
+    if (id) {
+      this.loadFacts(id);
+    }
+  }
+
+  private loadFacts(id: string): void {
+    this.api
+      .productionFacts(id, 1, 50, this.matchedOnly())
+      .pipe(takeUntilDestroyed(this.destroy))
+      .subscribe({
+        next: (page) => {
+          this.facts.set(page.items);
+          this.factsTotal.set(page.total);
+        },
+        error: () => {
+          this.facts.set([]);
+          this.factsTotal.set(0);
+        },
       });
   }
 

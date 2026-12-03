@@ -36,11 +36,6 @@
       "permission": "import.read",
       "global": false
     },
-    "integrations/gmes-oqc/collections/:collectionId": {
-      "route": "/integrations/gmes-oqc/collections/:collectionId",
-      "permission": "import.read",
-      "global": false
-    },
     "imports/:executionId": {
       "route": "/imports/:executionId",
       "permission": "import.read",

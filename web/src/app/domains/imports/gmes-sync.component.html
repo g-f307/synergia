@@ -29,19 +29,18 @@
           </span>
         </div>
 
-        <div class="gmes-actions">
-          <a class="secondary gmes-pill-button" [routerLink]="['/integrations/gmes-oqc/collections', running.id]">
-            {{ i18n.t('gmesSync.collectionDetail') }}
-          </a>
-          <button
-            type="button"
-            class="secondary gmes-pill-button"
-            [disabled]="busy()"
-            (click)="requestCancel()"
-          >
-            {{ i18n.t('gmesSync.cancelRun') }}
-          </button>
-        </div>
+        @if (status()?.can_manage) {
+          <div class="gmes-actions">
+            <button
+              type="button"
+              class="secondary gmes-pill-button"
+              [disabled]="busy()"
+              (click)="requestCancel()"
+            >
+              {{ i18n.t('gmesSync.cancelRun') }}
+            </button>
+          </div>
+        }
       </section>
     </div>
   }
@@ -280,7 +279,12 @@
           @if (orgCollections().length) {
             <div class="gmes-run-list">
               @for (col of orgCollections(); track col.id) {
-                <a class="gmes-run-row" [routerLink]="['/integrations/gmes-oqc/collections', col.id]">
+                <button
+                  type="button"
+                  class="gmes-run-row"
+                  [class.is-selected]="selectedCollectionId() === col.id"
+                  (click)="inspectCollection(col)"
+                >
                   <span>
                     <strong>{{ col.from_date }} — {{ col.to_date }}</strong>
                     <small>{{ date(col.updated_at) }}</small>
@@ -293,7 +297,7 @@
                     <small>{{ i18n.t('gmesSync.kpiLots') }}</small>
                   </span>
                   <span class="row-chevron" aria-hidden="true">›</span>
-                </a>
+                </button>
               }
             </div>
           } @else {
@@ -305,6 +309,52 @@
           }
         </section>
       </div>
+
+      @if (selectedCollectionId() && (facts().length || !matchedOnly())) {
+        <section class="gmes-panel">
+          <header class="panel-heading">
+            <h2>{{ i18n.t('gmesSync.productionFacts') }}</h2>
+            <label class="gmes-toggle" for="gmes-matched-only">
+              <input
+                id="gmes-matched-only"
+                type="checkbox"
+                [checked]="matchedOnly()"
+                (change)="toggleMatchedOnly($any($event.target).checked)"
+              />
+              <span>{{ i18n.t('gmesSync.filterMatchedOnly') }} ({{ factsTotal() }})</span>
+            </label>
+          </header>
+
+          <syn-responsive-table [label]="i18n.t('gmesSync.productionFacts')">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Workorder</th>
+                  <th scope="col">{{ i18n.t('gmesSync.org') }}</th>
+                  <th scope="col">WO Qty</th>
+                  <th scope="col">Finish Qty</th>
+                  <th scope="col">Complete Qty</th>
+                  <th scope="col">OQC RSLT (API)</th>
+                  <th scope="col">{{ i18n.t('nfp.status') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (f of facts(); track f.workorder_number + f.external_organization) {
+                  <tr>
+                    <td class="technical">{{ f.workorder_number }}</td>
+                    <td>{{ f.external_organization }}</td>
+                    <td>{{ f.wo_qty ?? '-' }}</td>
+                    <td>{{ f.finish_qty ?? '-' }}</td>
+                    <td>{{ f.complete_qty ?? '-' }}</td>
+                    <td class="technical">{{ f.oqc_rslt_raw ?? '-' }}</td>
+                    <td class="technical">{{ f.reconciliation_status }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </syn-responsive-table>
+        </section>
+      }
 
       <section class="gmes-panel">
         <header class="panel-heading">
