@@ -1475,6 +1475,7 @@
   "reportSchedules.previewTitle": "Institutional email preview",
   "reportSchedules.previewLoading": "Generating preview and attachments from the current snapshot.",
   "reportSchedules.confirmRunTitle": "Confirm immediate run",
+  "reportSchedules.confirmRevisionChanged": "This routine was modified in another session. The list has been refreshed; close and confirm again with the latest revision.",
   "reportSchedules.confirmTestTitle": "Confirm test delivery",
   "reportSchedules.confirmIntro": "Review exactly what will be sent and to whom before confirming:",
   "reportSchedules.confirmRunAction": "Confirm send",

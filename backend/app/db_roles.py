@@ -34,8 +34,6 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "report_email_events",
         "report_email_packages",
         "report_email_attachments",
-        "report_email_previews",
-        "report_email_preview_attachments",
         "report_events",
         "reports",
     }
@@ -57,6 +55,8 @@ RUNTIME_DELETE_TABLES: frozenset[str] = frozenset(
         "identity_login_attempts",
         "rate_limit_buckets",
         "rate_limit_events",
+        "report_email_preview_attachments",
+        "report_email_previews",
         "source_files",
     }
 )

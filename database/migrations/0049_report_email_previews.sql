@@ -48,10 +48,35 @@ CREATE TABLE synergia.report_email_preview_attachments (
 CREATE INDEX report_email_preview_attachments_org
     ON synergia.report_email_preview_attachments(organization_id);
 
+CREATE FUNCTION synergia.protect_report_email_previews() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION 'report_email_history_is_immutable' USING ERRCODE='23514';
+    END IF;
+    IF TG_TABLE_NAME = 'report_email_previews' THEN
+        IF OLD.expires_at <= now()
+           AND NOT EXISTS (
+               SELECT 1 FROM synergia.report_email_occurrences WHERE preview_id = OLD.id
+           ) THEN
+            RETURN OLD;
+        END IF;
+    ELSIF TG_TABLE_NAME = 'report_email_preview_attachments' THEN
+        IF EXISTS (
+               SELECT 1 FROM synergia.report_email_previews p
+               WHERE p.id = OLD.preview_id AND p.expires_at <= now()
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM synergia.report_email_occurrences WHERE preview_id = OLD.preview_id
+           ) THEN
+            RETURN OLD;
+        END IF;
+    END IF;
+    RAISE EXCEPTION 'report_email_history_is_immutable' USING ERRCODE='23514';
+END; $$;
 CREATE TRIGGER report_email_previews_immutable BEFORE UPDATE OR DELETE ON synergia.report_email_previews
-    FOR EACH ROW EXECUTE FUNCTION synergia.prevent_report_email_history_mutation();
+    FOR EACH ROW EXECUTE FUNCTION synergia.protect_report_email_previews();
 CREATE TRIGGER report_email_preview_attachments_immutable BEFORE UPDATE OR DELETE ON synergia.report_email_preview_attachments
-    FOR EACH ROW EXECUTE FUNCTION synergia.prevent_report_email_history_mutation();
+    FOR EACH ROW EXECUTE FUNCTION synergia.protect_report_email_previews();
 
 ALTER TABLE synergia.report_email_occurrences
     ADD COLUMN preview_id uuid REFERENCES synergia.report_email_previews(id);

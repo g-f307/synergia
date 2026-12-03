@@ -366,7 +366,9 @@
           <p><strong>{{ data.subject }}</strong></p>
           <p class="technical">To: {{ data.to.join(', ') }} · CC: {{ data.cc.join(', ') }}</p>
           <p class="technical">
-            {{ formatDateTime(data.period_start) }} → {{ formatDateTime(data.period_end) }}
+            {{ formatDateTime(data.period_start, previewTimezone()) }} →
+            {{ formatDateTime(data.period_end, previewTimezone()) }}
+            @if (previewTimezone(); as tz) { ({{ tz }}) }
           </p>
           <div class="preview-attachments">
             @for (att of data.attachments; track att.filename) {
@@ -394,6 +396,11 @@
       (dismissed)="dismissRunConfirm()"
     >
       <p>{{ i18n.t('reportSchedules.confirmIntro') }}</p>
+      @if (confirmRevisionChanged()) {
+        <p class="feedback error-code" role="alert">
+          {{ i18n.t('reportSchedules.confirmRevisionChanged') }}
+        </p>
+      }
       <dl class="confirm-details">
         <div>
           <dt>{{ i18n.t('reports.organization') }}</dt>
@@ -410,10 +417,14 @@
         <div>
           <dt>{{ i18n.t('reportSchedules.reportsLabel') }}</dt>
           <dd>
-            @for (rep of target.definition.reports; track rep.report_type; let last = $last) {
-              {{ reportLabel(rep.report_type) }}@if (!last) {, }
+            @if (confirmPreview(); as preview) {
+              @for (repType of confirmReportTypes(); track repType; let last = $last) {
+                {{ reportLabel(repType) }}@if (!last) {, }
+              }
+              ({{ preview.export_format.toUpperCase() }})
+            } @else {
+              {{ i18n.t('common.notAvailable') }}
             }
-            ({{ target.definition.export_format.toUpperCase() }})
           </dd>
         </div>
         <div>
@@ -426,11 +437,11 @@
         </div>
         <div>
           <dt>To</dt>
-          <dd class="technical">{{ target.definition.to.join(', ') }}</dd>
+          <dd class="technical">{{ confirmPreview()?.to?.join(', ') || i18n.t('common.notAvailable') }}</dd>
         </div>
         <div>
           <dt>CC</dt>
-          <dd class="technical">{{ target.definition.cc.join(', ') }}</dd>
+          <dd class="technical">{{ confirmPreview()?.cc?.join(', ') || i18n.t('common.notAvailable') }}</dd>
         </div>
       </dl>
       <div class="modal-actions">

@@ -5,8 +5,8 @@ A entrega de rotinas de relatórios por e-mail (#254) acrescenta os endpoints so
 - `GET /reports/schedules/recipients?organization_id=<UUID>`, `POST /reports/schedules/recipients` (`201`) e `POST /reports/schedules/recipients/revoke`: listam, autorizam e revogam destinatários por organização.
 - `GET /reports/schedules?organization_id=<UUID>&page=1&page_size=25` e `POST /reports/schedules` (`201`): listam e criam rotinas com revisões imutáveis e cálculo de `next_run_at` em UTC.
 - `GET /reports/schedules/{routine_id}`, `PUT /reports/schedules/{routine_id}` (concorrência otimista por `expected_revision`) e `POST /reports/schedules/{routine_id}/toggle`: consultam, alteram e ativam/pausam rotinas.
-- `POST /reports/schedules/{routine_id}/preview`: renderiza o template v16 e os anexos CSV/JSON em memória sem persistir ocorrência ou enfileirar envio.
-- `POST /reports/schedules/{routine_id}/run` (`202`): reserva execução imediata ou envio de teste idempotente por `request_id`, bloqueando com `409` quando há ocorrência ativa ou `uncertain`.
+- `POST /reports/schedules/{routine_id}/preview`: renderiza o template v16 e materializa o pacote imutável da prévia (anexos CSV/JSON + metadados, TTL de 24h) retornando `preview_id`, sem enfileirar envio.
+- `POST /reports/schedules/{routine_id}/run` (`202`): reserva execução imediata ou envio de teste idempotente por `request_id` (vinculável ao `preview_id` materializado para preservar bytes/hashes exatos), bloqueando com `409` quando há ocorrência ativa/`uncertain` ou prévia expirada/alterada/já consumida.
 - `GET /reports/schedules/{routine_id}/occurrences?page=1&page_size=25` e `GET /reports/schedules/{routine_id}/occurrences/{occurrence_id}/attachments/{report_type}`: expõem histórico paginado e download dos anexos imutáveis com `X-Content-Type-Options: nosniff` e `ETag` SHA-256.
 
 A integração GERP OQC WIP Check (#242) acrescenta os endpoints sob `/integrations/gerp`:

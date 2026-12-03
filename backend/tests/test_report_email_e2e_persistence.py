@@ -662,3 +662,90 @@ def test_preview_bound_send_preserves_bytes_and_hashes_under_concurrent_update(
             revoked_run.json()["error"]["code"]
             == "report_email_recipient_not_authorized"
         )
+
+        # 7. Controlled retention: active & bound previews cannot be deleted;
+        # expired unused previews are cleanly purged by purge_expired_previews().
+        with psycopg.connect(db) as conn:
+            # Active preview cannot be deleted
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "DELETE FROM synergia.report_email_previews WHERE id = %s",
+                    (preview3_id,),
+                )
+            conn.rollback()
+
+            # Insert an already-expired unused preview + attachment directly
+            expired_unused_id = uuid4()
+            conn.execute(
+                """
+                INSERT INTO synergia.report_email_previews
+                (id, routine_id, organization_id, revision, requested_by, reference_at,
+                 period_start, period_end, export_format, warnings, is_empty,
+                 created_at, expires_at)
+                SELECT %s, routine_id, organization_id, revision, requested_by,
+                       reference_at, period_start, period_end, export_format,
+                       warnings, is_empty,
+                       now() - interval '48 hours', now() - interval '24 hours'
+                FROM synergia.report_email_previews WHERE id = %s
+                """,
+                (expired_unused_id, preview3_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO synergia.report_email_preview_attachments
+                (preview_id, organization_id, report_type, report_id,
+                 report_version_id, filters, completeness, report_data,
+                 filename, media_type, content, content_hash)
+                SELECT %s, organization_id, report_type, report_id,
+                       report_version_id, filters, completeness, report_data,
+                       filename, media_type, content, content_hash
+                FROM synergia.report_email_preview_attachments
+                WHERE preview_id = %s
+                """,
+                (expired_unused_id, preview3_id),
+            )
+            conn.commit()
+
+            # UPDATE remains blocked even on expired unused preview
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "UPDATE synergia.report_email_previews "
+                    "SET is_empty = true WHERE id = %s",
+                    (expired_unused_id,),
+                )
+            conn.rollback()
+
+        purged = pipeline.purge_expired_previews()
+        assert purged >= 1
+
+        with psycopg.connect(db) as conn:
+            assert (
+                conn.execute(
+                    "SELECT 1 FROM synergia.report_email_previews WHERE id = %s",
+                    (expired_unused_id,),
+                ).fetchone()
+                is None
+            )
+            assert (
+                conn.execute(
+                    "SELECT 1 FROM synergia.report_email_preview_attachments "
+                    "WHERE preview_id = %s",
+                    (expired_unused_id,),
+                ).fetchone()
+                is None
+            )
+            # Bound preview (preview_id) and active preview (preview3_id) are preserved
+            assert (
+                conn.execute(
+                    "SELECT 1 FROM synergia.report_email_previews WHERE id = %s",
+                    (preview_id,),
+                ).fetchone()
+                is not None
+            )
+            assert (
+                conn.execute(
+                    "SELECT 1 FROM synergia.report_email_previews WHERE id = %s",
+                    (preview3_id,),
+                ).fetchone()
+                is not None
+            )

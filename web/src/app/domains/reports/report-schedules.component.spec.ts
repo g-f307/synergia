@@ -229,6 +229,63 @@ describe('ReportSchedulesComponent', () => {
     const stalePreview = http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-b/preview'));
     fixture.componentInstance.closePreview();
     expect(stalePreview.cancelled).toBeTrue();
+
+    // Timezone formatting uses routine timezone explicitly (UTC stays 00:00, never local shift)
+    const utcRoutine = makeRoutine({
+      id: 'routine-utc',
+      current_revision: 1,
+      definition: { ...makeRoutine().definition, timezone: 'UTC' }
+    });
+    fixture.componentInstance.requestRun(utcRoutine, false);
+    http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-utc/preview')).flush({
+      preview_id: 'preview-utc-1',
+      routine_id: 'routine-utc',
+      revision: 1,
+      period_start: '2026-11-26T00:00:00Z',
+      period_end: '2026-12-03T00:00:00Z',
+      reference_at: '2026-12-03T12:00:00Z',
+      subject: 'UTC',
+      body: 'UTC',
+      html: '<html></html>',
+      template_version: 'report-email-v16@1.0.0',
+      warnings: [],
+      to: ['gestor@lge.com'],
+      cc: ['qualidade@lge.com'],
+      export_format: 'csv',
+      attachments: []
+    });
+    const summary = fixture.componentInstance.confirmPeriodSummary(utcRoutine);
+    expect(summary).toContain('00:00');
+    expect(summary).toContain('(UTC)');
+    fixture.componentInstance.dismissRunConfirm();
+
+    // Revision drift between list card and preview rejects stale confirmation and refreshes list
+    fixture.componentInstance.requestRun(utcRoutine, false);
+    http.expectOne((r) => r.url.endsWith('/reports/schedules/routine-utc/preview')).flush({
+      preview_id: 'preview-utc-2',
+      routine_id: 'routine-utc',
+      revision: 2,
+      period_start: '2026-11-26T00:00:00Z',
+      period_end: '2026-12-03T00:00:00Z',
+      reference_at: '2026-12-03T12:00:00Z',
+      subject: 'UTC v2',
+      body: 'UTC v2',
+      html: '<html></html>',
+      template_version: 'report-email-v16@1.0.0',
+      warnings: [],
+      to: ['novo@lge.com'],
+      cc: ['qualidade@lge.com'],
+      export_format: 'json',
+      attachments: []
+    });
+    expect(fixture.componentInstance.confirmPreview()).toBeNull();
+    expect(fixture.componentInstance.confirmRevisionChanged()).toBeTrue();
+    http.expectOne((r) => r.url.endsWith('/reports/schedules')).flush({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 25
+    });
     fixture.destroy();
   });
 });

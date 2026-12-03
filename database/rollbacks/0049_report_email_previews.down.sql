@@ -32,3 +32,4 @@ DROP INDEX synergia.report_email_occurrences_preview_once;
 ALTER TABLE synergia.report_email_occurrences DROP COLUMN preview_id;
 DROP TABLE synergia.report_email_preview_attachments;
 DROP TABLE synergia.report_email_previews;
+DROP FUNCTION synergia.protect_report_email_previews();

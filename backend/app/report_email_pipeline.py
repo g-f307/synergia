@@ -535,6 +535,45 @@ class ReportEmailPipeline:
             )
         return items, attachments
 
+    def purge_expired_previews(
+        self, *, now: datetime | None = None, limit: int = 500
+    ) -> int:
+        if type(limit) is not int or not 1 <= limit <= 5000:
+            raise ValueError("Invalid purge batch size")
+        cutoff = (now or datetime.now(UTC)).astimezone(UTC)
+        with psycopg.connect(self.database_url) as connection:
+            ids = [
+                row[0]
+                for row in connection.execute(
+                    """
+                    SELECT p.id
+                    FROM synergia.report_email_previews p
+                    WHERE p.expires_at <= %s
+                      AND p.expires_at <= now()
+                      AND NOT EXISTS (
+                          SELECT 1 FROM synergia.report_email_occurrences o
+                          WHERE o.preview_id = p.id
+                      )
+                    ORDER BY p.expires_at ASC, p.id
+                    LIMIT %s
+                    FOR UPDATE SKIP LOCKED
+                    """,
+                    (cutoff, limit),
+                ).fetchall()
+            ]
+            if not ids:
+                return 0
+            connection.execute(
+                "DELETE FROM synergia.report_email_preview_attachments "
+                "WHERE preview_id = ANY(%s)",
+                (ids,),
+            )
+            deleted = connection.execute(
+                "DELETE FROM synergia.report_email_previews WHERE id = ANY(%s)",
+                (ids,),
+            ).rowcount
+            return int(deleted or 0)
+
     def prepare_pending(self, *, provider, limit=10):
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Invalid batch size")

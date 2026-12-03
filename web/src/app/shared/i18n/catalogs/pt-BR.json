@@ -1475,6 +1475,7 @@
   "reportSchedules.previewTitle": "Prévia do e-mail institucional",
   "reportSchedules.previewLoading": "Gerando prévia e anexos a partir do snapshot atual.",
   "reportSchedules.confirmRunTitle": "Confirmar execução imediata",
+  "reportSchedules.confirmRevisionChanged": "A rotina foi alterada em outra sessão. A lista foi atualizada; feche e confirme novamente com a revisão atual.",
   "reportSchedules.confirmTestTitle": "Confirmar envio de teste",
   "reportSchedules.confirmIntro": "Confira exatamente o que será enviado e para quem antes de confirmar:",
   "reportSchedules.confirmRunAction": "Confirmar envio",

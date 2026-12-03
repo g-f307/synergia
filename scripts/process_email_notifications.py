@@ -47,10 +47,14 @@ def _run() -> int:
         ReportEmailScheduler(database_url).enqueue_due_routines(
             limit=min(config.batch_size, 100)
         )
-        prepared = ReportEmailPipeline(
+        pipeline = ReportEmailPipeline(
             database_url,
             public_base_url=os.getenv("EMAIL_REPORT_PUBLIC_BASE_URL", ""),
-        ).prepare_pending(provider=config.provider, limit=min(config.batch_size, 100))
+        )
+        pipeline.purge_expired_previews()
+        prepared = pipeline.prepare_pending(
+            provider=config.provider, limit=min(config.batch_size, 100)
+        )
         preparation_failures = sum(
             item["state"] in {"blocked", "failed"} for item in prepared
         )

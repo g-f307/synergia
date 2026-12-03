@@ -144,6 +144,7 @@ export class ReportSchedulesComponent implements OnInit {
   readonly previewOpen = signal(false);
   readonly previewLoading = signal(false);
   readonly previewData = signal<ReportSchedulePreview | null>(null);
+  readonly previewTimezone = signal<string | undefined>(undefined);
   readonly previewUrl = signal<SafeResourceUrl | null>(null);
   private previewBlobUrl: string | null = null;
 
@@ -153,6 +154,7 @@ export class ReportSchedulesComponent implements OnInit {
   readonly pendingRunRequestId = signal<string | null>(null);
   readonly confirmPreviewLoading = signal(false);
   readonly confirmPreview = signal<ReportSchedulePreview | null>(null);
+  readonly confirmRevisionChanged = signal(false);
 
   // History state
   readonly historyRoutine = signal<ReportScheduleRoutine | null>(null);
@@ -526,6 +528,7 @@ export class ReportSchedulesComponent implements OnInit {
     this.previewOpen.set(true);
     this.previewLoading.set(true);
     this.previewData.set(null);
+    this.previewTimezone.set(routine.definition.timezone);
     this.failure.set(null);
     this.previewSub = this.api
       .preview(routine.id)
@@ -555,6 +558,7 @@ export class ReportSchedulesComponent implements OnInit {
     this.previewOpen.set(false);
     this.previewLoading.set(false);
     this.previewData.set(null);
+    this.previewTimezone.set(undefined);
     this.revokePreviewUrl();
   }
 
@@ -587,6 +591,7 @@ export class ReportSchedulesComponent implements OnInit {
     this.confirmTestSend.set(testSend);
     this.pendingRunRequestId.set(generateUuidV4());
     this.confirmPreview.set(null);
+    this.confirmRevisionChanged.set(false);
     this.confirmPreviewLoading.set(true);
     this.confirmPreviewSub = this.api
       .preview(routine.id)
@@ -595,7 +600,17 @@ export class ReportSchedulesComponent implements OnInit {
         finalize(() => this.confirmPreviewLoading.set(false))
       )
       .subscribe({
-        next: (data) => this.confirmPreview.set(data),
+        next: (data) => {
+          if (data.revision !== routine.current_revision) {
+            // Routine was modified concurrently: refresh list and require a fresh confirmation.
+            this.confirmPreview.set(null);
+            this.pendingRunRequestId.set(null);
+            this.confirmRevisionChanged.set(true);
+            this.loadRoutines();
+            return;
+          }
+          this.confirmPreview.set(data);
+        },
         error: (err: ApiFailure) => this.failure.set(err)
       });
   }
@@ -606,6 +621,7 @@ export class ReportSchedulesComponent implements OnInit {
       this.confirmRunRoutine.set(null);
       this.pendingRunRequestId.set(null);
       this.confirmPreview.set(null);
+      this.confirmRevisionChanged.set(false);
       this.confirmPreviewLoading.set(false);
     }
   }
@@ -651,7 +667,14 @@ export class ReportSchedulesComponent implements OnInit {
   confirmPeriodSummary(routine: ReportScheduleRoutine): string {
     const preview = this.confirmPreview();
     if (!preview) return this.i18n.t('common.notAvailable');
-    return `${this.formatDateTime(preview.period_start)} → ${this.formatDateTime(preview.period_end)} (${routine.definition.timezone})`;
+    const tz = routine.definition.timezone;
+    return `${this.formatDateTime(preview.period_start, tz)} → ${this.formatDateTime(preview.period_end, tz)} (${tz})`;
+  }
+
+  confirmReportTypes(): ReportScheduleType[] {
+    const preview = this.confirmPreview();
+    if (!preview) return [];
+    return preview.attachments.map((att) => att.report_type);
   }
 
   confirmAttachments(): string[] {
@@ -748,9 +771,13 @@ export class ReportSchedulesComponent implements OnInit {
     );
   }
 
-  formatDateTime(value: string | null): string {
+  formatDateTime(value: string | null, timeZone?: string): string {
     if (!value) return this.i18n.t('common.notAvailable');
-    return this.i18n.formatDate(value, { dateStyle: 'short', timeStyle: 'short' });
+    return this.i18n.formatDate(value, {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      ...(timeZone ? { timeZone } : {})
+    });
   }
 
   private triggerDownload(blob: Blob, filename: string): void {

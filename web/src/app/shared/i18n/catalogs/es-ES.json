@@ -243,6 +243,7 @@
   "reportSchedules.previewTitle": "Vista previa del correo institucional",
   "reportSchedules.previewLoading": "Generando vista previa y adjuntos desde el snapshot actual.",
   "reportSchedules.confirmRunTitle": "Confirmar ejecución inmediata",
+  "reportSchedules.confirmRevisionChanged": "La rutina fue modificada en otra sesión. La lista se actualizó; cierre y confirme nuevamente con la revisión actual.",
   "reportSchedules.confirmTestTitle": "Confirmar envío de prueba",
   "reportSchedules.confirmIntro": "Revise exactamente qué se enviará y a quién antes de confirmar:",
   "reportSchedules.confirmRunAction": "Confirmar envío",

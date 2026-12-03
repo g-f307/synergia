@@ -127,8 +127,8 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
                 grant_only=True,
             )
             conn.commit()
-        assert grants["grants"]["append_only_tables"] == 27
-        assert grants["grants"]["delete_allowed_tables"] == 7
+        assert grants["grants"]["append_only_tables"] == 25
+        assert grants["grants"]["delete_allowed_tables"] == 9
         assert grants["grants"]["mutable_tables"] >= 45
         assert grants["grants"]["views"] >= 1
         assert grants["grants"]["sequences"] > 0
@@ -272,9 +272,7 @@ def test_real_postgres_least_privilege_empty_db_migrator_and_runtime() -> None:
                 ).fetchone()[0]
                 is False
             )
-            conn.execute(
-                sql.SQL("DROP ROLE {}").format(sql.Identifier(group_role))
-            )
+            conn.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(group_role)))
             conn.commit()
 
         with psycopg.connect(runtime_url, autocommit=True) as conn:
