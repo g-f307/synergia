@@ -32,6 +32,10 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset(
         "notification_template_events",
         "observability_events",
         "report_artifacts",
+        "report_email_revisions",
+        "report_email_events",
+        "report_email_packages",
+        "report_email_attachments",
         "report_events",
         "reports",
     }
@@ -53,6 +57,8 @@ RUNTIME_DELETE_TABLES: frozenset[str] = frozenset(
         "identity_login_attempts",
         "rate_limit_buckets",
         "rate_limit_events",
+        "report_email_preview_attachments",
+        "report_email_previews",
         "source_files",
     }
 )
@@ -319,9 +325,7 @@ def apply_runtime_grants(
         if update_columns:
             connection.execute(
                 sql.SQL("GRANT UPDATE ({}) ON TABLE {} TO {}").format(
-                    sql.SQL(", ").join(
-                        sql.Identifier(col) for col in update_columns
-                    ),
+                    sql.SQL(", ").join(sql.Identifier(col) for col in update_columns),
                     ident,
                     sql.Identifier(runtime),
                 )
@@ -347,9 +351,7 @@ def apply_runtime_grants(
     for view_name in views:
         ident = sql.Identifier("synergia", view_name)
         connection.execute(
-            sql.SQL("ALTER VIEW {} OWNER TO {}").format(
-                ident, sql.Identifier(migrator)
-            )
+            sql.SQL("ALTER VIEW {} OWNER TO {}").format(ident, sql.Identifier(migrator))
         )
         connection.execute(
             sql.SQL("REVOKE ALL ON TABLE {} FROM PUBLIC, {}").format(

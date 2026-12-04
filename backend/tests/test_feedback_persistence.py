@@ -396,6 +396,9 @@ def test_database_guards_and_rollback_preserve_protocol_and_history(dataset):
                 with connection.transaction():
                     connection.execute(statement, (item["id"],))
         for filename in (
+            "0050_report_email_previews.down.sql",
+            "0049_report_email_snapshots.down.sql",
+            "0048_report_email_foundation.down.sql",
             "0045_create_nfp_synchronization.down.sql",
             "0039_create_ai_assistance_rate_attempts.down.sql",
             "0038_create_ai_assistance_persistence.down.sql",

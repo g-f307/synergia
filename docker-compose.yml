@@ -106,6 +106,14 @@ x-email-environment: &email-environment
   EMAIL_SMTP_AUTH_MODE: ${EMAIL_SMTP_AUTH_MODE:-password}
   EMAIL_SMTP_USERNAME: ${EMAIL_SMTP_USERNAME:-}
   EMAIL_SMTP_ALLOWED_RECIPIENTS: ${EMAIL_SMTP_ALLOWED_RECIPIENTS:-}
+  EMAIL_LG_API_ENDPOINT: ${EMAIL_LG_API_ENDPOINT:-}
+  EMAIL_LG_API_ALLOWED_ENDPOINTS: ${EMAIL_LG_API_ALLOWED_ENDPOINTS:-}
+  EMAIL_LG_API_ALLOWED_RECIPIENTS: ${EMAIL_LG_API_ALLOWED_RECIPIENTS:-}
+  EMAIL_LG_API_DEFAULT_CC: ${EMAIL_LG_API_DEFAULT_CC:-}
+  EMAIL_LG_API_ALLOW_HTTP: ${EMAIL_LG_API_ALLOW_HTTP:-false}
+  EMAIL_LG_API_TIMEOUT_SECONDS: ${EMAIL_LG_API_TIMEOUT_SECONDS:-20}
+  EMAIL_REPORT_PREPARATION_ENABLED: ${EMAIL_REPORT_PREPARATION_ENABLED:-false}
+  EMAIL_REPORT_PUBLIC_BASE_URL: ${EMAIL_REPORT_PUBLIC_BASE_URL:-}
 
 # The SMTP secret reaches only the process that transmits, never the HTTP API.
 x-email-secret-environment: &email-secret-environment
@@ -288,6 +296,26 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: "no"
+
+  email-scheduler:
+    profiles: [email-scheduler]
+    image: synergia-backend:${SYNERGIA_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "scripts/process_email_notifications.py"]
+    environment:
+      <<: [*common-backend-environment, *runtime-db-environment, *email-environment, *email-secret-environment]
+      EMAIL_REPORT_PREPARATION_ENABLED: ${EMAIL_REPORT_PREPARATION_ENABLED:-true}
+      EMAIL_WORKER_POLL_SECONDS: ${EMAIL_WORKER_POLL_SECONDS:-60}
+    volumes:
+      - synergia-application-data:/var/lib/synergia
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
   graylog-worker:
     profiles: [graylog]

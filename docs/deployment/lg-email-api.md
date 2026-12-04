@@ -1,6 +1,80 @@
 # E-mail: worker e API interna LG
 
-> [!IMPORTANT]
+## Atualização — fundação e entrega integrada da #254
+
+O provedor `lg_email_api`, o agendador durável (`ReportEmailScheduler`), o pipeline
+de snapshots periódicos (`ReportEmailPipeline`), a API `/reports/schedules/*` e a
+jornada web `/reports/schedules` estão integrados ao worker de e-mail existente
+(`scripts/process_email_notifications.py` no perfil `email` do `docker-compose.yml`).
+
+### Variáveis externas para ativação em homologação/produção
+
+Configurar exclusivamente no arquivo `.env` externo do host (fora do Git, modo `0600`):
+
+- `EMAIL_DELIVERY_ENABLED=true`
+- `EMAIL_PROVIDER=lg_email_api` (ou `local_capture` para validação sem transmissão externa)
+- `EMAIL_REPORT_PREPARATION_ENABLED=true`
+- `EMAIL_REPORT_PUBLIC_BASE_URL=https://<origem-publica-do-synergia>` (obrigatória; sem fallback fictício)
+- `EMAIL_LG_API_ENDPOINT=https://<endpoint-interno-lg>/SMTP`
+- `EMAIL_LG_API_ALLOWED_ENDPOINTS=https://<endpoint-interno-lg>/SMTP`
+- `EMAIL_LG_API_ALLOWED_RECIPIENTS=caixa1@empresa.com,caixa2@empresa.com`
+- `EMAIL_LG_API_DEFAULT_CC=cc@empresa.com`
+- `EMAIL_LG_API_ALLOW_HTTP=false`
+- `EMAIL_LG_API_TIMEOUT_SECONDS=20`
+- `EMAIL_WORKER_POLL_SECONDS=60` (intervalo do agendador contínuo)
+
+### Execução periódica operacional (Compose)
+
+Para execução única sob demanda (perfil `email`):
+
+```bash
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env --profile email run --rm --no-deps email-worker
+```
+
+- **Onde executar:** host autorizado, raiz do checkout, após banco e migrations prontos.
+- **Efeito:** mutável; executa um único ciclo de agendamento, preparação e envio conforme `EMAIL_PROVIDER`.
+- **Resultado esperado:** código 0 e evento `email_worker.completed`.
+- **Interpretação de falhas:** código 2 indica configuração inválida; código 1 indica indisponibilidade ou falha parcial.
+- **Próxima ação:** consultar contagens e logs sanitizados antes de habilitar execução periódica.
+- **Pré-condições:** canal autorizado, migrations `0001..0050` aplicadas e variáveis externas preenchidas.
+- **Retenção de prévias:** o worker executa `purge_expired_previews()` a cada ciclo para remover prévias expiradas sem ocorrência vinculada, preservando os pacotes ligados ao histórico de envios.
+- **Entradas:** arquivo `.env` externo `0600` com `EMAIL_REPORT_PUBLIC_BASE_URL` e allowlists do provedor.
+- **Evidência permitida:** registrar data, revisão, código de saída e resumo sanitizado sem expor destinatários ou segredos.
+
+Para manter o agendamento periódico operacional em homologação/produção (perfil `email-scheduler`, com `restart: unless-stopped`, intervalo controlado por `EMAIL_WORKER_POLL_SECONDS` e encerramento gracioso por `SIGTERM`):
+
+```bash
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env --profile email-scheduler up -d email-scheduler
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env ps email-scheduler
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env logs --tail=50 email-scheduler
+docker compose --project-name synergia --env-file /caminho/privado/synergia-config/homologation.env stop email-scheduler
+```
+
+- **Onde executar:** host autorizado, raiz do checkout, durante operação, verificação ou parada pré-reconciliação.
+- **Efeito:** mutável (`up -d` inicia/retoma o agendador periódico; `stop` interrompe antes de deploy ou reconciliação; `ps`/`logs` apenas consultam).
+- **Resultado esperado:** serviço `email-scheduler` em execução (`Up`) com ciclos periódicos `email_worker.completed` e encerramento limpo no `stop`.
+- **Interpretação de falhas:** reinício com código 2 indica erro de configuração (`EMAIL_WORKER_POLL_SECONDS`, `EMAIL_REPORT_PUBLIC_BASE_URL` ou allowlists); código 1 indica falha temporária de banco/transporte.
+- **Próxima ação:** manter parado durante deploys (`scripts/deploy.py` bloqueia deploy com `email-scheduler` ativo) e durante reconciliação (`--workers-stopped`), retomando com `up -d` após validação.
+- **Pré-condições:** banco saudável, migrations aplicadas, destinatários autorizados por administrador e política do canal aprovada.
+- **Entradas:** arquivo `.env` externo `0600` com `EMAIL_WORKER_POLL_SECONDS` e variáveis obrigatórias do provedor.
+- **Evidência permitida:** registrar data, revisão, estado `ps`, código de saída e contagens sanitizadas sem dados sensíveis.
+
+Se uma transmissão retornar resultado `uncertain` (`lg_email_confirmation_unknown`),
+o agendador bloqueia automaticamente novas emissões daquela rotina até reconciliação
+auditada via `scripts/reconcile_smtp_delivery.py` com `--evidence provider_log` ou
+`--evidence recipient_confirmation`.
+
+Para o primeiro envio corporativo controlado:
+1. Autorizar apenas a caixa de teste em `/reports/schedules` (To e CC distintos).
+2. Validar a prévia HTML v16 e o SHA-256 do anexo via `POST /reports/schedules/{routine_id}/preview`.
+3. Acionar **Envio de teste** pela interface (ou `POST /reports/schedules/{routine_id}/run` com `test_send=true`) e rodar um ciclo do `email-worker`.
+4. Conferir o recebimento do HTML e comparar o SHA-256 do anexo recebido com o histórico da ocorrência em `/reports/schedules`.
+
+Consulte também a [configuração da fundação](../report-email-foundation.md) e o
+[relatório de validação dos blocos 6–8](../evidence/issue-254/validation-blocks-6-8.md).
+O relato abaixo preserva o estado histórico de 06/11/2026.
+
+> [!NOTE]
 > Provedores existentes: `disabled`, `local_capture` e `smtp`. Há fila persistente
 > `synergia.email_deliveries`, templates, auditoria, worker isolado e reconciliação
 > em `synergia.email_delivery_reconciliations`. O SMTP foi validado na #143;

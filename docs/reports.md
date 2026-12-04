@@ -1,5 +1,11 @@
 # Relatórios persistentes
 
+O modo adicional `periodic` da #254 consolida registros por período sem execução
+arbitrária e preserva as versões por execução descritas abaixo. Respostas
+identificam `generation_mode`; `execution_id=null` pertence somente ao modo
+periódico. Seu corte, proveniência, cobertura, anexos e operação estão em
+[relatórios por período](report-email-periodic.md).
+
 Relatórios são snapshots dos dados já importados e persistidos. A geração não
 abre planilhas nem arquivos de origem. Cada versão registra a execução, o UUID
 IAM da organização, o usuário e a sessão solicitantes, os filtros, o horário de

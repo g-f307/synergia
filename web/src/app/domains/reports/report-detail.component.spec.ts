@@ -24,6 +24,14 @@ describe('ReportDetailComponent', () => {
     fixture = TestBed.createComponent(ReportDetailComponent); fixture.detectChanges();
   });
   it('renders exact snapshot values and related scoped navigation', () => { const text = fixture.nativeElement.textContent as string; const links = [...fixture.nativeElement.querySelectorAll('a')] as HTMLAnchorElement[]; expect(text).toContain('WO-001'); expect(text).toContain('LOT-001'); expect(text).toContain('0'); expect(text).toContain('Não informado'); expect(links.some((link) => link.textContent?.includes('WO-001'))).toBeTrue(); expect(links.some((link) => link.textContent?.includes('LOT-001'))).toBeTrue(); });
+  it('does not link a periodic report to a fictitious execution', () => {
+    api.get.and.returnValue(of(reportDetail({ execution_id: null as unknown as string })));
+    params.next(convertToParamMap({ version: '1', tab: 'summary' }));
+    fixture.detectChanges();
+    const links = [...fixture.nativeElement.querySelectorAll('a')] as HTMLAnchorElement[];
+    expect(links.some((link) => link.getAttribute('href')?.includes('/executions'))).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain('Consolidação por período');
+  });
   it('pins Workorder links to the report execution and IAM organization in both report types', () => {
     const reports = [
       reportDetail(),

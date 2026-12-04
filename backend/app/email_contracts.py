@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from hashlib import sha256
 from typing import Protocol
 from uuid import UUID
 
@@ -24,6 +26,34 @@ class UncertainEmailError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class EmailAttachment:
+    """Immutable generated artifact; never a caller-controlled filesystem path."""
+
+    filename: str
+    media_type: str
+    content: bytes = field(repr=False)
+
+    def __post_init__(self) -> None:
+        extension = {"text/csv": ".csv", "application/json": ".json"}.get(
+            self.media_type
+        )
+        if (
+            not extension
+            or not isinstance(self.filename, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}", self.filename)
+            or ".." in self.filename
+            or not self.filename.endswith(extension)
+            or not isinstance(self.content, bytes)
+            or not 0 < len(self.content) <= 5 * 1024 * 1024
+        ):
+            raise PermanentEmailError("invalid_email_attachment")
+
+    @property
+    def sha256(self) -> str:
+        return sha256(self.content).hexdigest()
+
+
+@dataclass(frozen=True)
 class EmailMessage:
     delivery_id: UUID
     recipient: str = field(repr=False)
@@ -32,6 +62,22 @@ class EmailMessage:
     body: str = field(repr=False)
     locale: str
     correlation_id: UUID | None
+    additional_to: tuple[str, ...] = field(default=(), repr=False)
+    cc: tuple[str, ...] = field(default=(), repr=False)
+    attachments: tuple[EmailAttachment, ...] = field(default=(), repr=False)
+    html_body: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.attachments, tuple)
+            or not all(isinstance(item, EmailAttachment) for item in self.attachments)
+            or len({item.filename for item in self.attachments})
+            != len(self.attachments)
+            or sum(len(item.content) for item in self.attachments) > 10 * 1024 * 1024
+            or not isinstance(self.additional_to, tuple)
+            or not isinstance(self.cc, tuple)
+        ):
+            raise PermanentEmailError("invalid_email_attachments_or_recipients")
 
 
 class EmailProvider(Protocol):

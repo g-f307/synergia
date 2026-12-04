@@ -465,11 +465,20 @@ def test_rollback_preserves_new_templates_used_by_notification_and_delivery(
     ).read_text(encoding="utf-8")
     with psycopg.connect(database_url) as connection, connection.cursor() as cursor:
         try:
-            cursor.execute(
-                (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-                 "0045_create_nfp_synchronization.down.sql").read_text(),
-                prepare=False,
-            )
+            for rollback_name in (
+                "0050_report_email_previews.down.sql",
+                "0049_report_email_snapshots.down.sql",
+                "0048_report_email_foundation.down.sql",
+                "0045_create_nfp_synchronization.down.sql",
+            ):
+                cursor.execute(
+                    (
+                        Path(__file__).resolve().parents[2]
+                        / "database/rollbacks"
+                        / rollback_name
+                    ).read_text(),
+                    prepare=False,
+                )
             cursor.execute(
                 (Path(__file__).resolve().parents[2] / "database/rollbacks" /
                  "0039_create_ai_assistance_rate_attempts.down.sql").read_text(),

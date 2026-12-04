@@ -1,0 +1,8 @@
+{
+  "template_version": "report-email-v16@1.0.0",
+  "reference_html_sha256": "6a5bb7e7edae4fc65209702a992c7b875e5801db71686a7a8bcc85ce98144373",
+  "assets": {
+    "synergia-logo-white.png": "c5f40982274d7fe471688a51bcd222123ec14cc7588f62b646336772f230f615",
+    "synergia-footer-v15.png": "94113098dd486dd138ed8f370f4285ab75f8950ed57d842466bcea212d4380b5"
+  }
+}

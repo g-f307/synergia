@@ -1,0 +1,522 @@
+<section class="schedules-page" aria-labelledby="schedules-title">
+  <header class="schedules-header">
+    <div>
+      <a class="back-link" routerLink="/reports">← {{ i18n.t('reports.title') }}</a>
+      <h1 id="schedules-title">{{ i18n.t('reportSchedules.title') }}</h1>
+      <p class="subtitle">{{ i18n.t('reportSchedules.subtitle') }}</p>
+    </div>
+    <div class="header-actions">
+      @if (options()?.organizations?.length) {
+        <select
+          aria-label="{{ i18n.t('reports.organization') }}"
+          [value]="filterOrganizationId()"
+          (change)="filterByOrganization($any($event.target).value)"
+        >
+          <option value="">{{ i18n.t('reports.allOrganizations') }}</option>
+          @for (org of options()!.organizations; track org.id) {
+            <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option>
+          }
+        </select>
+      }
+      <button type="button" (click)="openCreate()" [disabled]="!options()?.organizations?.length">
+        ＋ {{ i18n.t('reportSchedules.create') }}
+      </button>
+    </div>
+  </header>
+
+  @if (failure(); as err) {
+    <syn-alert [title]="i18n.t('reportSchedules.errorTitle')" [message]="err.message" />
+  }
+  @if (feedback(); as msg) {
+    <p class="feedback" role="status" aria-live="polite">{{ msg }}</p>
+  }
+
+  @if (loading()) {
+    <syn-state
+      state="loading"
+      [title]="i18n.t('reportSchedules.loadingTitle')"
+      [message]="i18n.t('reportSchedules.loadingMessage')"
+    />
+  } @else if (!routines()?.items?.length) {
+    <syn-state
+      state="empty"
+      [title]="i18n.t('reportSchedules.emptyTitle')"
+      [message]="i18n.t('reportSchedules.emptyMessage')"
+    />
+  } @else {
+    <div class="routine-list">
+      @for (routine of routines()!.items; track routine.id) {
+        <article class="routine-card">
+          <header class="routine-card-head">
+            <div>
+              <h2>{{ routine.definition.name }}</h2>
+              <p class="routine-meta">
+                <strong>{{ routine.organization_name }}</strong> ({{ routine.organization_code }})
+                · v{{ routine.current_revision }}
+              </p>
+            </div>
+            <syn-badge [tone]="routine.definition.enabled ? 'success' : 'stale'">
+              {{ i18n.t(routine.definition.enabled ? 'reportSchedules.active' : 'reportSchedules.pausedBadge') }}
+            </syn-badge>
+          </header>
+
+          <dl class="routine-summary">
+            <div>
+              <dt>{{ i18n.t('reportSchedules.scheduleLabel') }}</dt>
+              <dd>{{ frequencySummary(routine) }}</dd>
+            </div>
+            <div>
+              <dt>{{ i18n.t('reportSchedules.nextRun') }}</dt>
+              <dd>{{ formatDateTime(routine.next_run_at) }}</dd>
+            </div>
+            <div>
+              <dt>{{ i18n.t('reportSchedules.reportsLabel') }}</dt>
+              <dd>
+                @for (rep of routine.definition.reports; track rep.report_type; let last = $last) {
+                  {{ reportLabel(rep.report_type) }}@if (!last) {, }
+                }
+                ({{ routine.definition.export_format.toUpperCase() }})
+              </dd>
+            </div>
+            <div>
+              <dt>{{ i18n.t('reportSchedules.recipientsLabel') }}</dt>
+              <dd class="technical">
+                To: {{ routine.definition.to.join(', ') }} · CC: {{ routine.definition.cc.join(', ') }}
+              </dd>
+            </div>
+            @if (routine.latest_occurrence; as latest) {
+              <div>
+                <dt>{{ i18n.t('reportSchedules.latestOccurrence') }}</dt>
+                <dd>
+                  {{ stateLabel(latest.state) }} · {{ formatDateTime(latest.updated_at) }}
+                  @if (latest.failure_code) {
+                    <span class="error-code technical">({{ latest.failure_code }})</span>
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+
+          <div class="routine-actions">
+            <button type="button" class="secondary" (click)="openEdit(routine)">
+              {{ i18n.t('reportSchedules.edit') }}
+            </button>
+            <button type="button" class="secondary" (click)="toggleEnabled(routine)" [disabled]="busy()">
+              {{ i18n.t(routine.definition.enabled ? 'reportSchedules.pause' : 'reportSchedules.activate') }}
+            </button>
+            <button type="button" class="secondary" (click)="openPreview(routine)">
+              {{ i18n.t('reportSchedules.preview') }}
+            </button>
+            <button type="button" class="secondary" (click)="requestRun(routine, true)" [disabled]="busy()">
+              {{ i18n.t('reportSchedules.testSend') }}
+            </button>
+            <button type="button" (click)="requestRun(routine, false)" [disabled]="busy()">
+              {{ i18n.t('reportSchedules.runNow') }}
+            </button>
+            <button type="button" class="secondary" (click)="openHistory(routine)">
+              {{ i18n.t('reportSchedules.history') }}
+            </button>
+          </div>
+        </article>
+      }
+    </div>
+
+    @if (totalPages() > 1) {
+      <syn-pagination [page]="page()" [pages]="totalPages()" (pageChange)="changePage($event)" />
+    }
+  }
+
+  @if (editorOpen()) {
+    <syn-modal
+      [title]="i18n.t(editingId() ? 'reportSchedules.editTitle' : 'reportSchedules.createTitle')"
+      (dismissed)="closeEditor()"
+    >
+      <form class="schedule-form" (submit)="saveRoutine($event)">
+        @if (formError()) {
+          <syn-alert [title]="i18n.t('reportSchedules.errorTitle')" [message]="formError()" />
+        }
+        <label>
+          {{ i18n.t('reportSchedules.name') }}
+          <input type="text" maxlength="120" [value]="name()" (input)="name.set($any($event.target).value)" required />
+        </label>
+
+        <label>
+          {{ i18n.t('reports.organization') }}
+          <select
+            [value]="organizationId()"
+            [disabled]="!!editingId()"
+            (change)="onEditorOrganizationChange($any($event.target).value)"
+          >
+            @for (org of options()?.organizations ?? []; track org.id) {
+              <option [value]="org.id">{{ org.display_name }} — {{ org.organization_code }}</option>
+            }
+          </select>
+        </label>
+
+        <div class="form-row">
+          <label>
+            {{ i18n.t('reportSchedules.frequencyLabel') }}
+            <select [value]="frequency()" (change)="frequency.set($any($event.target).value)">
+              <option value="daily">{{ i18n.t('reportSchedules.frequency.daily') }}</option>
+              <option value="weekly">{{ i18n.t('reportSchedules.frequency.weekly') }}</option>
+            </select>
+          </label>
+          <label>
+            {{ i18n.t('reportSchedules.dailyTime') }}
+            <input type="time" [value]="dailyTime()" (input)="dailyTime.set($any($event.target).value)" />
+          </label>
+          <label>
+            {{ i18n.t('reportSchedules.timezone') }}
+            <input type="text" [value]="timezone()" (input)="timezone.set($any($event.target).value)" />
+          </label>
+        </div>
+
+        @if (frequency() === 'weekly') {
+          <fieldset class="checkbox-group">
+            <legend>{{ i18n.t('reportSchedules.weekdaysLabel') }}</legend>
+            @for (day of weekdayIndices; track day) {
+              <label class="inline-check">
+                <input type="checkbox" [checked]="weekdays().includes(day)" (change)="toggleWeekday(day)" />
+                {{ weekdayLabel(day) }}
+              </label>
+            }
+          </fieldset>
+        }
+
+        <div class="form-row">
+          <label>
+            {{ i18n.t('reportSchedules.lookbackDays') }}
+            <input type="number" min="1" max="366" [value]="lookbackDays()" (input)="lookbackDays.set(+$any($event.target).value)" />
+          </label>
+          <label>
+            {{ i18n.t('reportSchedules.staleAfterHours') }}
+            <input type="number" min="1" max="168" [value]="staleAfterHours()" (input)="staleAfterHours.set(+$any($event.target).value)" />
+          </label>
+          <label>
+            {{ i18n.t('reportSchedules.exportFormat') }}
+            <select [value]="exportFormat()" (change)="exportFormat.set($any($event.target).value)">
+              <option value="csv">CSV</option>
+              <option value="json">JSON</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset class="checkbox-group">
+          <legend>{{ i18n.t('reportSchedules.reportsLabel') }}</legend>
+          <label class="inline-check">
+            <input
+              type="checkbox"
+              [checked]="selectedReports().includes('workorder_consolidated')"
+              (change)="toggleReportType('workorder_consolidated')"
+            />
+            {{ reportLabel('workorder_consolidated') }}
+          </label>
+          <label class="inline-check">
+            <input
+              type="checkbox"
+              [checked]="selectedReports().includes('oqc_summary')"
+              (change)="toggleReportType('oqc_summary')"
+            />
+            {{ reportLabel('oqc_summary') }}
+          </label>
+          @if (selectedReports().includes('workorder_consolidated')) {
+            <div class="form-row">
+              <label>
+                {{ i18n.t('reportSchedules.filterWoState') }}
+                <input
+                  type="text"
+                  [value]="woFilterState()"
+                  (input)="woFilterState.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterWorkorder') }}
+                <input
+                  type="text"
+                  class="technical"
+                  [value]="woFilterWorkorder()"
+                  (input)="woFilterWorkorder.set($any($event.target).value)"
+                />
+              </label>
+            </div>
+          }
+          @if (selectedReports().includes('oqc_summary')) {
+            <div class="form-row">
+              <label>
+                {{ i18n.t('reportSchedules.filterOqcState') }}
+                <input
+                  type="text"
+                  [value]="oqcFilterState()"
+                  (input)="oqcFilterState.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterWorkorder') }}
+                <input
+                  type="text"
+                  class="technical"
+                  [value]="oqcFilterWorkorder()"
+                  (input)="oqcFilterWorkorder.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterLot') }}
+                <input
+                  type="text"
+                  class="technical"
+                  [value]="oqcFilterLot()"
+                  (input)="oqcFilterLot.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                {{ i18n.t('reportSchedules.filterPriority') }}
+                <input
+                  type="text"
+                  [value]="oqcFilterPriority()"
+                  (input)="oqcFilterPriority.set($any($event.target).value)"
+                />
+              </label>
+            </div>
+          }
+        </fieldset>
+
+        <div class="form-row">
+          <label>
+            {{ i18n.t('reportSchedules.emptyPolicy') }}
+            <select [value]="emptyPolicy()" (change)="emptyPolicy.set($any($event.target).value)">
+              <option value="skip">{{ i18n.t('reportSchedules.emptyPolicy.skip') }}</option>
+              <option value="send_empty">{{ i18n.t('reportSchedules.emptyPolicy.sendEmpty') }}</option>
+            </select>
+          </label>
+          <label>
+            {{ i18n.t('reportSchedules.incompletePolicy') }}
+            <select [value]="incompletePolicy()" (change)="incompletePolicy.set($any($event.target).value)">
+              <option value="block">{{ i18n.t('reportSchedules.incompletePolicy.block') }}</option>
+              <option value="send_with_warning">{{ i18n.t('reportSchedules.incompletePolicy.warn') }}</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset class="recipients-box">
+          <legend>{{ i18n.t('reportSchedules.recipientsLabel') }}</legend>
+          @if (canAuthorizeRecipients()) {
+            <div class="recipient-add">
+              <input
+                type="email"
+                [placeholder]="i18n.t('reportSchedules.addRecipientPlaceholder')"
+                [value]="newRecipientEmail()"
+                (input)="newRecipientEmail.set($any($event.target).value)"
+              />
+              <button type="button" class="secondary" (click)="addAuthorizedRecipient()" [disabled]="busy()">
+                {{ i18n.t('reportSchedules.authorizeRecipient') }}
+              </button>
+            </div>
+          }
+          @for (rec of recipients(); track rec.normalized_email) {
+            <div class="recipient-row">
+              <span class="technical">{{ rec.normalized_email }}</span>
+              <label class="inline-check">
+                <input
+                  type="checkbox"
+                  [checked]="toEmails().includes(rec.normalized_email)"
+                  (change)="toggleRecipient('to', rec.normalized_email)"
+                />
+                To
+              </label>
+              <label class="inline-check">
+                <input
+                  type="checkbox"
+                  [checked]="ccEmails().includes(rec.normalized_email)"
+                  [disabled]="toEmails().includes(rec.normalized_email)"
+                  (change)="toggleRecipient('cc', rec.normalized_email)"
+                />
+                CC
+              </label>
+            </div>
+          }
+        </fieldset>
+
+        <label class="inline-check">
+          <input type="checkbox" [checked]="enabled()" (change)="enabled.set($any($event.target).checked)" />
+          {{ i18n.t('reportSchedules.enableRoutine') }}
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="secondary" (click)="closeEditor()" [disabled]="busy()">
+            {{ i18n.t('common.cancel') }}
+          </button>
+          <button type="submit" [disabled]="busy()">
+            {{ i18n.t('reportSchedules.save') }}
+          </button>
+        </div>
+      </form>
+    </syn-modal>
+  }
+
+  @if (previewOpen()) {
+    <syn-modal [title]="i18n.t('reportSchedules.previewTitle')" (dismissed)="closePreview()">
+      @if (previewLoading()) {
+        <syn-state
+          state="loading"
+          [title]="i18n.t('reportSchedules.loadingTitle')"
+          [message]="i18n.t('reportSchedules.previewLoading')"
+        />
+      } @else if (previewData(); as data) {
+        <div class="preview-meta">
+          <p><strong>{{ data.subject }}</strong></p>
+          <p class="technical">To: {{ data.to.join(', ') }} · CC: {{ data.cc.join(', ') }}</p>
+          <p class="technical">
+            {{ formatDateTime(data.period_start, previewTimezone()) }} →
+            {{ formatDateTime(data.period_end, previewTimezone()) }}
+            @if (previewTimezone(); as tz) { ({{ tz }}) }
+          </p>
+          <div class="preview-attachments">
+            @for (att of data.attachments; track att.filename) {
+              <button type="button" class="secondary" (click)="downloadPreviewAttachment(att)">
+                ↓ {{ att.filename }} ({{ i18n.formatNumber(att.size_bytes) }} B)
+              </button>
+            }
+          </div>
+        </div>
+        @if (previewUrl(); as safeUrl) {
+          <iframe
+            class="preview-frame"
+            sandbox=""
+            [title]="data.subject"
+            [src]="safeUrl"
+          ></iframe>
+        }
+      }
+    </syn-modal>
+  }
+
+  @if (confirmRunRoutine(); as target) {
+    <syn-modal
+      [title]="i18n.t(confirmTestSend() ? 'reportSchedules.confirmTestTitle' : 'reportSchedules.confirmRunTitle')"
+      (dismissed)="dismissRunConfirm()"
+    >
+      <p>{{ i18n.t('reportSchedules.confirmIntro') }}</p>
+      @if (confirmRevisionChanged()) {
+        <p class="feedback error-code" role="alert">
+          {{ i18n.t('reportSchedules.confirmRevisionChanged') }}
+        </p>
+      }
+      <dl class="confirm-details">
+        <div>
+          <dt>{{ i18n.t('reports.organization') }}</dt>
+          <dd>{{ target.organization_name }} ({{ target.organization_code }})</dd>
+        </div>
+        <div>
+          <dt>{{ i18n.t('reportSchedules.name') }}</dt>
+          <dd>{{ target.definition.name }}</dd>
+        </div>
+        <div>
+          <dt>{{ i18n.t('reportSchedules.period') }}</dt>
+          <dd class="technical">{{ confirmPeriodSummary(target) }}</dd>
+        </div>
+        <div>
+          <dt>{{ i18n.t('reportSchedules.reportsLabel') }}</dt>
+          <dd>
+            @if (confirmPreview(); as preview) {
+              @for (repType of confirmReportTypes(); track repType; let last = $last) {
+                {{ reportLabel(repType) }}@if (!last) {, }
+              }
+              ({{ preview.export_format.toUpperCase() }})
+            } @else {
+              {{ i18n.t('common.notAvailable') }}
+            }
+          </dd>
+        </div>
+        <div>
+          <dt>{{ i18n.t('reportSchedules.attachments') }}</dt>
+          <dd class="technical">{{ confirmAttachments().join(', ') || i18n.t('common.notAvailable') }}</dd>
+        </div>
+        <div>
+          <dt>{{ i18n.t('reportSchedules.scheduleLabel') }}</dt>
+          <dd>{{ frequencySummary(target) }}</dd>
+        </div>
+        <div>
+          <dt>To</dt>
+          <dd class="technical">{{ confirmPreview()?.to?.join(', ') || i18n.t('common.notAvailable') }}</dd>
+        </div>
+        <div>
+          <dt>CC</dt>
+          <dd class="technical">{{ confirmPreview()?.cc?.join(', ') || i18n.t('common.notAvailable') }}</dd>
+        </div>
+      </dl>
+      <div class="modal-actions">
+        <button type="button" class="secondary" (click)="dismissRunConfirm()" [disabled]="busy()">
+          {{ i18n.t('common.cancel') }}
+        </button>
+        <button type="button" (click)="confirmRun()" [disabled]="busy() || confirmPreviewLoading() || !confirmPreview()">
+          {{ i18n.t(confirmTestSend() ? 'reportSchedules.confirmTestAction' : 'reportSchedules.confirmRunAction') }}
+        </button>
+      </div>
+    </syn-modal>
+  }
+
+  @if (historyRoutine(); as hist) {
+    <syn-modal [title]="i18n.t('reportSchedules.historyTitle') + ' — ' + hist.definition.name" (dismissed)="closeHistory()">
+      @if (historyLoading()) {
+        <syn-state
+          state="loading"
+          [title]="i18n.t('reportSchedules.loadingTitle')"
+          [message]="i18n.t('reportSchedules.loadingMessage')"
+        />
+      } @else if (!historyData()?.items?.length) {
+        <syn-state
+          state="empty"
+          [title]="i18n.t('reportSchedules.historyEmptyTitle')"
+          [message]="i18n.t('reportSchedules.historyEmptyMessage')"
+        />
+      } @else {
+        <syn-responsive-table [label]="i18n.t('reportSchedules.historyTitle')">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>{{ i18n.t('reports.status') }}</th>
+                <th>{{ i18n.t('reportSchedules.trigger') }}</th>
+                <th>{{ i18n.t('reportSchedules.period') }}</th>
+                <th>{{ i18n.t('reportSchedules.attachments') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (occ of historyData()!.items; track occ.id) {
+                <tr>
+                  <td>
+                    <strong>{{ stateLabel(occ.state) }}</strong>
+                    @if (occ.failure_code) {
+                      <div class="error-code technical">{{ occ.failure_code }}</div>
+                    }
+                  </td>
+                  <td>{{ triggerLabel(occ.trigger_type, !!occ.is_test) }} · v{{ occ.revision }}</td>
+                  <td class="technical">
+                    {{ formatDateTime(occ.period_start) }} → {{ formatDateTime(occ.period_end) }}
+                  </td>
+                  <td>
+                    @for (att of occ.attachments ?? []; track att.filename) {
+                      <button
+                        type="button"
+                        class="secondary"
+                        (click)="downloadOccurrenceAttachment(hist.id, occ.id, att.report_type, att.filename)"
+                      >
+                        ↓ {{ att.filename }}
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </syn-responsive-table>
+        @if (historyTotalPages() > 1) {
+          <syn-pagination
+            [page]="historyPage()"
+            [pages]="historyTotalPages()"
+            (pageChange)="changeHistoryPage($event)"
+          />
+        }
+      }
+    </syn-modal>
+  }
+</section>

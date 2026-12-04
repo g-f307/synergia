@@ -35,6 +35,12 @@ describe('ReportCatalogComponent', () => {
     expect(fixture.nativeElement.querySelector('.report-grid')).toBeNull();
     expect(fixture.nativeElement.querySelector('table')).toBeNull();
   });
+  it('does not invent an execution link for periodic consolidation', () => {
+    response.next(reportPage([reportVersion({ execution_id: null as unknown as string })]));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.report-execution a')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Consolidação por período');
+  });
   it('separates available templates from recent generated reports', () => {
     response.next(reportPage([reportVersion()]));
     fixture.detectChanges();

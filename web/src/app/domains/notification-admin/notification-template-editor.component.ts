@@ -159,6 +159,7 @@ export class NotificationTemplateEditorComponent {
   }
   deliveryKey(): TranslationKey {
     switch (this.policy()?.external_delivery) {
+      case 'lg_email_api':
       case 'smtp': return 'notificationAdmin.delivery.smtp';
       case 'local_capture': return 'notificationAdmin.delivery.localCapture';
       case 'disabled': return 'notificationAdmin.delivery.disabled';

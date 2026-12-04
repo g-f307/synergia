@@ -20,7 +20,9 @@ def main():
     parser.add_argument("delivery_id", type=UUID)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--resolution", choices=("accepted", "not_accepted"))
-    parser.add_argument("--evidence", choices=("smtp_log", "recipient_confirmation"))
+    parser.add_argument(
+        "--evidence", choices=("smtp_log", "provider_log", "recipient_confirmation")
+    )
     parser.add_argument("--request-id", type=UUID)
     parser.add_argument("--actor-id", type=UUID)
     parser.add_argument("--workers-stopped", action="store_true")
@@ -51,8 +53,11 @@ def main():
         parser.error("resolution arguments require --apply")
     if not 1 <= args.max_attempts <= 10:
         parser.error("max-attempts must be between 1 and 10")
-    if args.resolution == "not_accepted" and args.evidence != "smtp_log":
-        parser.error("not_accepted requires positive evidence from SMTP logs")
+    if args.resolution == "not_accepted" and args.evidence not in {
+        "smtp_log",
+        "provider_log",
+    }:
+        parser.error("not_accepted requires positive evidence from provider logs")
     database = os.getenv("DATABASE_URL", "").strip()
     if not database:
         parser.error("DATABASE_URL is required")

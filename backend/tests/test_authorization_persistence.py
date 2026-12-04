@@ -25,9 +25,16 @@ pytestmark = [
 KEY = "authorization-test-signing-key-with-at-least-32-bytes"
 
 ROLE_PERMISSIONS = {
-    "admin": {"audit.read", "access.admin", "session.revoke.any", "session.revoke.own"},
+    "admin": {
+        "audit.read",
+        "access.admin",
+        "report.schedule.manage",
+        "session.revoke.any",
+        "session.revoke.own",
+    },
     "gestor": {
         "nfp.manage",
+        "report.schedule.manage",
         "ai.assistance.read",
         "ai.assistance.generate",
         "dashboard.read",

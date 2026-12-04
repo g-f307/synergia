@@ -55,6 +55,7 @@ export class ReportCatalogComponent {
   readonly priority = signal('');
 
   readonly canGenerate = computed(() => this.session.hasPermission('report.generate'));
+  readonly canManageSchedules = computed(() => this.session.hasPermission('report.schedule.manage'));
   readonly canExport = computed(() => this.session.hasPermission('report.export') && (this.policy()?.export_formats.includes('csv') ?? false));
   readonly hasStale = computed(() => this.result()?.items.some((item) => this.isStale(item)) ?? false);
   readonly failureState = computed<UiState | null>(() => this.toState(this.failure()));
@@ -147,7 +148,7 @@ export class ReportCatalogComponent {
   executionContextLabel(item: ReportVersion): string {
     return item.execution_display_context
       ? executionContextSummary(this.i18n, { display_context: item.execution_display_context }, true)
-      : item.execution_id;
+      : item.execution_id ?? this.i18n.t('reports.periodic');
   }
   stateLabel(value: ReportState): string { return this.i18n.t(REPORT_STATE_KEYS[value]); }
   completenessLabel(value: ReportCompleteness | null): string { return value ? this.i18n.t(REPORT_COMPLETENESS_KEYS[value]) : this.i18n.t('common.notAvailable'); }

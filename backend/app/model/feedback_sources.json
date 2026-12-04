@@ -161,6 +161,11 @@
       "permission": "report.read",
       "global": false
     },
+    "reports/schedules": {
+      "route": "/reports/schedules",
+      "permission": "report.schedule.manage",
+      "global": false
+    },
     "reports/:reportId": {
       "route": "/reports/:reportId",
       "permission": "report.read",

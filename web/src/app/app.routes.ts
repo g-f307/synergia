@@ -195,6 +195,11 @@ export const routes: Routes = [
     loadComponent: () => import('./domains/reports/report-catalog.component').then((value) => value.ReportCatalogComponent)
   },
   {
+    path: 'reports/schedules',
+    canActivate: [authenticatedGuard, permissionGuard('report.schedule.manage')],
+    loadComponent: () => import('./domains/reports/report-schedules.component').then((value) => value.ReportSchedulesComponent)
+  },
+  {
     path: 'reports/:reportId',
     canActivate: [authenticatedGuard, permissionGuard('report.read')],
     loadComponent: () => import('./domains/reports/report-detail.component').then((value) => value.ReportDetailComponent)

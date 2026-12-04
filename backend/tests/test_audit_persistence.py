@@ -357,11 +357,20 @@ def test_manual_feature_rollback_preserves_export_history(dataset):
     root = Path(__file__).resolve().parents[2]
     with psycopg.connect(dataset["database_url"]) as connection:
         try:
-            connection.execute(
-                (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-                 "0045_create_nfp_synchronization.down.sql").read_text(),
-                prepare=False,
-            )
+            for rollback_name in (
+                "0050_report_email_previews.down.sql",
+                "0049_report_email_snapshots.down.sql",
+                "0048_report_email_foundation.down.sql",
+                "0045_create_nfp_synchronization.down.sql",
+            ):
+                connection.execute(
+                    (
+                        Path(__file__).resolve().parents[2]
+                        / "database/rollbacks"
+                        / rollback_name
+                    ).read_text(),
+                    prepare=False,
+                )
             connection.execute(
                 (Path(__file__).resolve().parents[2] / "database/rollbacks" /
                  "0039_create_ai_assistance_rate_attempts.down.sql").read_text(),

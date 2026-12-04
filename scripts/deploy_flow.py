@@ -64,6 +64,7 @@ class ApplyWorkflow:
                 item["Service"]
                 in {
                     "email-worker",
+                    "email-scheduler",
                     "graylog-worker",
                     "nfp-worker",
                     "migrate",
@@ -374,6 +375,7 @@ class ApplyWorkflow:
                     "migrate",
                     "backend",
                     "email-worker",
+                    "email-scheduler",
                     "graylog-worker",
                     *DEDICATED_WORKERS,
                     "web",

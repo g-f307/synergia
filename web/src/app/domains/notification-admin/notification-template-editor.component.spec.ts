@@ -49,6 +49,7 @@ describe('NotificationTemplateEditorComponent', () => {
   });
 
   const deliveryStates: [NotificationTemplatePolicy['external_delivery'], string][] = [
+    ['lg_email_api', 'Envio de e-mail configurado'],
     ['smtp', 'Envio de e-mail configurado'],
     ['local_capture', 'Captura local'],
     ['disabled', 'Envio de e-mail desabilitado'],

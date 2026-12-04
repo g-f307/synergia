@@ -1,5 +1,9 @@
 # Arquivos sintéticos
 
+`report_email_preview.json` é um snapshot exclusivamente sintético da #254,
+com nulo, zero e cobertura desconhecida. Alimenta o renderizador de exemplo
+do template v16; não contém resultado operacional ou destinatários reais.
+
 Os arquivos na raiz são exemplos mínimos válidos para cada fonte. O diretório
 `invalid/` contém entradas deliberadamente inválidas; elas são evidências de
 teste e jamais devem ser usadas como base para corrigir dados de origem.

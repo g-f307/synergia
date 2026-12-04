@@ -126,7 +126,7 @@ export class ReportDetailComponent {
   executionContextLabel(item: ReportVersion): string {
     return item.execution_display_context
       ? executionContextSummary(this.i18n, { display_context: item.execution_display_context }, true)
-      : item.execution_id;
+      : item.execution_id ?? this.i18n.t('reports.periodic');
   }
   responsibleLabel(item: ReportVersion): string {
     return actorDisplayName(this.i18n, item.requested_by_display_name);

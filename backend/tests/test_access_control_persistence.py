@@ -158,7 +158,7 @@ def test_access_control_contracts_and_effective_permissions(monkeypatch) -> None
             catalog = client.get("/admin/access/permissions", headers=headers)
             assert catalog.status_code == 200
             catalog_items = catalog.json()
-            assert len(catalog_items) == 27
+            assert len(catalog_items) == 28
             assert {item["catalog_version"] for item in catalog_items} == {
                 "1.0.0",
                 "1.1.0",
@@ -168,6 +168,7 @@ def test_access_control_contracts_and_effective_permissions(monkeypatch) -> None
                 "1.5.0",
                 "1.6.0",
                 "1.7.0",
+                "1.8.0",
             }
             assert {
                 "report.generate",
@@ -686,11 +687,20 @@ def test_migration_0019_rollback_removes_direct_report_permission_grants() -> No
                 (user_id,),
             )
             assert cursor.fetchone()[0] == 3
-            cursor.execute(
-                (Path(__file__).resolve().parents[2] / "database/rollbacks" /
-                 "0045_create_nfp_synchronization.down.sql").read_text(),
-                prepare=False,
-            )
+            for rollback_name in (
+                "0050_report_email_previews.down.sql",
+                "0049_report_email_snapshots.down.sql",
+                "0048_report_email_foundation.down.sql",
+                "0045_create_nfp_synchronization.down.sql",
+            ):
+                cursor.execute(
+                    (
+                        Path(__file__).resolve().parents[2]
+                        / "database/rollbacks"
+                        / rollback_name
+                    ).read_text(),
+                    prepare=False,
+                )
             cursor.execute(
                 (Path(__file__).resolve().parents[2] / "database/rollbacks" /
                  "0039_create_ai_assistance_rate_attempts.down.sql").read_text(),

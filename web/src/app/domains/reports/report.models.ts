@@ -35,7 +35,8 @@ export interface ReportVersion {
   state: ReportState;
   completeness: ReportCompleteness | null;
   organization_id: string;
-  execution_id: string;
+  execution_id: string | null;
+  generation_mode?: 'execution' | 'periodic';
   execution_display_context?: ExecutionDisplayContext | null;
   requested_by_user_id: string;
   requested_by_display_name: string | null;
@@ -50,6 +51,7 @@ export interface ReportVersion {
 }
 
 export interface WorkorderReportRow {
+  execution_id?: string;
   workorder_number: string;
   organization_code: string | null;
   processing_status: string;
@@ -66,6 +68,7 @@ export interface WorkorderReportRow {
 }
 
 export interface OqcReportRow {
+  execution_id?: string;
   workorder_number: string;
   lot_number: string | null;
   organization_code: string | null;
